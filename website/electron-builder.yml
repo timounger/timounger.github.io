@@ -1,4 +1,4 @@
-appId: de.iap-it.bonprinter
+appId: io.github.timounger.bonprinter
 productName: BonPrinter
 # Bundle the Electron glue plus the static Next export (the bundled bridges are
 # shipped as extra resources, not inside the asar).

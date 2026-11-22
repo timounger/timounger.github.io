@@ -8,6 +8,7 @@
  */
 
 import type { Metadata } from "next";
+import Link from "next/link";
 import { type ReactElement } from "react";
 
 /** Page-specific metadata for the app privacy policy page (noindex). */
@@ -127,6 +128,15 @@ export default function BonPrinterAppPrivacyPage(): ReactElement {
           Fragen dazu beantworten wir gern unter der oben genannten Adresse.
         </p>
 
+        <h2 className={headingClass}>Sicherheit</h2>
+        <p className={textClass}>
+          Wie Sie Sicherheitslücken melden und die App sicher betreiben, steht auf der Seite{" "}
+          <Link href="/bonprinter-app/sicherheit/" className={linkClass}>
+            Sicherheit
+          </Link>
+          .
+        </p>
+
         <hr className="mt-16 border-slate-200 dark:border-slate-700" />
 
         <div lang="en">
@@ -199,6 +209,15 @@ export default function BonPrinterAppPrivacyPage(): ReactElement {
           <p className={textClass}>
             As no personal data is collected, there is no data to give information about. Questions are welcome at the
             address above.
+          </p>
+
+          <h2 className={headingClass}>Security</h2>
+          <p className={textClass}>
+            How to report a vulnerability and use the app securely is described on the{" "}
+            <Link href="/bonprinter-app/sicherheit/" className={linkClass}>
+              security page
+            </Link>
+            .
           </p>
         </div>
       </div>

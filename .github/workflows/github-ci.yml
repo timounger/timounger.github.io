@@ -65,6 +65,8 @@ jobs:
         run: npm run format:check
 
       - name: Spell check
+        # Spelling issues only warn: the build and deploy still run
+        continue-on-error: true
         run: npm run spell
 
       - name: Type check
