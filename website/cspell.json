@@ -57,6 +57,9 @@
     "SumUp",
     "sumup",
     "Safescan",
+    "Kellnermodus",
+    "Torx",
+    "torx",
     "Esslingen",
     "Hochdorf",
     "Bondesign",
@@ -86,6 +89,12 @@
     "Codierrichtlinien",
     "github",
     "timounger",
+    "metalness",
+    "VESA",
+    "iiyama",
+    "safescan",
+    "absarc",
+    "bixolon",
     "Erklaertexte",
     "Extraktions",
     "vorausgefüllt",
@@ -131,6 +140,9 @@
     "toggleable",
     "contactlessly",
     "unranked",
-    "sicherheit"
+    "sicherheit",
+    "catmull",
+    "segoe",
+    "raycaster"
   ]
 }

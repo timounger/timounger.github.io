@@ -1,0 +1,1432 @@
+/**
+ * Rotatable 3D view of the BonPrinter Box (three.js). The box is built from the
+ * part list in box-model.ts; the monitor shows a screenshot of the POS app.
+ * Loaded on demand, so the three.js bundle only downloads when the 3D view opens.
+ *
+ * @module
+ */
+"use client";
+
+import { Archive, Cable, Import, PackageOpen, Printer, RotateCcw, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import { createTogglePicker, type ToggleHover, type ToggleMesh } from "./toggle-picker";
+import { VIEW_3D_SIZE } from "./view-3d-size";
+import { View3DLoading } from "./view-3d-loading";
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { T } from "../i18n/translations";
+import {
+  BOX_PARTS,
+  COVER_HINGE,
+  COVER_OPEN_ANGLE,
+  DRAWER_TRAVEL,
+  LID_HINGE,
+  LID_OPEN_ANGLE,
+  holderPose,
+  sleevePathAt,
+  powerCableAt,
+  lidChainPoses,
+  type ChainLinkPose,
+  modelBounds,
+  type BoxMaterial,
+  type BoxPart,
+  type FlatPart,
+  type Openable,
+  type PrinterState,
+  type RoundedPlatePart,
+  type SectionPart,
+  type Vec3,
+} from "../lib/box-model";
+import { WINDOW_IMAGE } from "../lib/monitor-screen";
+import { ALL_CLOSED, displayStandsInside, nextOpen } from "../lib/open-state";
+import { type Axis, cutAcrossGrain, grainAxis, varnished } from "../lib/wood-grain";
+import { createMonitorScreen } from "./monitor-screen-texture";
+import { drawGrain, GLAZED_SPRUCE, type Grain, SPRUCE } from "./wood-grain-canvas";
+import { CUSTOMER_DISPLAY_COLUMNS, CUSTOMER_DISPLAY_TOTAL, customerDisplayLines } from "../lib/customer-display";
+import { type Lang } from "../types";
+
+/** Props for the {@link Device3D} component. */
+export interface Device3DProps {
+  /** Current UI language, for the hint and button texts. */
+  lang: Lang;
+}
+
+/** Screenshot of the maximized POS app shown on the monitor (above the taskbar). */
+const SCREEN_IMAGE = "/img/monitor_screen.webp";
+/** BonPrinter app icon in the taskbar on the monitor. */
+const APP_ICON = "/pos-demo/app.png";
+/** The "KASSE" sign on the back of the box. */
+const CASH_SIGN_IMAGE = "/img/sign_cash.webp";
+/** The rental advert on the back of the printer holder. */
+const RENTAL_SIGN_IMAGE = "/img/sign_rental.webp";
+const BOX_ID_IMAGE = "/img/sign_box_id.webp";
+
+/** Camera settings: field of view (degrees), clipping and starting direction. */
+const CAMERA = { fov: 35, near: 1, far: 2000, direction: { x: 0.55, y: 0.35, z: 1 }, margin: 0.95 };
+/** Orbit settings: damping, auto-rotation speed and zoom range relative to the start distance. */
+const ORBIT = { damping: 0.08, autoRotateSpeed: 1.2, minZoom: 0.5, maxZoom: 2.2 };
+/** Light colors, intensities and positions (centimeters, like the model). */
+const LIGHT = {
+  sky: 0xffffff,
+  ground: 0x8a94a6,
+  ambient: 1.1,
+  key: 2.2,
+  keyPosition: { x: 70, y: 140, z: 90 },
+  fill: 1.4,
+  fillPosition: { x: -90, y: 60, z: -80 },
+  under: 0.9,
+  underPosition: { x: 20, y: -120, z: 40 },
+  shadowMapSize: 2048,
+  shadowExtent: 90,
+  shadowFar: 400,
+  shadowBias: -0.0005,
+};
+/** Size and darkness of the floor that catches the box's shadow. */
+const FLOOR = { size: 600, shadowOpacity: 0.18 };
+/** Upper limit for the device pixel ratio, to keep phones fast. */
+const MAX_PIXEL_RATIO = 2;
+/** How long the printer's paper cover takes to swing fully open or shut, in milliseconds. */
+const COVER_SWING_MS = 600;
+/** How long the cash drawer takes to slide fully open or shut, in milliseconds. */
+const DRAWER_SLIDE_MS = 500;
+/** How long the lid takes to swing fully open or shut, in milliseconds. */
+const LID_SWING_MS = 900;
+/**
+ * The LEDs: the power LEDs (printer, mini PC's standby symbol) blue, the NFC
+ * reader's green, glowing while the box has power; dark grey without.
+ */
+const LED = { on: 0x1d5cff, green: 0x22c55e, glow: 1.2, off: 0x2a3138 };
+/** The standby symbol on the mini PC's power button (canvas pixels): a ring open at the top and a bar through the gap. */
+const POWER_SYMBOL = { size: 128, radius: 38, line: 13, gap: 0.6, bar: 46 };
+/** Screens with a picture (the texture as it is) and black ones, without power (nothing of the picture shows). */
+const SCREEN = { on: 0xffffff, off: 0x000000 };
+/** Time for the power cable to move into the box or out (ms): pull forward, lift, move over, lower. */
+const CABLE_MOVE_MS = 2400;
+/** Time for the printer's holder to move into the box or out (ms): lift, turn, move over, lower. */
+const HOLDER_MOVE_MS = 2400;
+/** Printer, drawer and lid start closed; the choice is not stored. */
+/** A device that opens and closes in the view, animated. */
+interface Motion {
+  /** How far it is open: 0 shut, 1 open. */
+  open: number;
+  /** Where it is heading (0 or 1). */
+  target: number;
+  /** Time for the full way, in milliseconds. */
+  durationMs: number;
+  /** Shows the device at its current opening. */
+  show: () => void;
+}
+/** Gap between the mouse pointer and the tooltip above it, in pixels. */
+const TOOLTIP_GAP_PX = 12;
+
+/**
+ * Checks once whether the browser can render WebGL (old browsers or a disabled
+ * GPU cannot), so the view can show a notice instead of an empty area.
+ *
+ * @returns whether a WebGL context can be created
+ */
+function supportsWebGL(): boolean {
+  const canvas = document.createElement("canvas");
+  return Boolean(canvas.getContext("webgl2") ?? canvas.getContext("webgl"));
+}
+
+/** Number of steps used to draw the rounded corners of a plate. */
+const PLATE_CORNER_SEGMENTS = 8;
+
+/**
+ * Builds a plate facing the front (+z) with four rounded corners, centred on its middle.
+ *
+ * @param plate - the plate part (size and corner radius)
+ * @returns the geometry
+ */
+function createRoundedPlateGeometry(plate: RoundedPlatePart): THREE.BufferGeometry {
+  const { size } = plate;
+  const x = size.w / 2;
+  const y = size.h / 2;
+  const r = Math.min(plate.radius, x, y);
+  const quarter = Math.PI / 2;
+  const shape = new THREE.Shape();
+  shape.moveTo(-x + r, -y);
+  shape.lineTo(x - r, -y);
+  shape.absarc(x - r, -y + r, r, -quarter, 0, false);
+  shape.lineTo(x, y - r);
+  shape.absarc(x - r, y - r, r, 0, quarter, false);
+  shape.lineTo(-x + r, y);
+  shape.absarc(-x + r, y - r, r, quarter, Math.PI, false);
+  shape.lineTo(-x, -y + r);
+  shape.absarc(-x + r, -y + r, r, Math.PI, Math.PI + quarter, false);
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: size.d,
+    bevelEnabled: false,
+    curveSegments: PLATE_CORNER_SEGMENTS,
+  });
+  geometry.translate(0, 0, -size.d / 2);
+  return geometry;
+}
+
+/** Number of sides used to draw round parts. */
+const CYLINDER_SEGMENTS = 32;
+/** Number of pieces along a tube's path (the cable sleeve), at least. */
+const TUBE_SEGMENTS = 96;
+/** Pieces along a tube's path for each of its points, so long winding cables keep their shape. */
+const TUBE_SEGMENTS_PER_POINT = 4;
+/** Number of steps used to round a profile's edges. */
+const ROUNDING_SEGMENTS = 3;
+
+/**
+ * Builds a flat-lying part: its outline seen from above, extruded upwards and
+ * centred on its middle height, the top and bottom edges rounded.
+ *
+ * @param part - the flat part
+ * @returns the geometry
+ */
+function createFlatGeometry(part: FlatPart): THREE.BufferGeometry {
+  // Drawn as x / -z, so the quarter turn below stands the extrusion up along y and maps back onto +z
+  const shape = new THREE.Shape(part.outline.map((p) => new THREE.Vector2(p.x, -p.z)));
+  for (const hole of part.holes ?? []) shape.holes.push(new THREE.Path(hole.map((p) => new THREE.Vector2(p.x, -p.z))));
+  const radius = part.rounding ?? 0;
+  const depth = part.thickness - 2 * radius;
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: radius > 0,
+    bevelThickness: radius,
+    bevelSize: radius,
+    bevelOffset: -radius,
+    bevelSegments: ROUNDING_SEGMENTS,
+  });
+  geometry.rotateX(-Math.PI / 2);
+  geometry.translate(0, -depth / 2, 0);
+  return geometry;
+}
+
+/** Fineness of the mesh round a bore in a cross-section (cm): fine enough that its rim looks round. */
+const BORE_MESH_STEP = 0.02;
+
+/**
+ * A cross-section drawn out along z (centred on the part's middle). Where
+ * round holes are bored in from the top, that stretch is built from a fine
+ * mesh round the outline, its points inside the hole lowered to the hole's
+ * floor; the stretches between are plain extrusions.
+ *
+ * @param part - the cross-section
+ * @returns the geometry
+ */
+function createSectionGeometry(part: SectionPart): THREE.BufferGeometry {
+  const extruded = (from: number, to: number): THREE.BufferGeometry => {
+    const shape = new THREE.Shape(part.outline.map((p) => new THREE.Vector2(p.x, p.y)));
+    const piece = new THREE.ExtrudeGeometry(shape, { depth: to - from, bevelEnabled: false });
+    piece.translate(0, 0, from);
+    return piece;
+  };
+  const half = part.thickness / 2;
+  const bores = [...(part.bores ?? [])].sort((a, b) => a.z - b.z);
+  if (!bores.length) return extruded(-half, half);
+  const pieces: THREE.BufferGeometry[] = [];
+  let from = -half;
+  for (const bore of bores) {
+    pieces.push(extruded(from, bore.z - bore.radius), boredStretch(part.outline, bore));
+    from = bore.z + bore.radius;
+  }
+  pieces.push(extruded(from, half));
+  const merged = mergeGeometries(pieces);
+  for (const piece of pieces) piece.dispose();
+  if (!merged) throw new Error(`${part.name}: its pieces do not fit together`);
+  return merged;
+}
+
+/**
+ * The stretch of a cross-section around a bore: the outline's surface as a
+ * fine mesh along z over the bore's width, lowered inside the bore to its
+ * floor (its ends are closed by the stretches on either side).
+ *
+ * @param outline - the cross-section
+ * @param bore - the bore
+ * @returns the geometry
+ */
+function boredStretch(
+  outline: SectionPart["outline"],
+  bore: NonNullable<SectionPart["bores"]>[number],
+): THREE.BufferGeometry {
+  // round the outline counter-clockwise, so the faces point outwards; each side cut into short pieces
+  const corners = THREE.ShapeUtils.isClockWise(outline.map((p) => new THREE.Vector2(p.x, p.y)))
+    ? [...outline].reverse()
+    : outline;
+  const ring = corners.flatMap((p, i) => {
+    const q = corners[(i + 1) % corners.length];
+    const steps = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / BORE_MESH_STEP));
+    return Array.from({ length: steps }, (_, k) => ({
+      x: p.x + ((q.x - p.x) * k) / steps,
+      y: p.y + ((q.y - p.y) * k) / steps,
+    }));
+  });
+  const zFrom = bore.z - bore.radius;
+  const steps = Math.ceil((2 * bore.radius) / BORE_MESH_STEP);
+  const zs = Array.from({ length: steps + 1 }, (_, j) => zFrom + (2 * bore.radius * j) / steps);
+  const at = (p: { x: number; y: number }, z: number): number[] => {
+    const inside = (p.x - bore.x) ** 2 + (z - bore.z) ** 2 < bore.radius ** 2;
+    return [p.x, inside ? Math.min(p.y, bore.floor) : p.y, z];
+  };
+  const positions: number[] = [];
+  ring.forEach((p, i) => {
+    const q = ring[(i + 1) % ring.length];
+    for (let j = 0; j < steps; j++) {
+      const [a, b, c, d] = [at(p, zs[j]), at(q, zs[j]), at(p, zs[j + 1]), at(q, zs[j + 1])];
+      positions.push(...a, ...b, ...c, ...b, ...d, ...c);
+    }
+  });
+  const size = { position: 3, uv: 2 };
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, size.position));
+  // texture coordinates as the extrusions have them (the wood's grain sets them anew)
+  const uv = new Array((positions.length / size.position) * size.uv).fill(0);
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, size.uv));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/**
+ * Lays the wood's grain onto a geometry: texture coordinates in centimeters,
+ * the growth rings running along the grain; faces cut across the grain (ends,
+ * slanted cuts) get the plain corner of the texture, so no rings show there.
+ *
+ * @param geometry - the part's geometry
+ * @param axis - the axis along the grain
+ * @returns the same geometry
+ */
+function withGrain(geometry: THREE.BufferGeometry, axis: Axis): THREE.BufferGeometry {
+  if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const uv = new THREE.Float32BufferAttribute(new Float32Array(position.count * 2), 2);
+  const along = new THREE.Vector3(axis === "x" ? 1 : 0, axis === "y" ? 1 : 0, axis === "z" ? 1 : 0);
+  const p = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const across = new THREE.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    n.fromBufferAttribute(normal, i);
+    if (cutAcrossGrain(n, axis)) {
+      uv.setXY(i, 0, 0);
+      continue;
+    }
+    p.fromBufferAttribute(position, i);
+    across.crossVectors(n, along).normalize();
+    uv.setXY(i, p.dot(along), p.dot(across));
+  }
+  geometry.setAttribute("uv", uv);
+  return geometry;
+}
+
+/**
+ * Builds the geometry of one part: a box for cuboids, or for profiles the side
+ * view outline (with its cut-outs) extruded to the board thickness along x,
+ * optionally with rounded edges.
+ *
+ * @param part - the part from the part list
+ * @returns the geometry, centred like the part list expects
+ */
+function createGeometry(part: BoxPart): THREE.BufferGeometry {
+  const geometry = createShape(part);
+  // Wood shows its grain, along the way it runs
+  const wood = part.material === "wood" || part.material === "spruce" || part.material === "varnished";
+  const grained = wood ? withGrain(geometry, grainAxis(part)) : geometry;
+  return part.material === "varnished" ? withVarnish(grained) : grained;
+}
+
+/** Tint of the boat varnish over the white glaze: only a little darker, slightly brownish (red, green, blue). */
+const VARNISH = { r: 0.94, g: 0.9, b: 0.82 };
+
+/**
+ * Tints the faces of a varnished part that have the varnish on them (all but
+ * the underside), as colors on its corners; the rest keeps the wood's own look.
+ *
+ * @param geometry - the part's geometry
+ * @returns the same geometry
+ */
+function withVarnish(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
+  const normal = geometry.getAttribute("normal");
+  const plain = [1, 1, 1];
+  const tint = [VARNISH.r, VARNISH.g, VARNISH.b];
+  const colors = Array.from({ length: normal.count }, (_, i) =>
+    varnished({ x: normal.getX(i), y: normal.getY(i), z: normal.getZ(i) }) ? tint : plain,
+  ).flat();
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, tint.length));
+  return geometry;
+}
+
+/**
+ * Builds the shape of one part (see {@link createGeometry}).
+ *
+ * @param part - the part from the part list
+ * @returns the geometry
+ */
+function createShape(part: BoxPart): THREE.BufferGeometry {
+  if (part.kind === "cylinder") {
+    // Cylinders are built along y; a quarter turn lays them along z (facing the front) or along x (across)
+    const cylinder = new THREE.CylinderGeometry(part.radius, part.radius, part.length, CYLINDER_SEGMENTS);
+    if (part.axis === "x") cylinder.rotateZ(Math.PI / 2);
+    else if (part.axis !== "y") cylinder.rotateX(Math.PI / 2);
+    return cylinder;
+  }
+  if (part.kind === "roundedPlate") return createRoundedPlateGeometry(part);
+  if (part.kind === "lathe") {
+    // Lathes turn round y; a quarter turn lays the axis along z, or along x
+    const lathe = new THREE.LatheGeometry(
+      part.profile.map((p) => new THREE.Vector2(p.r, p.along)),
+      CYLINDER_SEGMENTS,
+    );
+    if (part.axis === "x") lathe.rotateZ(-Math.PI / 2);
+    else lathe.rotateX(Math.PI / 2);
+    return lathe;
+  }
+  if (part.kind === "flat") return createFlatGeometry(part);
+  if (part.kind === "section") return createSectionGeometry(part);
+  if (part.kind === "tube") {
+    const path = new THREE.CatmullRomCurve3(part.points.map((p) => new THREE.Vector3(p.x, p.y, p.z)));
+    // A long, winding cable needs more segments than a short one, or it cuts its corners
+    const segments = Math.max(TUBE_SEGMENTS, part.points.length * TUBE_SEGMENTS_PER_POINT);
+    return new THREE.TubeGeometry(path, segments, part.radius, CYLINDER_SEGMENTS, false);
+  }
+  if (part.kind !== "profile") return new THREE.BoxGeometry(part.size.w, part.size.h, part.size.d);
+  // The shape is drawn in the extrusion's x/y plane: x = -z so that the
+  // quarter turn below maps it back onto +z (front) and extrudes along x.
+  const toShapePoint = (p: { z: number; y: number }): THREE.Vector2 => new THREE.Vector2(-p.z, p.y);
+  const shape = new THREE.Shape(part.outline.map(toShapePoint));
+  for (const hole of part.holes ?? []) shape.holes.push(new THREE.Path(hole.map(toShapePoint)));
+  // The bevel adds its radius on both faces and grows the outline by it, so the
+  // extrusion is shortened and the bevel starts inset: the outer size stays exact.
+  const radius = part.rounding ?? 0;
+  const depth = part.thickness - 2 * radius;
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: radius > 0,
+    bevelThickness: radius,
+    bevelSize: radius,
+    bevelOffset: -radius,
+    bevelSegments: ROUNDING_SEGMENTS,
+  });
+  geometry.rotateY(Math.PI / 2);
+  geometry.translate(-depth / 2, 0, 0);
+  return geometry;
+}
+
+/**
+ * Look of the NFC mark on the reader (from the data sheet's photo, canvas
+ * pixels): a white rounded tile, the TM beside its top right corner. Its "N"
+ * is left open (the reader's black shows): two point-symmetric shapes, given
+ * as fractions of the tile, each a band with a notch from the top left down
+ * to the middle and a curved stroke down the left to the bottom edge.
+ */
+const NFC_MARK = {
+  tile: { w: 480, h: 580, radius: 82 },
+  tm: { w: 100, font: "bold 40px Arial, sans-serif", gap: 12 },
+  shape: [
+    { u: 0.212, v: 0.065 },
+    { u: 0.619, v: 0.443 },
+    { u: 0.622, v: 0.553 },
+    { u: 0.305, v: 0.261 },
+    { u: 0.313, v: 0.428 },
+    { u: 0.325, v: 0.62 },
+    { u: 0.346, v: 0.763 },
+    { u: 0.382, v: 0.887 },
+    { u: 0.415, v: 1 },
+    { u: 0.374, v: 1 },
+    { u: 0.327, v: 0.916 },
+    { u: 0.285, v: 0.782 },
+    { u: 0.257, v: 0.62 },
+    { u: 0.236, v: 0.428 },
+    { u: 0.22, v: 0.218 },
+  ],
+};
+
+/** The acs logo on the reader: "acs" in a thin oval, both turned a little (canvas pixels). */
+const ACS_LOGO = { w: 300, h: 200, rx: 134, ry: 76, ring: 9, turn: -0.21, font: "bold 92px Arial, sans-serif" };
+
+/** Lettering on a plate: text runs drawn side by side and centred (canvas pixels). */
+interface Lettering {
+  /** Canvas width. */
+  width: number;
+  /** Canvas height. */
+  height: number;
+  /** Plate color. */
+  plate: string;
+  /** Text color. */
+  color: string;
+  /** Text runs, each with its own font. */
+  runs: { text: string; font: string }[];
+}
+
+/** The "Safescan" label on the drawer: silver plate, "Safe" bold and "scan" regular. */
+const SAFESCAN_LABEL: Lettering = {
+  width: 256,
+  height: 64,
+  plate: "#cfd2d6",
+  color: "#2a2a2e",
+  runs: [
+    { text: "Safe", font: "bold 40px Arial, sans-serif" },
+    { text: "scan", font: "40px Arial, sans-serif" },
+  ],
+};
+
+/** The "BIXOLON" lettering below the customer display window: light grey on the black housing. */
+const BIXOLON_LABEL: Lettering = {
+  width: 256,
+  height: 40,
+  plate: "#1c1c1e",
+  color: "#c8cbd0",
+  runs: [{ text: "BIXOLON", font: "bold 30px Arial, sans-serif" }],
+};
+
+/**
+ * Draws lettering into a texture, the runs centred together on the plate.
+ *
+ * @param lettering - plate, colors and text runs
+ * @returns the texture with the lettering
+ */
+function createLetteringTexture(lettering: Lettering): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = lettering.width;
+  canvas.height = lettering.height;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = lettering.plate;
+    context.fillRect(0, 0, lettering.width, lettering.height);
+    context.fillStyle = lettering.color;
+    context.textBaseline = "middle";
+    const widths = lettering.runs.map((run) => {
+      context.font = run.font;
+      return context.measureText(run.text).width;
+    });
+    let x = (lettering.width - widths.reduce((sum, w) => sum + w, 0)) / 2;
+    lettering.runs.forEach((run, i) => {
+      context.font = run.font;
+      context.fillText(run.text, x, lettering.height / 2);
+      x += widths[i];
+    });
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
+ * Look of the customer display (canvas pixels): blue STN screen with white
+ * characters in a grid of 2 lines, inside the visible area's margin.
+ */
+const CUSTOMER_DISPLAY = {
+  cell: { w: 24, h: 48 },
+  margin: { x: 7.5, y: 12 },
+  background: "#1d4ed8",
+  color: "#f8fafc",
+  font: "bold 38px 'Courier New', monospace",
+};
+
+/**
+ * Draws the customer display text into a texture, one character per cell, as
+ * the BonPrinter software shows it ("Summe" with the total, then a thank-you).
+ *
+ * @returns the texture with the display text
+ */
+function createCustomerDisplayTexture(): THREE.CanvasTexture {
+  const { cell, margin } = CUSTOMER_DISPLAY;
+  const lines = customerDisplayLines(CUSTOMER_DISPLAY_TOTAL);
+  const canvas = document.createElement("canvas");
+  canvas.width = CUSTOMER_DISPLAY_COLUMNS * cell.w + 2 * margin.x;
+  canvas.height = lines.length * cell.h + 2 * margin.y;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = CUSTOMER_DISPLAY.background;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = CUSTOMER_DISPLAY.color;
+    context.font = CUSTOMER_DISPLAY.font;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    lines.forEach((line, row) => {
+      [...line].forEach((char, column) => {
+        context.fillText(char, margin.x + (column + 1 / 2) * cell.w, margin.y + (row + 1 / 2) * cell.h);
+      });
+    });
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
+ * Draws the NFC mark printed on the reader into a texture; where the reader's
+ * black shows, the texture is clear.
+ *
+ * @returns the texture with the mark
+ */
+function createNfcMarkTexture(): THREE.CanvasTexture {
+  const { tile, tm, shape } = NFC_MARK;
+  const canvas = document.createElement("canvas");
+  canvas.width = tile.w + tm.w;
+  canvas.height = tile.h;
+  const context = canvas.getContext("2d");
+  if (context) {
+    // Rounded tile drawn with arcTo (roundRect is missing in the older browsers the site supports)
+    const { w, h, radius } = tile;
+    context.fillStyle = "#ffffff";
+    context.beginPath();
+    context.moveTo(radius, 0);
+    context.arcTo(w, 0, w, h, radius);
+    context.arcTo(w, h, 0, h, radius);
+    context.arcTo(0, h, 0, 0, radius);
+    context.arcTo(0, 0, w, 0, radius);
+    context.closePath();
+    context.fill();
+    // The "N": both shapes cut out, the second one the first turned half round
+    context.globalCompositeOperation = "destination-out";
+    for (const turned of [false, true]) {
+      context.beginPath();
+      shape.forEach((p, i) => {
+        const x = (turned ? 1 - p.u : p.u) * w;
+        const y = (turned ? 1 - p.v : p.v) * h;
+        if (i === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      });
+      context.closePath();
+      context.fill();
+    }
+    context.globalCompositeOperation = "source-over";
+    context.font = tm.font;
+    context.textBaseline = "top";
+    context.fillText("TM", w + tm.gap, 0);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
+ * Draws a wood grain into a repeating texture; its coordinates are centimeters.
+ *
+ * @param grain - how the grain looks
+ * @returns the texture
+ */
+function createGrainTexture(grain: Grain): THREE.CanvasTexture {
+  const canvas = drawGrain(grain, true);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(1 / grain.cm, 1 / grain.cm);
+  return texture;
+}
+
+/**
+ * Draws the mini PC's standby symbol in the power LED's blue into a texture,
+ * clear around it.
+ *
+ * @returns the texture with the symbol
+ */
+function createPowerSymbolTexture(): THREE.CanvasTexture {
+  const { size, radius, line, gap, bar } = POWER_SYMBOL;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (context) {
+    const centre = size / 2;
+    context.strokeStyle = new THREE.Color(LED.on).getStyle();
+    context.lineWidth = line;
+    context.lineCap = "round";
+    // the ring, open at the top (canvas angles: -π/2 is straight up)
+    context.beginPath();
+    context.arc(centre, centre, radius, -Math.PI / 2 + gap, -Math.PI / 2 - gap + 2 * Math.PI);
+    context.stroke();
+    // the bar from the middle up through the gap
+    context.beginPath();
+    context.moveTo(centre, centre);
+    context.lineTo(centre, centre - bar);
+    context.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
+ * Draws the white acs logo of the reader into a texture, clear around it.
+ *
+ * @returns the texture with the logo
+ */
+function createAcsLogoTexture(): THREE.CanvasTexture {
+  const { w, h, rx, ry, ring, turn, font } = ACS_LOGO;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.translate(w / 2, h / 2);
+    context.rotate(turn);
+    context.strokeStyle = "#ffffff";
+    context.lineWidth = ring;
+    context.beginPath();
+    context.ellipse(0, 0, rx, ry, 0, 0, 2 * Math.PI);
+    context.stroke();
+    context.fillStyle = "#ffffff";
+    context.font = font;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText("acs", 0, 0);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** The textures the materials are made of. */
+interface Textures {
+  /** App screenshot on the monitor. */
+  screen: THREE.Texture;
+  /** NFC mark of the reader. */
+  nfcMark: THREE.Texture;
+  /** acs logo of the reader. */
+  acsLogo: THREE.Texture;
+  /** Standby symbol on the mini PC's power button. */
+  powerSymbol: THREE.Texture;
+  /** Grain of plain spruce, repeating, in centimeters. */
+  spruce: THREE.Texture;
+  /** Grain of spruce under a white wood glaze, repeating, in centimeters. */
+  glazedSpruce: THREE.Texture;
+  /** "Safescan" label of the cash drawer. */
+  safescanLabel: THREE.Texture;
+  /** "BIXOLON" lettering of the customer display. */
+  bixolonLabel: THREE.Texture;
+  /** Text of the customer display. */
+  customerDisplay: THREE.Texture;
+  /** "KASSE" sign on the back of the box. */
+  cashSign: THREE.Texture;
+  /** Rental advert on the back of the printer holder. */
+  rentalSign: THREE.Texture;
+  /** Box ID card under the lid. */
+  boxIdSign: THREE.Texture;
+}
+
+/**
+ * Creates one three.js material per material name of the part list.
+ *
+ * @param textures - the textures for screen, labels and displays
+ * @returns the materials, keyed by material name
+ */
+function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material> {
+  return {
+    // Spruce under a white wood glaze: white, the grain faintly showing
+    wood: new THREE.MeshStandardMaterial({ map: textures.glazedSpruce, roughness: 0.75 }),
+    black: new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.55 }),
+    charcoal: new THREE.MeshStandardMaterial({ color: 0x2c2c30, roughness: 0.45 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0xb8bcc4, metalness: 0.85, roughness: 0.3 }),
+    // Stainless steel (screws, the holder's brackets): bright, only a little metallic, so it stays light without reflections
+    stainless: new THREE.MeshStandardMaterial({ color: 0xe4e7eb, metalness: 0.35, roughness: 0.35 }),
+    // The NFC tags on the key ring: colored plastic
+    tagRed: new THREE.MeshStandardMaterial({ color: 0xc62828, roughness: 0.55 }),
+    tagGreen: new THREE.MeshStandardMaterial({ color: 0x2e8b3a, roughness: 0.55 }),
+    tagBlue: new THREE.MeshStandardMaterial({ color: 0x1f4fb4, roughness: 0.55 }),
+    // The holder's brackets: stainless sheet, a little darker than the screws in them
+    steelSheet: new THREE.MeshStandardMaterial({ color: 0xbfc4ca, metalness: 0.4, roughness: 0.4 }),
+    // The lid: the glazed wood under boat varnish, a little glossier; its faces tinted (see VARNISH)
+    varnished: new THREE.MeshStandardMaterial({ map: textures.glazedSpruce, roughness: 0.55, vertexColors: true }),
+    paper: new THREE.MeshStandardMaterial({ color: 0xfcfcf9, roughness: 0.9 }),
+    // Unlit, so the screenshot stays readable from every angle
+    screen: new THREE.MeshBasicMaterial({ map: textures.screen }),
+    led: new THREE.MeshStandardMaterial({ color: LED.on, emissive: LED.on, emissiveIntensity: LED.glow }),
+    ledGreen: new THREE.MeshStandardMaterial({ color: LED.green, emissive: LED.green, emissiveIntensity: LED.glow }),
+    // Plain, unpainted spruce: pale, with its grain
+    spruce: new THREE.MeshStandardMaterial({ map: textures.spruce, roughness: 0.85 }),
+    // Unlit: the symbol glows; clear around it, so the button shows
+    powerSymbol: new THREE.MeshBasicMaterial({ map: textures.powerSymbol, alphaTest: 0.5 }),
+    // Printed white on the black reader: clear where the reader shows through
+    nfcMark: new THREE.MeshBasicMaterial({ map: textures.nfcMark, alphaTest: 0.5 }),
+    acsLogo: new THREE.MeshBasicMaterial({ map: textures.acsLogo, alphaTest: 0.5 }),
+    // The reader's LED window when off: smoky, glossy grey
+    ledWindow: new THREE.MeshStandardMaterial({ color: 0x74787f, roughness: 0.25 }),
+    safescanLabel: new THREE.MeshStandardMaterial({ map: textures.safescanLabel, metalness: 0.5, roughness: 0.35 }),
+    bixolonLabel: new THREE.MeshStandardMaterial({ map: textures.bixolonLabel, roughness: 0.6 }),
+    // Unlit like the monitor: the backlit display stays readable from every angle
+    customerDisplay: new THREE.MeshBasicMaterial({ map: textures.customerDisplay }),
+    // Printed sheets: matt paper, lit like the wood they are pinned to
+    cashSign: new THREE.MeshStandardMaterial({ map: textures.cashSign, roughness: 0.9 }),
+    rentalSign: new THREE.MeshStandardMaterial({ map: textures.rentalSign, roughness: 0.9 }),
+    boxIdSign: new THREE.MeshStandardMaterial({ map: textures.boxIdSign, roughness: 0.4 }),
+    // Clear laminate around the card: the wood shows through, a little glossy
+    laminate: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.15, transparent: true, opacity: 0.35 }),
+    felt: new THREE.MeshStandardMaterial({ color: 0xece9e2, roughness: 1 }),
+    sheet: new THREE.MeshStandardMaterial({ color: 0xc9cdd2, metalness: 0.3, roughness: 0.55 }),
+    // Mini PC front panel: blue USB 3 tongues, pink and green audio jack rings
+    usbBlue: new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.5 }),
+    audioPink: new THREE.MeshStandardMaterial({ color: 0xf9a8d4, roughness: 0.5 }),
+    audioGreen: new THREE.MeshStandardMaterial({ color: 0xbef264, roughness: 0.5 }),
+  };
+}
+
+/**
+ * Adds the soft sky light, a shadow-casting key light, a fill light from behind and a weak light from below.
+ *
+ * @param scene - the scene to light
+ */
+function addLights(scene: THREE.Scene): void {
+  scene.add(new THREE.HemisphereLight(LIGHT.sky, LIGHT.ground, LIGHT.ambient));
+
+  const key = new THREE.DirectionalLight(LIGHT.sky, LIGHT.key);
+  key.position.set(LIGHT.keyPosition.x, LIGHT.keyPosition.y, LIGHT.keyPosition.z);
+  key.castShadow = true;
+  key.shadow.mapSize.set(LIGHT.shadowMapSize, LIGHT.shadowMapSize);
+  key.shadow.camera.left = -LIGHT.shadowExtent;
+  key.shadow.camera.right = LIGHT.shadowExtent;
+  key.shadow.camera.top = LIGHT.shadowExtent;
+  key.shadow.camera.bottom = -LIGHT.shadowExtent;
+  key.shadow.camera.far = LIGHT.shadowFar;
+  key.shadow.bias = LIGHT.shadowBias;
+  scene.add(key);
+
+  const fill = new THREE.DirectionalLight(LIGHT.sky, LIGHT.fill);
+  fill.position.set(LIGHT.fillPosition.x, LIGHT.fillPosition.y, LIGHT.fillPosition.z);
+  scene.add(fill);
+
+  // Weak light from below, so the underside (drawer bottom, gliders) stays readable
+  const under = new THREE.DirectionalLight(LIGHT.sky, LIGHT.under);
+  under.position.set(LIGHT.underPosition.x, LIGHT.underPosition.y, LIGHT.underPosition.z);
+  scene.add(under);
+}
+
+/** The chain's links with the lid all the way open, where they are built. */
+const OPEN_CHAIN = lidChainPoses(LID_OPEN_ANGLE);
+
+/** A link of the lid's chain and the inverse of the place it was built at. */
+interface ChainMesh {
+  /** The link. */
+  mesh: THREE.Mesh;
+  /** Undoes the pose it was built in. */
+  built: THREE.Matrix4;
+}
+
+/**
+ * The matrix that puts a link (its short axis as x, long axis as y) into a pose.
+ *
+ * @param pose - centre and axes of the link
+ * @returns the matrix
+ */
+function poseMatrix(pose: ChainLinkPose): THREE.Matrix4 {
+  const across = new THREE.Vector3(pose.across.x, pose.across.y, pose.across.z);
+  const along = new THREE.Vector3(pose.along.x, pose.along.y, pose.along.z);
+  const normal = new THREE.Vector3().crossVectors(across, along);
+  return new THREE.Matrix4().makeBasis(across, along, normal).setPosition(pose.center.x, pose.center.y, pose.center.z);
+}
+
+/**
+ * Moves each link of the chain from where it was built into its pose.
+ *
+ * @param links - the links with their built place
+ * @param poses - where they are now
+ */
+function moveChainLinks(links: ChainMesh[], poses: ChainLinkPose[]): void {
+  links.forEach(({ mesh, built }, i) => {
+    mesh.matrix.multiplyMatrices(poseMatrix(poses[i]), built);
+    mesh.matrixWorldNeedsUpdate = true;
+  });
+}
+
+/** What a device's button shows and does. */
+interface DeviceButtonProps {
+  /** The device it opens or closes. */
+  device: Openable;
+  /** Its icon. */
+  icon: LucideIcon;
+  /** What a press does next (title and label). */
+  action: string;
+  /** Which devices are open. */
+  open: Record<Openable, boolean>;
+  /** Opens or closes a device. */
+  onToggle: (device: Openable) => void;
+  /** True while the device cannot be opened or closed (the printer while it is stowed). */
+  disabled?: boolean;
+}
+
+/**
+ * A button that opens or closes a device, highlighted while the device is open.
+ *
+ * @param props - the button's settings
+ * @param props.device - the device it opens or closes
+ * @param props.icon - its icon
+ * @param props.action - what a press does next
+ * @param props.open - which devices are open
+ * @param props.onToggle - opens or closes a device
+ * @param props.disabled - true while the device cannot be opened or closed
+ * @returns the button
+ */
+function DeviceButton({
+  device,
+  icon: Icon,
+  action,
+  open,
+  onToggle,
+  disabled = false,
+}: DeviceButtonProps): ReactElement {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => onToggle(device)}
+      title={action}
+      aria-label={action}
+      aria-pressed={open[device]}
+      className={`rounded-lg p-2 shadow-sm backdrop-blur transition disabled:cursor-not-allowed disabled:opacity-40 ${
+        open[device]
+          ? "bg-brand-600 text-white hover:bg-brand-700"
+          : "bg-white/80 text-slate-700 hover:bg-white dark:bg-slate-900/80 dark:text-slate-200 dark:hover:bg-slate-900"
+      }`}
+    >
+      <Icon size={18} />
+    </button>
+  );
+}
+
+/**
+ * Renders the BonPrinter Box in 3D. Drag rotates it (also from below), the mouse
+ * wheel or a pinch zooms; it turns slowly on its own until the first touch,
+ * unless the visitor prefers reduced motion.
+ */
+export default function Device3D({ lang }: Device3DProps): ReactElement {
+  const t = T[lang];
+  const containerRef = useRef<HTMLDivElement>(null);
+  const resetRef = useRef<() => void>(() => undefined);
+  // Which devices are open (both start closed; nothing is stored)
+  const [open, setOpen] = useState(ALL_CLOSED);
+  const openRef = useRef(open);
+  const moveToRef = useRef<(device: Openable, open: boolean) => void>(() => undefined);
+  // Tooltip at the mouse over the printer's lever or the drawer's lock
+  const [hoverAt, setHoverAt] = useState<ToggleHover | null>(null);
+  /**
+   * Opens a closed device, or closes an open one.
+   *
+   * @param device - the printer or the drawer
+   */
+  const toggle = (device: Openable): void => setOpen((state) => nextOpen(state, device));
+  // Client-only component (loaded with ssr: false), so the check can run on first render
+  const [unsupported] = useState(() => !supportsWebGL());
+  // Whether the first picture is drawn: until then the loading screen covers the view
+  const [drawn, setDrawn] = useState(false);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || unsupported) return undefined;
+    let firstDrawn = false;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch (error) {
+      // WebGL passed the check but the context still failed (e.g. GPU lost)
+      console.error("3D view could not start:", error);
+      return undefined;
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.domElement.style.touchAction = "none";
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    addLights(scene);
+
+    const loadImage = (src: string): THREE.Texture => {
+      const texture = new THREE.TextureLoader().load(src);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      return texture;
+    };
+    // The monitor: the whole app window on the Windows desktop, taskbar with a live clock below
+    const monitorScreen = createMonitorScreen(SCREEN_IMAGE, APP_ICON, WINDOW_IMAGE.w / WINDOW_IMAGE.h);
+    const screen = monitorScreen.texture;
+    screen.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const cashSign = loadImage(CASH_SIGN_IMAGE);
+    const rentalSign = loadImage(RENTAL_SIGN_IMAGE);
+    const boxIdSign = loadImage(BOX_ID_IMAGE);
+    const nfcMark = createNfcMarkTexture();
+    const acsLogo = createAcsLogoTexture();
+    const powerSymbol = createPowerSymbolTexture();
+    const spruce = createGrainTexture(SPRUCE);
+    const glazedSpruce = createGrainTexture(GLAZED_SPRUCE);
+    const safescanLabel = createLetteringTexture(SAFESCAN_LABEL);
+    const bixolonLabel = createLetteringTexture(BIXOLON_LABEL);
+    const customerDisplay = createCustomerDisplayTexture();
+    const materials = createMaterials({
+      screen,
+      nfcMark,
+      acsLogo,
+      powerSymbol,
+      spruce,
+      glazedSpruce,
+      safescanLabel,
+      bixolonLabel,
+      customerDisplay,
+      cashSign,
+      rentalSign,
+      boxIdSign,
+    });
+    const geometries: THREE.BufferGeometry[] = [];
+    // Parts of the open and of the closed printer are both built; only one set is visible
+    const printerMeshes: { mesh: THREE.Mesh; state: PrinterState }[] = [];
+    // Lever and lock (and the opened cover and drawer) open or close their device when clicked
+    const toggleMeshes: ToggleMesh[] = [];
+    const meshes: THREE.Mesh[] = [];
+    // The opened cover with its lever and controls, which swing about the hinge
+    const swingMeshes: THREE.Mesh[] = [];
+    // The drawer's inner front with the till tray, which slides out
+    const slideMeshes: THREE.Mesh[] = [];
+    // The lid (and its hinge leaves), which swings open; parts shown only with the lid open
+    const lidMeshes: THREE.Mesh[] = [];
+    const lidOpenMeshes: THREE.Mesh[] = [];
+    // The chain's links, each with where it was built (the lid all the way open)
+    const chainMeshes: ChainMesh[] = [];
+    // The power cable out beside the box, or stowed in it
+    const cableMeshes: {
+      mesh: THREE.Mesh;
+      state: NonNullable<BoxPart["cable"]>;
+      at: THREE.Vector3;
+      isCable: boolean;
+    }[] = [];
+    // The customer display on the lid or inside the box
+    const displayMeshes: { mesh: THREE.Mesh; state: NonNullable<BoxPart["display"]> }[] = [];
+    // The printer with its holder, which can be stowed in the box; parts shown only hanging on the box or stowed
+    const holderMeshes: THREE.Mesh[] = [];
+    const holderStateMeshes: { mesh: THREE.Mesh; state: NonNullable<BoxPart["holder"]> }[] = [];
+
+    for (const part of BOX_PARTS) {
+      const geometry = createGeometry(part);
+      geometries.push(geometry);
+      const shared = materials[part.material];
+      // A clickable part gets a material of its own, so only it lights up under the pointer
+      const toggleMaterial = part.toggles && shared instanceof THREE.MeshStandardMaterial ? shared.clone() : null;
+      let mesh: THREE.Mesh;
+      if (toggleMaterial && part.toggles) {
+        const clickable = new THREE.Mesh(geometry, toggleMaterial);
+        toggleMeshes.push({
+          mesh: clickable,
+          device: part.toggles.device,
+          whenOpen: part.toggles.whenOpen ?? false,
+          needs: part.toggles.needs ?? null,
+          blockedBy: part.toggles.blockedBy ?? null,
+        });
+        mesh = clickable;
+      } else {
+        mesh = new THREE.Mesh(geometry, shared);
+      }
+      mesh.position.set(part.position.x, part.position.y, part.position.z);
+      if (part.kind === undefined || part.kind === "cuboid") mesh.rotation.x = part.tilt ?? 0;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      if (part.printer) printerMeshes.push({ mesh, state: part.printer });
+      if (part.swingsWithCover) swingMeshes.push(mesh);
+      if (part.slidesWithDrawer) slideMeshes.push(mesh);
+      if (part.swingsWithLid) lidMeshes.push(mesh);
+      if (part.lid) lidOpenMeshes.push(mesh);
+      if (part.cable) {
+        cableMeshes.push({ mesh, state: part.cable, at: mesh.position.clone(), isCable: part.kind === "tube" });
+      }
+      if (part.display) displayMeshes.push({ mesh, state: part.display });
+      if (part.movesWithHolder && !part.swingsWithCover) holderMeshes.push(mesh);
+      if (part.holder) holderStateMeshes.push({ mesh, state: part.holder });
+      if (part.chainLink !== undefined) {
+        mesh.matrixAutoUpdate = false;
+        chainMeshes.push({ mesh, built: poseMatrix(OPEN_CHAIN[part.chainLink]).invert() });
+      }
+      meshes.push(mesh);
+      scene.add(mesh);
+    }
+
+    // The printer with its holder moves as one when it is stowed in the box (the cover with it)
+    const holderGroup = new THREE.Group();
+    scene.add(holderGroup);
+    for (const mesh of holderMeshes) holderGroup.add(mesh);
+    // The opened cover hangs on its hinge, so it can swing shut and open again
+    const coverPivot = new THREE.Group();
+    coverPivot.position.set(0, COVER_HINGE.y, COVER_HINGE.z);
+    holderGroup.add(coverPivot);
+    for (const mesh of swingMeshes) {
+      mesh.position.y -= COVER_HINGE.y;
+      mesh.position.z -= COVER_HINGE.z;
+      coverPivot.add(mesh);
+    }
+    // The drawer's sliding part moves as one
+    const drawerSlide = new THREE.Group();
+    scene.add(drawerSlide);
+    for (const mesh of slideMeshes) drawerSlide.add(mesh);
+
+    // The lid hangs on its hinge at the back top edge
+    const lidPivot = new THREE.Group();
+    lidPivot.position.set(0, LID_HINGE.y, LID_HINGE.z);
+    scene.add(lidPivot);
+    for (const mesh of lidMeshes) {
+      mesh.position.y -= LID_HINGE.y;
+      mesh.position.z -= LID_HINGE.z;
+      lidPivot.add(mesh);
+    }
+
+    /**
+     * A cable drawn anew along given points, for while it moves.
+     *
+     * @param name - the cable's part, for its material and thickness
+     * @returns its mesh, and how to show it along points (or hide it with null)
+     */
+    const movingTube = (name: string): { mesh: THREE.Mesh; show: (points: Vec3[] | null) => void } => {
+      const part = BOX_PARTS.find((p) => p.name === name);
+      if (part?.kind !== "tube") throw new Error(`${name} is not a tube`);
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), materials[part.material]);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.visible = false;
+      const show = (points: Vec3[] | null): void => {
+        mesh.visible = points !== null;
+        if (!points) return;
+        mesh.geometry.dispose();
+        mesh.geometry = createShape({ ...part, points });
+      };
+      return { mesh, show };
+    };
+    // While the holder or the power cable moves, the cable sleeve or the power cable, built anew each frame
+    const movingSleeve = movingTube("cable-sleeve");
+    const movingCable = movingTube("power-cable");
+    scene.add(movingSleeve.mesh, movingCable.mesh);
+    /**
+     * Shows the cable sleeve where it is with the holder on its way.
+     *
+     * @param progress - how far the holder is on its way into the box
+     */
+    const showMovingSleeve = (progress: number): void => {
+      movingSleeve.show(progress > 0 && progress < 1 ? sleevePathAt(progress) : null);
+    };
+
+    const startAt = (device: Openable): number => (openRef.current[device] ? 1 : 0);
+    // The monitor and the customer display show a picture only while the power cable is plugged in (out)
+    const screens = [materials.screen, materials.customerDisplay].filter(
+      (m): m is THREE.MeshBasicMaterial => m instanceof THREE.MeshBasicMaterial,
+    );
+    /** Shows the customer display inside the box or on the lid. */
+    const showDisplay = (): void => {
+      const inside = displayStandsInside(motions.lid.open > 0, motions.holder.open === 1);
+      for (const { mesh, state } of displayMeshes) mesh.visible = state === (inside ? "inside" : "lid");
+    };
+    const motions: Record<Openable, Motion> = {
+      printer: {
+        open: startAt("printer"),
+        target: startAt("printer"),
+        durationMs: COVER_SWING_MS,
+        // Fully shut, the seamless closed housing is shown; while the cover moves or is open,
+        // the housing without the cover and the swinging cover
+        show: () => {
+          const shut = motions.printer.open === 0;
+          const shown: PrinterState = shut ? "closed" : "open";
+          for (const { mesh, state } of printerMeshes) mesh.visible = state === shown;
+          coverPivot.rotation.x = -COVER_OPEN_ANGLE * (1 - THREE.MathUtils.smoothstep(motions.printer.open, 0, 1));
+        },
+      },
+      drawer: {
+        open: startAt("drawer"),
+        target: startAt("drawer"),
+        durationMs: DRAWER_SLIDE_MS,
+        show: () => {
+          drawerSlide.position.z = DRAWER_TRAVEL * THREE.MathUtils.smoothstep(motions.drawer.open, 0, 1);
+        },
+      },
+      lid: {
+        open: startAt("lid"),
+        target: startAt("lid"),
+        durationMs: LID_SWING_MS,
+        // Once the lid starts to open, the customer display stands inside instead of on the lid
+        // (with the printer stowed it stays there); the chain follows the lid, hanging slack until it is pulled taut
+        show: () => {
+          const shut = motions.lid.open === 0;
+          for (const mesh of lidOpenMeshes) mesh.visible = !shut;
+          showDisplay();
+          const angle = LID_OPEN_ANGLE * THREE.MathUtils.smoothstep(motions.lid.open, 0, 1);
+          lidPivot.rotation.x = -angle;
+          if (!shut) moveChainLinks(chainMeshes, lidChainPoses(angle));
+        },
+      },
+      cable: {
+        open: startAt("cable"),
+        target: startAt("cable"),
+        durationMs: CABLE_MOVE_MS,
+        // Pulled forward, lifted over the wall, laid down in the box (and back out); on its way
+        // the cable is built anew each frame and the plug moved along with its end
+        show: () => {
+          const progress = motions.cable.open;
+          const moving = progress > 0 && progress < 1;
+          const way = moving ? powerCableAt(progress) : null;
+          movingCable.show(way?.points ?? null);
+          const plug = way?.plug ?? { x: 0, y: 0, z: 0 };
+          for (const { mesh, state, at, isCable } of cableMeshes) {
+            // on its way, the plug that lies out is carried along
+            const carried = moving && state === "out" && !isCable;
+            mesh.visible = moving ? carried : state === (progress === 0 ? "out" : "stowed");
+            if (carried) mesh.position.set(at.x + plug.x, at.y + plug.y, at.z + plug.z);
+            else mesh.position.set(at.x, at.y, at.z);
+          }
+          // the screens show a picture, and the LEDs (printer's power, NFC reader's, the mini PC's
+          // standby symbol) light up, only while it is plugged in
+          const powered = progress === 0;
+          for (const material of screens) material.color.setHex(powered ? SCREEN.on : SCREEN.off);
+          for (const [material, color] of [
+            [materials.led, LED.on],
+            [materials.ledGreen, LED.green],
+          ] as const) {
+            if (material instanceof THREE.MeshStandardMaterial) {
+              material.color.setHex(powered ? color : LED.off);
+              material.emissiveIntensity = powered ? LED.glow : 0;
+            }
+          }
+          if (materials.powerSymbol instanceof THREE.MeshBasicMaterial) {
+            materials.powerSymbol.color.setHex(powered ? SCREEN.on : LED.off);
+          }
+        },
+      },
+      holder: {
+        open: startAt("holder"),
+        target: startAt("holder"),
+        durationMs: HOLDER_MOVE_MS,
+        // Lifted, moved over the room on the right, turned there and lowered into it (and back out);
+        // the cable sleeve moves along with it
+        show: () => {
+          const progress = motions.holder.open;
+          const { turn, offset } = holderPose(progress);
+          holderGroup.rotation.y = turn;
+          holderGroup.position.set(offset.x, offset.y, offset.z);
+          for (const { mesh, state } of holderStateMeshes) {
+            mesh.visible = (state === "mounted" && progress === 0) || (state === "stowed" && progress === 1);
+          }
+          showMovingSleeve(progress);
+          showDisplay();
+        },
+      },
+    };
+    moveToRef.current = (device, isOpen) => {
+      motions[device].target = isOpen ? 1 : 0;
+    };
+    for (const motion of Object.values(motions)) motion.show();
+    let lastFrame = performance.now();
+
+    const floorGeometry = new THREE.PlaneGeometry(FLOOR.size, FLOOR.size);
+    geometries.push(floorGeometry);
+    const floorMaterial = new THREE.ShadowMaterial({ opacity: FLOOR.shadowOpacity });
+    const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Aim at the middle of the model and step back far enough to see all of it
+    const bounds = modelBounds(BOX_PARTS);
+    const target = new THREE.Vector3(
+      (bounds.min.x + bounds.max.x) / 2,
+      (bounds.min.y + bounds.max.y) / 2,
+      (bounds.min.z + bounds.max.z) / 2,
+    );
+    const radius =
+      new THREE.Vector3(
+        bounds.max.x - bounds.min.x,
+        bounds.max.y - bounds.min.y,
+        bounds.max.z - bounds.min.z,
+      ).length() / 2;
+    const direction = new THREE.Vector3(CAMERA.direction.x, CAMERA.direction.y, CAMERA.direction.z).normalize();
+
+    const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, CAMERA.near, CAMERA.far);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = ORBIT.damping;
+    controls.enablePan = false;
+    controls.autoRotateSpeed = ORBIT.autoRotateSpeed;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // Once the visitor has turned the box, resizing no longer moves the camera
+    let touched = false;
+    controls.addEventListener("start", () => {
+      touched = true;
+      controls.autoRotate = false;
+    });
+
+    /**
+     * Puts the camera at the start angle, just far enough away to show the whole
+     * box. Portrait screens are limited by the horizontal field of view, so the
+     * narrower of both angles decides.
+     */
+    const placeCamera = (): void => {
+      const halfVertical = THREE.MathUtils.degToRad(CAMERA.fov / 2);
+      const halfHorizontal = Math.atan(Math.tan(halfVertical) * camera.aspect);
+      const distance = (radius / Math.sin(Math.min(halfVertical, halfHorizontal))) * CAMERA.margin;
+      camera.position.copy(direction).multiplyScalar(distance).add(target);
+      controls.target.copy(target);
+      controls.minDistance = distance * ORBIT.minZoom;
+      controls.maxDistance = distance * ORBIT.maxZoom;
+      controls.update();
+    };
+
+    resetRef.current = () => {
+      touched = false;
+      controls.autoRotate = !reducedMotion;
+      placeCamera();
+    };
+
+    const resize = (): void => {
+      const { clientWidth, clientHeight } = container;
+      if (clientWidth === 0 || clientHeight === 0) return;
+      renderer.setSize(clientWidth, clientHeight);
+      camera.aspect = clientWidth / clientHeight;
+      camera.updateProjectionMatrix();
+      if (!touched) placeCamera();
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
+    resize();
+    resetRef.current();
+
+    const picker = createTogglePicker({
+      canvas: renderer.domElement,
+      camera,
+      meshes,
+      toggles: toggleMeshes,
+      isOpen: (device) => openRef.current[device],
+      onToggle: (device) => setOpen((state) => nextOpen(state, device)),
+      onHover: setHoverAt,
+    });
+
+    renderer.setAnimationLoop(() => {
+      // Move cover and drawer towards their targets (at once if the visitor prefers reduced motion)
+      const now = performance.now();
+      const elapsed = now - lastFrame;
+      lastFrame = now;
+      for (const motion of Object.values(motions)) {
+        if (motion.open === motion.target) continue;
+        const step = elapsed / motion.durationMs;
+        if (reducedMotion) motion.open = motion.target;
+        else if (motion.target > motion.open) motion.open = Math.min(motion.target, motion.open + step);
+        else motion.open = Math.max(motion.target, motion.open - step);
+        motion.show();
+      }
+      controls.update();
+      renderer.render(scene, camera);
+      // the first picture is there: the loading screen can go
+      if (!firstDrawn) {
+        firstDrawn = true;
+        setDrawn(true);
+      }
+    });
+
+    return () => {
+      renderer.setAnimationLoop(null);
+      picker.dispose();
+      for (const { mesh } of toggleMeshes) mesh.material.dispose();
+      observer.disconnect();
+      controls.dispose();
+      for (const geometry of geometries) geometry.dispose();
+      movingSleeve.mesh.geometry.dispose();
+      movingCable.mesh.geometry.dispose();
+      for (const material of Object.values(materials)) material.dispose();
+      floorMaterial.dispose();
+      monitorScreen.dispose();
+      nfcMark.dispose();
+      acsLogo.dispose();
+      powerSymbol.dispose();
+      spruce.dispose();
+      glazedSpruce.dispose();
+      safescanLabel.dispose();
+      bixolonLabel.dispose();
+      customerDisplay.dispose();
+      cashSign.dispose();
+      rentalSign.dispose();
+      boxIdSign.dispose();
+      renderer.dispose();
+      renderer.domElement.remove();
+      resetRef.current = () => undefined;
+      moveToRef.current = () => undefined;
+    };
+  }, [unsupported]);
+
+  // Open or close printer and drawer
+  useEffect(() => {
+    openRef.current = open;
+    for (const device of Object.keys(open) as Openable[]) moveToRef.current(device, open[device]);
+  }, [open]);
+
+  if (unsupported) {
+    return (
+      <div
+        className={`${VIEW_3D_SIZE} flex items-center justify-center rounded-2xl bg-slate-200 p-6 text-center text-slate-600 dark:bg-slate-800 dark:text-slate-300`}
+      >
+        {t.view3dUnsupported}
+      </div>
+    );
+  }
+
+  // What a click on a device does next
+  const actions: Record<Openable, string> = {
+    printer: open.printer ? t.printerCloseAction : t.printerOpenAction,
+    drawer: open.drawer ? t.drawerCloseAction : t.drawerOpenAction,
+    lid: open.lid ? t.lidCloseAction : t.lidOpenAction,
+    cable: open.cable ? t.cableTakeOutAction : t.cableStowAction,
+    holder: open.holder ? t.holderTakeOutAction : t.holderStowAction,
+  };
+  // A button for keyboard and screen readers (the power cable's and the holder's only while the lid is open)
+  const devices = [
+    { device: "printer", icon: Printer, action: actions.printer },
+    { device: "drawer", icon: Archive, action: actions.drawer },
+    { device: "lid", icon: PackageOpen, action: actions.lid },
+  ] as const;
+
+  return (
+    <div
+      className={`${VIEW_3D_SIZE} relative overflow-hidden rounded-2xl bg-gradient-to-b from-slate-200 to-white dark:from-slate-800 dark:to-slate-950`}
+    >
+      <div ref={containerRef} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
+      {hoverAt && (
+        <span
+          className="pointer-events-none absolute -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-slate-900/90 px-2 py-1 text-xs font-medium text-white shadow"
+          style={{ left: hoverAt.x, top: hoverAt.y - TOOLTIP_GAP_PX }}
+        >
+          {actions[hoverAt.device]}
+        </span>
+      )}
+      <div className="absolute right-3 top-3 flex gap-2">
+        {/* Same as clicking the printer's lever or the drawer's lock, for keyboard and screen readers */}
+        {devices.map(({ device, icon, action }) =>
+          device === "lid" ? (
+            // The power cable and the printer can only be stowed or taken out with the lid open: their buttons sit below the lid's
+            <div key={device} className="relative">
+              <DeviceButton device={device} icon={icon} action={action} open={open} onToggle={toggle} />
+              {open.lid && (
+                <div className="absolute left-0 top-full mt-2 flex flex-col gap-2">
+                  <DeviceButton device="cable" icon={Cable} action={actions.cable} open={open} onToggle={toggle} />
+                  <DeviceButton device="holder" icon={Import} action={actions.holder} open={open} onToggle={toggle} />
+                </div>
+              )}
+            </div>
+          ) : (
+            <DeviceButton
+              key={device}
+              device={device}
+              icon={icon}
+              action={action}
+              open={open}
+              onToggle={toggle}
+              disabled={device === "printer" && open.holder}
+            />
+          ),
+        )}
+        <button
+          type="button"
+          onClick={() => resetRef.current()}
+          title={t.view3dReset}
+          aria-label={t.view3dReset}
+          className="rounded-lg bg-white/80 p-2 text-slate-700 shadow-sm backdrop-blur transition hover:bg-white dark:bg-slate-900/80 dark:text-slate-200 dark:hover:bg-slate-900"
+        >
+          <RotateCcw size={18} />
+        </button>
+      </div>
+      <p className="pointer-events-none absolute inset-x-0 bottom-3 px-3 text-center text-sm text-slate-500 dark:text-slate-400">
+        {t.view3dHint}
+      </p>
+      <View3DLoading label={t.view3dLoading} done={drawn} />
+    </div>
+  );
+}

@@ -95,5 +95,22 @@
   "itemsLabel": "Elemente",
   "printerInfo": "Hebel nach unten drücken: Der Drucker öffnet sich, um eine neue Papierrolle einzulegen.",
   "drawerInfo": "Mit dem Schlüssel lässt sich die Kassenlade manuell öffnen oder dauerhaft abschließen. Andernfalls öffnet die Software sie elektronisch.",
-  "cardTerminalInfo": "Optionales SumUp Solo: kontaktlose Kartenzahlung. Karte, Smartphone oder Smartwatch ans Terminal halten."
+  "cardTerminalInfo": "Optionales SumUp Solo: kontaktlose Kartenzahlung. Karte, Smartphone oder Smartwatch ans Terminal halten.",
+  "viewApp": "Kasse bedienen",
+  "view3d": "3D-Ansicht",
+  "view3dHint": "Ziehen zum Drehen · Mausrad oder zwei Finger zum Zoomen",
+  "view3dLoading": "3D-Modell wird geladen …",
+  "view3dReset": "Ansicht zurücksetzen",
+  "view3dUnsupported": "Die 3D-Ansicht wird von diesem Browser leider nicht unterstützt.",
+  "viewSwitch": "Ansicht",
+  "printerOpenAction": "Drucker öffnen",
+  "printerCloseAction": "Drucker schließen",
+  "drawerOpenAction": "Lade öffnen",
+  "drawerCloseAction": "Lade schließen",
+  "lidOpenAction": "Deckel öffnen",
+  "lidCloseAction": "Deckel schließen",
+  "cableStowAction": "Stromkabel aufräumen",
+  "cableTakeOutAction": "Stromkabel herausnehmen",
+  "holderStowAction": "Drucker einräumen",
+  "holderTakeOutAction": "Drucker herausnehmen"
 }

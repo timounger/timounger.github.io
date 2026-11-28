@@ -95,5 +95,22 @@
   "itemsLabel": "items",
   "printerInfo": "Push the lever down: the printer opens so a new paper roll can be loaded.",
   "drawerInfo": "The key opens the cash drawer manually or locks it permanently. Otherwise the software opens it electronically.",
-  "cardTerminalInfo": "Optional SumUp Solo: contactless card payment. Hold a card, phone or smartwatch to the terminal."
+  "cardTerminalInfo": "Optional SumUp Solo: contactless card payment. Hold a card, phone or smartwatch to the terminal.",
+  "viewApp": "Use the register",
+  "view3d": "3D view",
+  "view3dHint": "Drag to rotate · scroll or pinch to zoom",
+  "view3dLoading": "Loading the 3D model …",
+  "view3dReset": "Reset view",
+  "view3dUnsupported": "Unfortunately, this browser does not support the 3D view.",
+  "viewSwitch": "View",
+  "printerOpenAction": "Open printer",
+  "printerCloseAction": "Close printer",
+  "drawerOpenAction": "Open drawer",
+  "drawerCloseAction": "Close drawer",
+  "lidOpenAction": "Open lid",
+  "lidCloseAction": "Close lid",
+  "cableStowAction": "Stow power cable",
+  "cableTakeOutAction": "Take out power cable",
+  "holderStowAction": "Stow printer",
+  "holderTakeOutAction": "Take out printer"
 }

@@ -7,8 +7,16 @@
 import { Calculator, CreditCard, Monitor, Printer, ShieldCheck, Users } from "lucide-react";
 import { type ReactElement } from "react";
 
-/** Feature cards shown in the features grid (icon, title and description). */
-const features = [
+/** A link shown under a feature's description (opens in a new tab). */
+interface FeatureLink {
+  /** Where it goes. */
+  href: string;
+  /** Its text. */
+  label: string;
+}
+
+/** Feature cards shown in the features grid (icon, title, description and maybe a link). */
+const features: { icon: typeof Printer; title: string; description: string; link?: FeatureLink }[] = [
   {
     icon: Printer,
     title: "Individuelles Design",
@@ -33,9 +41,13 @@ const features = [
   },
   {
     icon: Users,
-    title: "Benutzerauthentifizierung",
+    title: "Kellnermodus",
     description:
-      "Mehrere Bediener mit eigenen Logins und individuellen Berechtigungen - kontaktlose Anmeldung für schnellen Wechsel.",
+      "Kontaktlos anmelden per Armband - oder direkt mit der Kellner-App Bestellungen aufnehmen und an die Kasse übertragen.",
+    link: {
+      href: "https://play.google.com/store/apps/details?id=io.github.timounger.bonprinter.mobile&hl=de",
+      label: "Kellner-App bei Google Play",
+    },
   },
   {
     icon: Monitor,
@@ -60,7 +72,7 @@ export default function Features(): ReactElement {
         </div>
 
         <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {features.map(({ icon: Icon, title, description }) => (
+          {features.map(({ icon: Icon, title, description, link }) => (
             <div
               key={title}
               className="rounded-2xl border-2 border-slate-400 bg-white p-6 shadow-sm transition hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:shadow-none dark:hover:shadow-slate-900"
@@ -70,6 +82,16 @@ export default function Features(): ReactElement {
               </div>
               <h3 className="mt-4 text-lg font-semibold text-slate-900 dark:text-white">{title}</h3>
               <p className="mt-2 text-slate-600 dark:text-slate-300">{description}</p>
+              {link && (
+                <a
+                  href={link.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-2 inline-block py-1 font-medium text-brand-600 hover:underline dark:text-brand-400"
+                >
+                  {link.label} →
+                </a>
+              )}
             </div>
           ))}
         </div>

@@ -1,0 +1,4296 @@
+/**
+ * Part list of the BonPrinter Box for the 3D view, built to the measured board
+ * sizes. Most parts are cuboids (size, position, optional backward tilt); the
+ * side walls are profiles (outline with holes, extruded to the board thickness)
+ * because of their sloped front and the three cut-outs. Units are centimeters,
+ * the floor is y = 0, the box is centred on x = 0 / z = 0 and its front faces +z.
+ *
+ * Kept free of three.js so the geometry can be unit-tested; the 3D component
+ * only turns these entries into meshes.
+ *
+ * @module
+ */
+
+import {
+  PRINTER_BODY,
+  PRINTER_HINGE,
+  PRINTER_LEVER,
+  PRINTER_PAPER_COVER,
+  PRINTER_PAPER_GUIDE,
+  PRINTER_SKIN,
+  type PrinterPoint,
+  type PrinterStrip,
+} from "./printer-outline";
+
+/** Surface look of a part, mapped to a three.js material by the 3D view. */
+export type BoxMaterial =
+  | "wood"
+  | "black"
+  | "charcoal"
+  | "metal"
+  | "paper"
+  | "screen"
+  | "led"
+  | "nfcMark"
+  | "safescanLabel"
+  | "felt"
+  | "stainless"
+  | "steelSheet"
+  | "tagRed"
+  | "tagGreen"
+  | "tagBlue"
+  | "varnished"
+  | "sheet"
+  | "customerDisplay"
+  | "bixolonLabel"
+  | "cashSign"
+  | "rentalSign"
+  | "acsLogo"
+  | "ledWindow"
+  | "ledGreen"
+  | "spruce"
+  | "powerSymbol"
+  | "boxIdSign"
+  | "laminate"
+  | "usbBlue"
+  | "audioPink"
+  | "audioGreen";
+
+/** A point or size along the three axes. */
+export interface Vec3 {
+  /** Horizontal, to the right. */
+  x: number;
+  /** Vertical, upwards. */
+  y: number;
+  /** Depth, towards the viewer. */
+  z: number;
+}
+
+/** A point in the side view (depth and height), used for profile outlines. */
+interface SidePoint {
+  /** Depth, towards the viewer. */
+  z: number;
+  /** Height above the floor. */
+  y: number;
+}
+
+/** A cuboid part. */
+export interface CuboidPart {
+  /** Cuboid is the default kind. */
+  kind?: "cuboid";
+  /** Unique name (used by tests and for debugging). */
+  name: string;
+  /** Surface look. */
+  material: BoxMaterial;
+  /** Width (x), height (y) and depth (z) before tilting. */
+  size: { w: number; h: number; d: number };
+  /** Centre of the part. */
+  position: Vec3;
+  /** Rotation around the x axis in radians; negative leans the top backwards. */
+  tilt?: number;
+}
+
+/** A flat part cut to an outline in the side view and extruded along x. */
+export interface ProfilePart {
+  /** Marks the part as a profile. */
+  kind: "profile";
+  /** Unique name (used by tests and for debugging). */
+  name: string;
+  /** Surface look. */
+  material: BoxMaterial;
+  /** Board thickness along x. */
+  thickness: number;
+  /** Offset of the outline; x is the centre of the board. */
+  position: Vec3;
+  /** Outer edge in the side view. */
+  outline: SidePoint[];
+  /** Cut-outs in the side view. */
+  holes?: SidePoint[][];
+  /** Radius of the rounded edges at both faces (keeps the outline size). */
+  rounding?: number;
+}
+
+/** A round part: lying along z facing the front (the drawer lock), upright (the felt gliders), or across (the paper roll). */
+interface CylinderPart {
+  /** Marks the part as a cylinder. */
+  kind: "cylinder";
+  /** Unique name (used by tests and for debugging). */
+  name: string;
+  /** Surface look. */
+  material: BoxMaterial;
+  /** Axis of the cylinder: along z facing the front (default), upright along y, or across along x. */
+  axis?: "x" | "y" | "z";
+  /** Radius of the round face. */
+  radius: number;
+  /** Length along its axis. */
+  length: number;
+  /** Centre of the part. */
+  position: Vec3;
+}
+
+/** A flat plate facing the front with rounded corners (e.g. the drawer's inner front). */
+export interface RoundedPlatePart {
+  /** Marks the part as a rounded plate. */
+  kind: "roundedPlate";
+  /** Unique name (used by tests and for debugging). */
+  name: string;
+  /** Surface look. */
+  material: BoxMaterial;
+  /** Width (x), height (y) and thickness (z). */
+  size: { w: number; h: number; d: number };
+  /** Radius of the four rounded corners. */
+  radius: number;
+  /** Centre of the part. */
+  position: Vec3;
+}
+
+/** A round hose along a smooth path through the given points (the cable sleeve). */
+interface TubePart {
+  /** Marks the part as a tube. */
+  kind: "tube";
+  /** Unique name (used by tests and for debugging). */
+  name: string;
+  /** Surface look. */
+  material: BoxMaterial;
+  /** Radius of the hose. */
+  radius: number;
+  /** Points the hose runs through, relative to `position`. */
+  points: Vec3[];
+  /** Offset of the points. */
+  position: Vec3;
+}
+
+/** A turned part: a side profile revolved round an axis along z or x (the mains plug). */
+interface LathePart {
+  /** Marks the part as turned. */
+  kind: "lathe";
+  /** Unique name (used by tests and for debugging). */
+  name: string;
+  /** Surface look. */
+  material: BoxMaterial;
+  /** Direction of the axis: along z (default) or across along x. */
+  axis?: "x" | "z";
+  /** Radius at each distance along the axis, from `position` towards +z (or +x); starts and ends at radius 0. */
+  profile: { r: number; along: number }[];
+  /** Centre of the profile's start on the axis. */
+  position: Vec3;
+}
+
+/** A flat-lying part: an outline seen from above (x/z), standing up along y (the mains plug's hood). */
+export interface FlatPart {
+  /** Marks the part as a flat-lying outline. */
+  kind: "flat";
+  /** Unique name (used by tests and for debugging). */
+  name: string;
+  /** Surface look. */
+  material: BoxMaterial;
+  /** Height along y. */
+  thickness: number;
+  /** Outline seen from above, relative to `position`. */
+  outline: { x: number; z: number }[];
+  /** Offset of the outline; y is the part's middle height. */
+  position: Vec3;
+  /** Radius of the rounded edges at top and bottom (keeps the outline size). */
+  rounding?: number;
+  /** Holes all the way through, outlines relative to `position`. */
+  holes?: { x: number; z: number }[][];
+}
+
+/** A cross-section across the box (x/y outline) drawn out from back to front along z (a board's rounded edge). */
+export interface SectionPart {
+  /** Marks the part as a cross-section drawn out along z. */
+  kind: "section";
+  /** Unique name (used by tests and for debugging). */
+  name: string;
+  /** Surface look. */
+  material: BoxMaterial;
+  /** Length along z. */
+  thickness: number;
+  /** Outline across (x) and up (y), relative to `position`. */
+  outline: { x: number; y: number }[];
+  /** Offset of the outline; z is the part's middle along its length. */
+  position: Vec3;
+  /**
+   * Round holes bored in from the top, down to `floor` (a screw head sunk
+   * there): middle across (x, like the outline) and along (z, from the middle),
+   * all relative to `position`.
+   */
+  bores?: { x: number; z: number; radius: number; floor: number }[];
+}
+
+/** State of the printer's paper cover, switchable in the 3D view. */
+export type PrinterState = "closed" | "open";
+
+/**
+ * The devices that open and close in the 3D view; the power cable and the
+ * printer's holder count as open while they are stowed in the box.
+ */
+export type Openable = "printer" | "drawer" | "lid" | "cable" | "holder";
+
+/** One part of the box. */
+export type BoxPart = (
+  CuboidPart | ProfilePart | CylinderPart | RoundedPlatePart | TubePart | LathePart | FlatPart | SectionPart
+) & {
+  /** Shown only while the printer is in this state; always shown when missing. */
+  printer?: PrinterState;
+  /**
+   * Clicking or tapping this part opens or closes a device: the printer by its
+   * lever (or the opened cover), the drawer by its lock (or, `whenOpen`, by any
+   * part of the opened drawer); with `needs`, only while that device is open,
+   * with `blockedBy`, not while that device is open.
+   */
+  toggles?: { device: Openable; whenOpen?: boolean; needs?: Openable; blockedBy?: Openable };
+  /**
+   * Which way the wood's grain runs (across, up, or from back to front); when
+   * missing it runs up a standing board and from back to front on a lying one.
+   */
+  grain?: "x" | "y" | "z";
+  /** Part of the printer's holder (printer, boards, NFC reader): the 3D view moves it by {@link HOLDER_STOW} when it is stowed. */
+  movesWithHolder?: boolean;
+  /** Shown only while the printer's holder hangs on the box, or only while it is stowed in it; always when missing. */
+  holder?: "mounted" | "stowed";
+  /** Shown only while the power cable is out, or only while it is stowed in the box; always when missing. */
+  cable?: "out" | "stowed";
+  /** Part of the sliding drawer: the 3D view moves it out by {@link DRAWER_TRAVEL} when the drawer opens. */
+  slidesWithDrawer?: boolean;
+  /** Shown only while the lid is open (or opening); always when missing. */
+  lid?: "open";
+  /**
+   * Part of the customer display on the lid or inside the box: the 3D view
+   * shows one of them, by the lid and the printer's holder.
+   */
+  display?: "lid" | "inside";
+  /** Link of the lid's chain (its index from the top): the 3D view moves it to {@link lidChainPoses} as the lid swings. */
+  chainLink?: number;
+  /** Part of the lid: the 3D view swings it about {@link LID_HINGE} when the lid opens. */
+  swingsWithLid?: boolean;
+  /** Part of the opened cover: the 3D view swings it about {@link COVER_HINGE} when opening or closing. */
+  swingsWithCover?: boolean;
+};
+
+/** Axis-aligned bounding box. */
+export interface Bounds {
+  /** Smallest corner. */
+  min: Vec3;
+  /** Largest corner. */
+  max: Vec3;
+}
+
+// --- Measured wooden boards ---
+/** Thickness of every board (18 mm). */
+const BOARD = 1.8;
+/** Clear width between the side walls: the measured back wall and middle board (41 cm). */
+const INNER_WIDTH = 41;
+/** Outer width of the box across the side walls. */
+const BOX_WIDTH = INNER_WIDTH + 2 * BOARD;
+/** Width of the lid (45 cm); it overhangs the side walls a little. */
+const LID_WIDTH = 45;
+/** Depth of the side walls. */
+const BOX_DEPTH = 45;
+/** Height of the side walls at the back. */
+const SIDE_HEIGHT = 33;
+/** Length of the flat top edge of the side walls, from the back. */
+const SIDE_FLAT_TOP = 27;
+/** Height of the side walls at the front, where the 45Â° slope ends. */
+const SIDE_FRONT_HEIGHT = 15;
+/** Height of the two feet battens under the box (the same 18 mm wood). */
+const FOOT_HEIGHT = BOARD;
+/** Depth of each foot batten. */
+const FOOT_DEPTH = 4.5;
+/** How far the feet are set in from the front and back edge. */
+const FOOT_INSET = 2;
+/** White felt gliders under the foot battens: four per batten, at these distances from the middle. */
+const GLIDER = { radius: 2, h: 0.3, inner: 7, outer: 18.5 };
+/** Positions of the four gliders across each batten. */
+const GLIDER_X = [-GLIDER.outer, -GLIDER.inner, GLIDER.inner, GLIDER.outer];
+/**
+ * The countersunk wood screws holding the box together: a stainless steel head
+ * (`radius`, `h` thick, `proud` out of the wood where it sits on it) with a
+ * six-lobed Torx recess (`lobe`/`waist`: its outer and inner radius, `print`
+ * thick, drawn through `samples` points).
+ */
+const SCREW = {
+  radius: 0.4,
+  h: 0.05,
+  proud: 0.005,
+  torx: { lobes: 6, lobe: 0.2, waist: 0.13, print: 0.01, samples: 48 },
+};
+/**
+ * The screws holding the foot battens to the side walls, from below (photo of
+ * the underside): two at each end of each batten, side by side across it
+ * (`apart` from its middle), under the middle of the wall; their heads sunk
+ * `sink` into the wood, in a hole just as wide (`samples` points round).
+ */
+const FOOT_SCREW = { sink: 0.15, apart: 1.2, samples: 32 };
+/**
+ * The screws holding the side walls to the boards between them, from outside
+ * into their edges: the first and the last `fromEdge` from a board's bottom
+ * and top, the others evenly between; four into the back wall, two into the
+ * board towards the monitor (and one into the narrow middle board, in its middle).
+ */
+const SIDE_SCREW = { fromEdge: 5, back: 4, innerFront: 2 };
+
+/** Back edge of the box. */
+const BACK = -BOX_DEPTH / 2;
+/** How far the removable printer holder sits in front of the back of the box (95 mm). */
+const HOLDER_FORWARD = 9.5;
+/** Back edge of the printer holder. */
+const HOLDER_BACK = BACK + HOLDER_FORWARD;
+/** Front edge of the box (the side walls). */
+const FRONT = BOX_DEPTH / 2;
+/** Centres of the two foot battens along z. */
+const FOOT_Z = { front: FRONT - FOOT_INSET - FOOT_DEPTH / 2, back: BACK + FOOT_INSET + FOOT_DEPTH / 2 };
+/** Front of the cash drawer: 10 mm behind the side walls. */
+const INNER_FRONT = FRONT - 1;
+/** Front of the middle board: another 10 mm behind the drawer front. */
+const MIDDLE_FRONT = INNER_FRONT - 1;
+/** Bottom of the side walls (they stand on the foot battens, which stand on the gliders). */
+const WALL_BOTTOM = GLIDER.h + FOOT_HEIGHT;
+/** Top of the side walls, where the lid lies. */
+const WALL_TOP = WALL_BOTTOM + SIDE_HEIGHT;
+/** Centre of a side wall board, measured from the middle of the box. */
+const SIDE_X = BOX_WIDTH / 2 - BOARD / 2;
+/** Where the slope of the side walls starts at the front. */
+const SLOPE_FOOT: SidePoint = { z: FRONT, y: WALL_BOTTOM + SIDE_FRONT_HEIGHT };
+
+/** Height of the side wall cut-outs above the bottom edge of the wall. */
+const SLOT_HEIGHT = { top: 8, bottom: 3 };
+
+/** One cut-out from the board plan; all values measured from the back of the wall. */
+interface SlotPlan {
+  /** Start of the top edge. */
+  topFrom: number;
+  /** End of the top edge. */
+  topTo: number;
+  /** Start of the bottom edge. */
+  bottomFrom: number;
+  /** End of the bottom edge. */
+  bottomTo: number;
+}
+
+/**
+ * One slanted cut-out in the side wall, as drawn in the board plan: a
+ * parallelogram 5 cm high whose top edge is shifted 5 cm towards the back.
+ *
+ * @param plan - the edge positions from the board plan
+ * @returns the cut-out outline
+ */
+function sideSlot(plan: SlotPlan): SidePoint[] {
+  const slotTop = WALL_BOTTOM + SLOT_HEIGHT.top;
+  const slotBottom = WALL_BOTTOM + SLOT_HEIGHT.bottom;
+  return [
+    { z: BACK + plan.topFrom, y: slotTop },
+    { z: BACK + plan.topTo, y: slotTop },
+    { z: BACK + plan.bottomTo, y: slotBottom },
+    { z: BACK + plan.bottomFrom, y: slotBottom },
+  ];
+}
+
+/** Side wall outline: straight back, flat top, 45Â° slope down to the front. */
+const SIDE_OUTLINE: SidePoint[] = [
+  { z: BACK, y: WALL_BOTTOM },
+  { z: FRONT, y: WALL_BOTTOM },
+  SLOPE_FOOT,
+  { z: BACK + SIDE_FLAT_TOP, y: WALL_TOP },
+  { z: BACK, y: WALL_TOP },
+];
+/**
+ * Half-round opening in the top edge of the right side wall, where the cable
+ * sleeve from the printer enters the box under the lid. It ends at the front
+ * exactly where the printer holder starts.
+ */
+const CABLE_OPENING = { radius: 1.5, segments: 12 };
+/** Centre of the cable opening along the depth. */
+const CABLE_OPENING_Z = HOLDER_BACK - CABLE_OPENING.radius;
+
+/**
+ * The two flat metal brackets the printer holder hooks over the right side
+ * wall with (cm, as measured): `w` wide, of `sheet` steel, set flush into seats
+ * as deep as the sheet in the tops of the wall and of the holder's side board,
+ * across both, flush with the board's outer face (screwed on there, `screw.at`
+ * from its inner face), and bent down inside the wall: both legs as long. They begin at `start` along the
+ * holder's side board from its back end (the first just in front of the cable
+ * opening). The inner front board has two notches just like the seats, at the
+ * same distances from the divider, for the brackets when the holder is stowed
+ * in the box turned a quarter turn: its board then lies flush on it.
+ */
+const HOLDER_BRACKET = {
+  w: 2,
+  sheet: 0.2,
+  start: { first: 2.5, second: 12.5 },
+  screw: { radius: 0.3, h: 0.05, at: 0.9, proud: 0.01 },
+};
+/** Middle (z) of each of the holder's brackets. */
+const HOLDER_BRACKET_Z = Object.values(HOLDER_BRACKET.start).map((start) => HOLDER_BACK + start + HOLDER_BRACKET.w / 2);
+
+/**
+ * The brackets' seats in the top edge of a board: a step down by the sheet's
+ * thickness, as wide as a bracket, for each bracket.
+ *
+ * @param top - height of the board's top edge
+ * @param towardsFront - whether the outline runs along the edge towards the front (+z)
+ * @returns the outline points of the seats, in the outline's direction
+ */
+function bracketSeats(top: number, towardsFront: boolean): SidePoint[] {
+  const { w, sheet } = HOLDER_BRACKET;
+  const zs = towardsFront ? HOLDER_BRACKET_Z : [...HOLDER_BRACKET_Z].reverse();
+  const step = towardsFront ? w / 2 : -w / 2;
+  return zs.flatMap((z) => [
+    { z: z - step, y: top },
+    { z: z - step, y: top - sheet },
+    { z: z + step, y: top - sheet },
+    { z: z + step, y: top },
+  ]);
+}
+
+/** Right side wall outline: like {@link SIDE_OUTLINE}, with the brackets' seats and the cable opening in the flat top. */
+const SIDE_OUTLINE_RIGHT: SidePoint[] = [
+  ...SIDE_OUTLINE.slice(0, -1),
+  ...bracketSeats(WALL_TOP, false),
+  // From the front end of the opening over its lowest point to the back end
+  ...Array.from({ length: CABLE_OPENING.segments + 1 }, (_, i) => {
+    const angle = (i / CABLE_OPENING.segments) * Math.PI;
+    return {
+      z: CABLE_OPENING_Z + CABLE_OPENING.radius * Math.cos(angle),
+      y: WALL_TOP - CABLE_OPENING.radius * Math.sin(angle),
+    };
+  }),
+  ...SIDE_OUTLINE.slice(-1),
+];
+/** The three cut-outs near the bottom of each side wall. */
+const SIDE_HOLES: SidePoint[][] = [
+  { topFrom: 4, topTo: 11.9, bottomFrom: 9, bottomTo: 16.9 },
+  { topFrom: 15, topTo: 25.2, bottomFrom: 20, bottomTo: 29.7 },
+  { topFrom: 28, topTo: 36, bottomFrom: 33, bottomTo: 41 },
+].map(sideSlot);
+/** Height of the back wall: flush with the side walls from top to bottom. */
+const BACK_WALL_HEIGHT = SIDE_HEIGHT;
+/** Depth of the wooden strip (the "middle board") lying on the drawer at the front; behind it the drawer shows. */
+const MIDDLE_DEPTH = 4;
+
+// --- Devices ---
+/** How far the cash drawer's top lies below the top of the walls (measured, cm). */
+const DRAWER_BELOW_TOP = 22.7;
+/** Safescan cash drawer between the side walls: its height follows from where its top lies (measured). */
+const DRAWER = { h: SIDE_HEIGHT - DRAWER_BELOW_TOP, d: 40.7, front: 0.8 };
+/**
+ * Front of the Safescan LD-4141 (from the product sheet and photos): the drawer
+ * front frame reaching up to its top (the wood lies directly above it), the raised inner front with
+ * rounded corners (the part that slides out), on it a long note slot left of centre, the
+ * round lock lower right and the "Safescan" label upper right. `x` is the
+ * position across from the left edge and `fromTop` the height from the top
+ * edge, both as fractions of the inner front.
+ */
+const DRAWER_FRONT = {
+  face: { side: 0.9, top: 0.9, bottom: 1.3, out: 0.4, radius: 0.8 },
+  slot: { from: 0.15, to: 0.64, fromTop: 0.58, h: 0.35, d: 0.06 },
+  lock: { x: 0.76, fromTop: 0.72, ring: 0.85, core: 0.55, out: 0.35, keyway: { w: 0.14, h: 0.6 } },
+  label: { from: 0.84, to: 0.95, fromTop: 0.28, h: 1.05, d: 0.06 },
+};
+/** Two small blocks (12 mm, thinner than the other wood) on the middle board that carry the monitor. */
+const MONITOR_BLOCK = { w: 4, h: 1.2, d: 3, x: 12, inset: 2 };
+/** Thickness of thin faces (labels, signs, paper) laid onto a surface. */
+const FACE_DEPTH = 0.1;
+/** The "KASSE" sign on the back of the box: an A4 sheet in landscape, its top this far below the wall top (cm). */
+const CASH_SIGN = { w: 29.7, h: 21, top: 2 };
+/** Top of the middle board lying on the drawer. */
+const MIDDLE_TOP = WALL_BOTTOM + DRAWER.h + BOARD;
+/**
+ * Raised inner front of the drawer (the part that slides out when it opens):
+ * a rounded rectangle set into the frame, carrying slot, lock and label.
+ */
+const DRAWER_PANEL = {
+  w: INNER_WIDTH - 2 * DRAWER_FRONT.face.side,
+  h: DRAWER.h - DRAWER_FRONT.face.top - DRAWER_FRONT.face.bottom,
+  y: WALL_BOTTOM + DRAWER_FRONT.face.bottom + (DRAWER.h - DRAWER_FRONT.face.top - DRAWER_FRONT.face.bottom) / 2,
+};
+/** Width of the black edge around the drawer's metal bottom. */
+const DRAWER_BOTTOM_EDGE = 1;
+/** Front surface of the raised inner front. */
+const DRAWER_FACE_FRONT = INNER_FRONT + DRAWER_FRONT.face.out;
+
+/**
+ * Position across the drawer front panel.
+ *
+ * @param share - fraction of the panel width from its left edge
+ * @returns x in box coordinates
+ */
+function acrossDrawerFront(share: number): number {
+  return -DRAWER_PANEL.w / 2 + share * DRAWER_PANEL.w;
+}
+
+/**
+ * Height on the drawer front panel.
+ *
+ * @param fromTop - fraction of the panel height from its top edge
+ * @returns y in box coordinates
+ */
+function onDrawerFront(fromTop: number): number {
+  return DRAWER_PANEL.y + DRAWER_PANEL.h / 2 - fromTop * DRAWER_PANEL.h;
+}
+
+/** Note slot: its width and centre across the drawer front. */
+const DRAWER_SLOT = {
+  w: (DRAWER_FRONT.slot.to - DRAWER_FRONT.slot.from) * DRAWER_PANEL.w,
+  x: acrossDrawerFront((DRAWER_FRONT.slot.from + DRAWER_FRONT.slot.to) / 2),
+};
+/** How far the drawer slides out when it opens (cm; estimated from the photo of the opened drawer). */
+export const DRAWER_TRAVEL = 27;
+/**
+ * Till tray in the drawer, behind its inner front (cm, from the product sheet
+ * and a photo of the opened drawer). At the front lies a coin insert, its rim
+ * flush with the top of the tray: 8 cups in 2 rows of 4, each going straight
+ * down at the back and rising in a quarter circle to the front; it rests in the
+ * tray, so its cups stay clear of the tray bottom. Behind it are 4 note
+ * compartments with low dividers, each with a spring clip: a metal
+ * bracket with two cheeks and a spring on a rail across the back, a wide upper
+ * arm, a narrower lower arm with a grey patch, and a tip bent down onto the
+ * notes. `side` is the gap to the inner front's edges.
+ */
+const DRAWER_TRAY = {
+  wall: 0.3,
+  depth: 33,
+  side: 0.2,
+  belowTop: 0.5,
+  notes: 4,
+  noteDividerH: 6,
+  coin: { depth: 15, cupDepth: 5, base: 0.5, columns: 4, arcSteps: 8 },
+  clip: {
+    rail: { h: 0.6, d: 0.8 },
+    head: { w: 3.6, h: 0.15, d: 2.5 },
+    cheek: { w: 0.15, h: 1.4 },
+    spring: { radius: 0.3, length: 1.6, below: 0.5 },
+    arm: { w: 3.6, h: 0.3, length: 4.5, degrees: 32 },
+    lower: { w: 2.4, length: 5 },
+    tip: { w: 2.8, length: 1.5, bendDegrees: 40 },
+    patch: { w: 1.6, h: 0.05, length: 3 },
+  },
+};
+/** Width of the "Safescan" label on the drawer front. */
+const DRAWER_LABEL_WIDTH = (DRAWER_FRONT.label.to - DRAWER_FRONT.label.from) * DRAWER_PANEL.w;
+/** Outer width of the till tray. */
+const TRAY_WIDTH = DRAWER_PANEL.w - 2 * DRAWER_TRAY.side;
+/** Width inside the tray's side walls. */
+const TRAY_INSIDE = TRAY_WIDTH - 2 * DRAWER_TRAY.wall;
+/** Height of the tray's outer walls and note dividers. */
+const TRAY_HEIGHT = DRAWER_PANEL.h - DRAWER_TRAY.belowTop;
+/** Underside of the tray: level with the lower edge of the inner front. */
+const TRAY_BOTTOM = DRAWER_PANEL.y - DRAWER_PANEL.h / 2;
+/** Back of the coin insert: where the cross wall stands. */
+const TRAY_COIN_BACK = INNER_FRONT - DRAWER_TRAY.coin.depth;
+/** Length of the note compartments, between the back wall and the cross wall. */
+const TRAY_NOTE_DEPTH = DRAWER_TRAY.depth - DRAWER_TRAY.coin.depth - 2 * DRAWER_TRAY.wall;
+/** Rim of the coin insert (top of its walls and cups): flush with the top of the tray. */
+const COIN_TOP = TRAY_BOTTOM + TRAY_HEIGHT;
+/** Underside of the coin insert, resting in the tray above its bottom. */
+const COIN_BASE = COIN_TOP - DRAWER_TRAY.coin.cupDepth - DRAWER_TRAY.coin.base;
+
+/**
+ * One coin cup of the insert, seen from the side: straight down at the back (the
+ * wall behind it), a flat floor, and a quarter circle rising to the rim at the
+ * front.
+ *
+ * @param back - back end of the cup (z)
+ * @param front - front end of the cup (z)
+ * @returns the side outline, cup surface on top of the insert's solid base
+ */
+function coinCupOutline(back: number, front: number): SidePoint[] {
+  const { cupDepth, arcSteps } = DRAWER_TRAY.coin;
+  const centre = { z: front - cupDepth, y: COIN_TOP };
+  // From the bottom of the quarter circle (pointing down) round to its front end (at the rim)
+  const rise = Array.from({ length: arcSteps + 1 }, (_, i) => {
+    const angle = -Math.PI / 2 + ((Math.PI / 2) * i) / arcSteps;
+    return { z: centre.z + cupDepth * Math.cos(angle), y: centre.y + cupDepth * Math.sin(angle) };
+  });
+  return [{ z: back, y: COIN_TOP - cupDepth }, ...rise, { z: front, y: COIN_BASE }, { z: back, y: COIN_BASE }];
+}
+
+/**
+ * Marks a part as belonging to the sliding drawer.
+ *
+ * @param part - the part, at its closed position
+ * @param whenOpen - true if clicking it closes the opened drawer; false for the lock, which opens it
+ * @returns the part, sliding with the drawer
+ */
+function onDrawer(part: BoxPart, whenOpen = true): BoxPart {
+  return { ...part, slidesWithDrawer: true, toggles: { device: "drawer", whenOpen } };
+}
+
+/**
+ * One spring clip of a note compartment, built like the real one: metal
+ * bracket with two cheeks and a spring at the rail, a wide upper arm, a
+ * narrower lower arm with a grey patch, and a tip bent further down.
+ *
+ * @param n - number of the clip (1 to 4, from the left)
+ * @param x - middle of its note compartment
+ * @returns the clip's parts
+ */
+function noteClip(n: number, x: number): BoxPart[] {
+  const { clip, wall, depth } = DRAWER_TRAY;
+  const backInside = INNER_FRONT - depth + wall;
+  const top = TRAY_BOTTOM + TRAY_HEIGHT;
+  const hinge = { y: top - clip.rail.h, z: backInside + clip.head.d };
+  const toRadians = (degrees: number): number => (degrees / DEGREES_PER_HALF_TURN) * Math.PI;
+  const angle = toRadians(clip.arm.degrees);
+  const tipAngle = angle + toRadians(clip.tip.bendDegrees);
+  /**
+   * A point along a straight piece of the clip.
+   *
+   * @param from - where the piece starts
+   * @param slope - its angle below the horizontal, towards the front
+   * @param distance - how far along it
+   * @returns the point
+   */
+  const along = (from: SidePoint, slope: number, distance: number): SidePoint => ({
+    y: from.y - distance * Math.sin(slope),
+    z: from.z + distance * Math.cos(slope),
+  });
+  const armEnd = along(hinge, angle, clip.arm.length);
+  const lowerEnd = along(armEnd, angle, clip.lower.length);
+  const lowerMiddle = along(armEnd, angle, clip.lower.length / 2);
+  const headZ = backInside + clip.head.d / 2;
+  /**
+   * A sloping piece of the clip as a tilted plate.
+   *
+   * @param name - part name
+   * @param middle - centre of the piece
+   * @param w - width across
+   * @param h - thickness
+   * @param length - length along the slope
+   * @param slope - its angle below the horizontal
+   * @param material - surface look
+   * @returns the part
+   */
+  const plate = (
+    name: string,
+    middle: SidePoint,
+    w: number,
+    h: number,
+    length: number,
+    slope: number,
+    material: BoxMaterial,
+  ): BoxPart => ({ name, material, size: { w, h, d: length }, position: { x, ...middle }, tilt: slope });
+  return [
+    {
+      name: `drawer-tray-clip-head-${n}`,
+      material: "metal",
+      size: { w: clip.head.w, h: clip.head.h, d: clip.head.d },
+      position: { x, y: hinge.y - clip.head.h / 2, z: headZ },
+    },
+    ...[-1, 1].map((side): BoxPart => ({
+      name: `drawer-tray-clip-cheek-${side < 0 ? "left" : "right"}-${n}`,
+      material: "metal",
+      size: { w: clip.cheek.w, h: clip.cheek.h, d: clip.head.d },
+      position: { x: x + side * (clip.head.w / 2 - clip.cheek.w / 2), y: hinge.y - clip.cheek.h / 2, z: headZ },
+    })),
+    {
+      kind: "cylinder",
+      name: `drawer-tray-clip-spring-${n}`,
+      material: "metal",
+      radius: clip.spring.radius,
+      length: clip.spring.length,
+      position: { x, y: hinge.y - clip.spring.below, z: headZ },
+    },
+    plate(
+      `drawer-tray-clip-arm-${n}`,
+      along(hinge, angle, clip.arm.length / 2),
+      clip.arm.w,
+      clip.arm.h,
+      clip.arm.length,
+      angle,
+      "black",
+    ),
+    plate(`drawer-tray-clip-arm-lower-${n}`, lowerMiddle, clip.lower.w, clip.arm.h, clip.lower.length, angle, "black"),
+    plate(
+      `drawer-tray-clip-patch-${n}`,
+      {
+        y: lowerMiddle.y + (clip.arm.h / 2 + clip.patch.h / 2) * Math.cos(angle),
+        z: lowerMiddle.z + (clip.arm.h / 2 + clip.patch.h / 2) * Math.sin(angle),
+      },
+      clip.patch.w,
+      clip.patch.h,
+      clip.patch.length,
+      angle,
+      "metal",
+    ),
+    plate(
+      `drawer-tray-clip-tip-${n}`,
+      along(lowerEnd, tipAngle, clip.tip.length / 2),
+      clip.tip.w,
+      clip.arm.h,
+      clip.tip.length,
+      tipAngle,
+      "black",
+    ),
+  ];
+}
+
+/**
+ * The till tray behind the drawer's inner front: bottom and outer walls, the
+ * coin insert (rounded cups, cross wall, wall between its two rows, column
+ * dividers), the note dividers, and the spring clips on their rail.
+ *
+ * @returns the tray parts, at the closed position
+ */
+function drawerTray(): BoxPart[] {
+  const { wall, depth, notes, coin, clip } = DRAWER_TRAY;
+  const noteMiddle = TRAY_COIN_BACK - wall - TRAY_NOTE_DEPTH / 2;
+  const across = (count: number, i: number): number => -TRAY_INSIDE / 2 + (i * TRAY_INSIDE) / count;
+  const backInside = INNER_FRONT - depth + wall;
+  const top = TRAY_BOTTOM + TRAY_HEIGHT;
+  const coinWallH = COIN_TOP - COIN_BASE;
+  const coinWallY = (COIN_TOP + COIN_BASE) / 2;
+  const rowWall = INNER_FRONT - coin.depth / 2;
+  // The two coin rows: from the cross wall to the row wall, and from there to the inner front
+  const rows = [
+    { back: TRAY_COIN_BACK, front: rowWall - wall / 2 },
+    { back: rowWall + wall / 2, front: INNER_FRONT },
+  ];
+  const parts: BoxPart[] = [
+    {
+      name: "drawer-tray-bottom",
+      material: "charcoal",
+      size: { w: TRAY_WIDTH, h: wall, d: depth },
+      position: { x: 0, y: TRAY_BOTTOM + wall / 2, z: INNER_FRONT - depth / 2 },
+    },
+    ...[-1, 1].map((side) => ({
+      name: `drawer-tray-side-${side < 0 ? "left" : "right"}`,
+      material: "charcoal" as const,
+      size: { w: wall, h: TRAY_HEIGHT, d: depth },
+      position: { x: side * (TRAY_WIDTH / 2 - wall / 2), y: TRAY_BOTTOM + TRAY_HEIGHT / 2, z: INNER_FRONT - depth / 2 },
+    })),
+    {
+      name: "drawer-tray-back",
+      material: "charcoal",
+      size: { w: TRAY_WIDTH, h: TRAY_HEIGHT, d: wall },
+      position: { x: 0, y: TRAY_BOTTOM + TRAY_HEIGHT / 2, z: INNER_FRONT - depth + wall / 2 },
+    },
+    // Coin insert: rounded cups, back wall (towards the notes), wall between its rows, column dividers
+    ...rows.flatMap((row, r) =>
+      Array.from({ length: coin.columns }, (_, c): BoxPart => ({
+        kind: "profile",
+        name: `drawer-tray-coin-cup-${r * coin.columns + c + 1}`,
+        material: "charcoal",
+        thickness: TRAY_INSIDE / coin.columns - wall,
+        position: { x: across(coin.columns, c + 1 / 2), y: 0, z: 0 },
+        outline: coinCupOutline(row.back, row.front),
+      })),
+    ),
+    {
+      name: "drawer-tray-cross",
+      material: "charcoal",
+      size: { w: TRAY_INSIDE, h: coinWallH, d: wall },
+      position: { x: 0, y: coinWallY, z: TRAY_COIN_BACK - wall / 2 },
+    },
+    {
+      name: "drawer-tray-coin-row",
+      material: "charcoal",
+      size: { w: TRAY_INSIDE, h: coinWallH, d: wall },
+      position: { x: 0, y: coinWallY, z: rowWall },
+    },
+    ...Array.from({ length: coin.columns - 1 }, (_, i) => ({
+      name: `drawer-tray-coin-divider-${i + 1}`,
+      material: "charcoal" as const,
+      size: { w: wall, h: coinWallH, d: coin.depth },
+      position: { x: across(coin.columns, i + 1), y: coinWallY, z: INNER_FRONT - coin.depth / 2 },
+    })),
+    ...Array.from({ length: notes - 1 }, (_, i) => ({
+      name: `drawer-tray-note-divider-${i + 1}`,
+      material: "charcoal" as const,
+      size: { w: wall, h: DRAWER_TRAY.noteDividerH, d: TRAY_NOTE_DEPTH },
+      position: { x: across(notes, i + 1), y: TRAY_BOTTOM + DRAWER_TRAY.noteDividerH / 2, z: noteMiddle },
+    })),
+    // Spring clips on a rail across the back, one per note compartment
+    {
+      name: "drawer-tray-clip-rail",
+      material: "metal",
+      size: { w: TRAY_INSIDE, h: clip.rail.h, d: clip.rail.d },
+      position: { x: 0, y: top - clip.rail.h / 2, z: backInside + clip.rail.d / 2 },
+    },
+    ...Array.from({ length: notes }, (_, i) => noteClip(i + 1, across(notes, i + 1 / 2))).flat(),
+  ];
+  return parts.map((part) => onDrawer(part));
+}
+
+/** Top of the blocks the monitor rests on. */
+const MONITOR_BLOCK_TOP = MIDDLE_TOP + MONITOR_BLOCK.h;
+/** The side walls slope at 45Â°. */
+const SLOPE_DEGREES = 45;
+/** Degrees in half a turn (Ï€ radians). */
+const DEGREES_PER_HALF_TURN = 180;
+/** Slope of the side walls in radians. */
+const SLOPE_ANGLE = (SLOPE_DEGREES / DEGREES_PER_HALF_TURN) * Math.PI;
+/**
+ * iiyama T1634MC touch monitor (from the manufacturer's drawing): the front
+ * frame, 381 x 230.5 mm, lies on the slope; the rear housing with the VESA
+ * mount sits behind it (46 mm deep in total).
+ */
+const MONITOR = { w: 38.1, h: 23.05, d: 2.2, tilt: -SLOPE_ANGLE };
+/** Rear housing of the monitor, behind the middle of the front frame. */
+const MONITOR_BACK = { w: 22.25, h: 13, d: 2.4 };
+/** Visible area of the 15.6" 16:9 panel. */
+const MONITOR_PANEL = { w: 34.4, h: 19.35 };
+/** Width / height of the monitor's visible area, which the app screen fills. */
+export const SCREEN_ASPECT = MONITOR_PANEL.w / MONITOR_PANEL.h;
+/**
+ * Sizes the framed app view draws the box with, seen from the front (cm): the
+ * boards' thickness (side walls, lid, middle board, foot battens), the clear
+ * width between the side walls, the monitor's and its visible area's width,
+ * the cash drawer's height, and the felt gliders under the foot battens
+ * (their height, radius and places across from the middle).
+ */
+export const FRONT_VIEW = {
+  board: BOARD,
+  innerWidth: INNER_WIDTH,
+  monitorWidth: MONITOR.w,
+  panelWidth: MONITOR_PANEL.w,
+  drawerHeight: DRAWER.h,
+  glider: { h: GLIDER.h, radius: GLIDER.radius, x: GLIDER_X },
+};
+/** The monitor's border round the visible area, each side, as a share of the visible width (x) and height (y). */
+export const MONITOR_BORDER = {
+  x: (MONITOR.w - MONITOR_PANEL.w) / 2 / MONITOR_PANEL.w,
+  y: (MONITOR.h - MONITOR_PANEL.h) / 2 / MONITOR_PANEL.h,
+};
+/** Own monitor stand inside the box: VESA plate, leg and base plate on the drawer. */
+const MONITOR_STAND = { plate: 10.5, sheet: 0.4, leg: { w: 4, d: 2 }, base: { w: 16, d: 10 } };
+/** Gap between a housing and the face laid onto it, so both do not flicker. */
+const FACE_GAP = 0.06;
+/** Outside of the right side wall, where the printer holder is mounted. */
+const RIGHT_OUTSIDE = BOX_WIDTH / 2;
+/**
+ * Removable printer holder beside the box: a side board resting against the box
+ * wall, joined at the back to the back board (with the rental sign) the printer is
+ * fastened to. The printer lies directly against the side board, and the back
+ * board is exactly as wide as the printer. Both boards reach a little below the
+ * printer and up to the top of the NFC reader. The side board's lower back
+ * corner is cut off along the printer's slanted rear edge, `overhang` outside it.
+ */
+const HOLDER = { sideDepth: 15, overhang: 0.5, signW: 12, signTop: 1 };
+/** Pixel size of the rental advert image, so the sign keeps its proportions. */
+const RENTAL_SIGN_IMAGE = { w: 830, h: 1147 };
+/** Width / height of the rental advert. */
+const RENTAL_SIGN_ASPECT = RENTAL_SIGN_IMAGE.w / RENTAL_SIGN_IMAGE.h;
+/** Height of the rental advert on the back board. */
+const RENTAL_SIGN_HEIGHT = HOLDER.signW / RENTAL_SIGN_ASPECT;
+/** Housing width of the printer (140 mm), and so of the holder's back board. */
+const PRINTER_WIDTH = 14;
+/** Inner face of the side board, where the printer starts. */
+const HOLDER_INSIDE = RIGHT_OUTSIDE + BOARD;
+/** Centre of the printer (and of the back board) along x, directly next to the side board. */
+const HOLDER_X = HOLDER_INSIDE + PRINTER_WIDTH / 2;
+
+// --- Epson TM-T20III, mounted upright ---
+// The printer is fastened upright to the holder's back board, its underside against the
+// board: the paper cover faces the operator, the paper exit points up.
+// Housing parts and controls are traced from the manufacturer's 3D model.
+/** The printer's underside (its feet) leans against the holder's back board. */
+const PRINTER_BACK = HOLDER_BACK + BOARD;
+/** The printer is described in millimeters, like the manufacturer's drawing. */
+const MM_PER_CM = 10;
+/** Rounding of the cover-open lever's edges, like the moulded plastic. */
+const PRINTER_ROUNDING = 0.15;
+
+/** Upper end of the printer's front face (it faces up once mounted). */
+const PRINTER_FACE_TOP: PrinterPoint = { fromRear: 198.5, fromBottom: 106.6 };
+/** Lower end of the slightly slanted front face. */
+const PRINTER_FACE_BOTTOM: PrinterPoint = { fromRear: 190.5, fromBottom: 9.7 };
+
+/** A small control or foot on the printer, in millimeters. */
+interface PrinterControl {
+  /** Position across the printer from its centre; positive is its right side, which faces the box. */
+  x: number;
+  /** Size across the printer. */
+  w: number;
+  /** Size along the printer's depth (upwards once mounted). */
+  h: number;
+  /** How far it stands out of the surface. */
+  rise: number;
+  /** Where it sits on the surface. */
+  at: PrinterPoint;
+}
+
+/** Status LEDs and feed button on the paper cover, which faces the operator. */
+const PRINTER_COVER = {
+  powerLed: { x: 59.5, w: 2.9, h: 3.7, rise: 1, at: { fromRear: 56, fromBottom: 142 } },
+  errorLed: { x: 59.5, w: 2.9, h: 3.7, rise: 1, at: { fromRear: 64, fromBottom: 140.9 } },
+  feedButton: { x: 59.5, w: 9, h: 9.1, rise: 1.5, at: { fromRear: 83.7, fromBottom: 138.3 } },
+};
+/** Rubber feet on the printer's underside, which rest against the back board. */
+const PRINTER_FEET: PrinterControl[] = [
+  { x: 57.5, w: 12, h: 12, rise: 3, at: { fromRear: 41, fromBottom: 0 } },
+  { x: -57.5, w: 12, h: 12, rise: 3, at: { fromRear: 41, fromBottom: 0 } },
+  { x: 57.5, w: 12, h: 12, rise: 3, at: { fromRear: 164.5, fromBottom: 0 } },
+  { x: -57.5, w: 12, h: 12, rise: 3, at: { fromRear: 164.5, fromBottom: 0 } },
+];
+/**
+ * Paper in the 80 mm compartment, in printer millimeters: the paper width guide
+ * (shape in {@link PRINTER_PAPER_GUIDE}) set in for 58 mm paper, and a full
+ * 58 mm x 80 m roll (80 mm across, 12 mm core) right-aligned against the
+ * compartment's side away from the box (where the operator's right is). The printer stands on its rear, so the roll lies on
+ * the compartment's rear end and leans against its back. `right` is the
+ * compartment's side wall (printer x), `low` its rear end and `back` its back
+ * (traced from the manufacturer's model).
+ */
+const PRINTER_PAPER = {
+  compartment: { right: -42.5, low: 35.5, back: 43.2 },
+  space: 58,
+  roll: { width: 57, radius: 40, hole: 12 },
+  guide: { thick: 6 },
+};
+/** Power switch on the printer's front face, which faces up once mounted. */
+const PRINTER_POWER_SWITCH = { x: 49, w: 21, d: 15, rise: 2, fromBottom: 25.3 };
+/**
+ * ACS ACR1252U NFC reader lying lengthwise on the printer (cm, from the data
+ * sheet): matte black body 98 x 65 x 12.8 mm with rounded edges, a slightly
+ * raised top panel, and the cable leaving its back end directly (no plug)
+ * towards the back board. `x` shifts it towards the box (negative);
+ * `backStart` is where its back end lies on the printer, in printer
+ * millimeters from the printer's underside.
+ *
+ * Its top as in the data sheet's photo: the panel leaves a wider margin at the
+ * cable end (`cableEnd`), where the LED slot sits on the right; the NFC mark
+ * (tile `w` x `d`, the TM beside it in `tm`) a little right of the middle and
+ * towards the cable end (`fromCable`, its centre); the acs logo near the far
+ * right corner (its centre `fromRight` and `fromEnd` in from the edges).
+ */
+const NFC_READER = {
+  length: 9.8,
+  width: 6.5,
+  h: 1.28,
+  x: -1,
+  backStart: 12,
+  topRadius: 0.4,
+  bottomRadius: 0.15,
+  rounding: 0.3,
+  panel: { w: 5.63, d: 8.77, h: 0.04, cableEnd: 0.65 },
+  mark: { w: 2.4, d: 2.9, h: 0.02, tm: 0.5, x: 0.2, fromCable: 4.3 },
+  logo: { w: 1.05, d: 0.7, h: 0.02, fromRight: 1.1, fromEnd: 1.2 },
+  led: { w: 0.75, d: 0.2, h: 0.03, fromRight: 1.05, fromCable: 0.45 },
+};
+/** Steps per rounded corner of a side outline. */
+const ARC_STEPS = 4;
+/** Points on each round end of the reader's LED slot. */
+const LED_ARC_STEPS = 6;
+
+/**
+ * Side outline of a bar with rounded corners: larger radius at the top edges,
+ * smaller at the bottom edges.
+ *
+ * @param center - centre of the outline
+ * @param depth - size along z
+ * @param height - size along y
+ * @param top - radius of the two upper corners
+ * @param bottom - radius of the two lower corners
+ * @returns the outline points
+ */
+function roundedSection(center: SidePoint, depth: number, height: number, top: number, bottom: number): SidePoint[] {
+  const front = center.z + depth / 2;
+  const back = center.z - depth / 2;
+  const high = center.y + height / 2;
+  const low = center.y - height / 2;
+  const corners = [
+    { z: front - bottom, y: low + bottom, r: bottom, start: -Math.PI / 2 },
+    { z: front - top, y: high - top, r: top, start: 0 },
+    { z: back + top, y: high - top, r: top, start: Math.PI / 2 },
+    { z: back + bottom, y: low + bottom, r: bottom, start: Math.PI },
+  ];
+  return corners.flatMap((c) =>
+    Array.from({ length: ARC_STEPS + 1 }, (_, i) => {
+      const angle = c.start + (i / ARC_STEPS) * (Math.PI / 2);
+      return { z: c.z + c.r * Math.cos(angle), y: c.y + c.r * Math.sin(angle) };
+    }),
+  );
+}
+
+/**
+ * Offset of a printer point from the printer's rear-bottom edge once it leans
+ * forward by {@link PRINTER_LEAN} (in cm: up and towards the operator).
+ *
+ * @param p - the point on the printer, in millimeters
+ * @returns the offset in cm
+ */
+function leaned(p: PrinterPoint): { up: number; out: number } {
+  const along = p.fromRear / MM_PER_CM;
+  const across = p.fromBottom / MM_PER_CM;
+  return {
+    up: along * Math.cos(PRINTER_LEAN) - across * Math.sin(PRINTER_LEAN),
+    out: along * Math.sin(PRINTER_LEAN) + across * Math.cos(PRINTER_LEAN),
+  };
+}
+
+/**
+ * Places a point of the leaning printer in the side view of the box: its lowest
+ * point at {@link PRINTER_BOTTOM}, its feet against the back board.
+ *
+ * @param p - the point on the printer, in millimeters
+ * @returns the point in box coordinates (cm)
+ */
+function printerPoint(p: PrinterPoint): SidePoint {
+  const offset = leaned(p);
+  return { z: PRINTER_BACK + offset.out - PRINTER_SPAN.back, y: PRINTER_BOTTOM + offset.up - PRINTER_SPAN.low };
+}
+
+/**
+ * Places a point of the upright printer in the box, including its position across.
+ *
+ * @param x - millimeters from the printer's centre; positive is its right side, which faces the box
+ * @param p - the point in the printer's side view, in millimeters
+ * @returns the point in box coordinates (cm)
+ */
+function onPrinter(x: number, p: PrinterPoint): Vec3 {
+  const side = printerPoint(p);
+  return { x: HOLDER_X - x / MM_PER_CM, y: side.y, z: side.z };
+}
+
+/**
+ * Turns a traced strip of the printer into a profile part of the box.
+ *
+ * @param strip - the strip, in millimeters
+ * @param name - part name
+ * @param material - surface look
+ * @param rounding - radius of the rounded edges (0 for skin strips, which join their neighbors)
+ * @returns the part
+ */
+function printerStrip(strip: PrinterStrip, name: string, material: BoxMaterial, rounding: number): ProfilePart {
+  return {
+    kind: "profile",
+    name,
+    material,
+    thickness: (strip.x.to - strip.x.from) / MM_PER_CM,
+    position: { x: HOLDER_X - (strip.x.from + strip.x.to) / 2 / MM_PER_CM, y: 0, z: 0 },
+    outline: strip.outline.map(printerPoint),
+    rounding,
+  };
+}
+
+/** Angle the paper cover opens by, in radians (around the x axis, like a part's tilt). */
+export const COVER_OPEN_ANGLE = (PRINTER_HINGE.openDegrees / DEGREES_PER_HALF_TURN) * Math.PI;
+
+/**
+ * Turns a point of the paper cover (or of a part on it) about the cover's
+ * hinge into the open position.
+ *
+ * @param p - the point on the closed cover, in printer millimeters
+ * @returns the point on the open cover
+ */
+function openCover(p: PrinterPoint): PrinterPoint {
+  const cos = Math.cos(COVER_OPEN_ANGLE);
+  const sin = Math.sin(COVER_OPEN_ANGLE);
+  const rear = p.fromRear - PRINTER_HINGE.at.fromRear;
+  const bottom = p.fromBottom - PRINTER_HINGE.at.fromBottom;
+  return {
+    fromRear: PRINTER_HINGE.at.fromRear + cos * rear - sin * bottom,
+    fromBottom: PRINTER_HINGE.at.fromBottom + sin * rear + cos * bottom,
+  };
+}
+
+/**
+ * A traced strip of the paper cover (or the lever on it) in the open position.
+ *
+ * @param strip - the strip of the closed cover
+ * @returns the strip turned open about the hinge
+ */
+function openStrip(strip: PrinterStrip): PrinterStrip {
+  return { x: strip.x, outline: strip.outline.map(openCover) };
+}
+
+/**
+ * A control or foot of the printer: a small block that starts at `at` and
+ * reaches `rise` millimeters towards the operator (out of the paper cover, or
+ * for the feet from the underside into the case).
+ *
+ * @param name - part name
+ * @param material - surface look
+ * @param control - position and size, in millimeters
+ * @param onOpenCover - true for a control on the opened paper cover: it turns with the cover
+ * @returns the part
+ */
+function printerControl(name: string, material: BoxMaterial, control: PrinterControl, onOpenCover = false): CuboidPart {
+  const centre = { ...control.at, fromBottom: control.at.fromBottom + control.rise / 2 };
+  return {
+    name,
+    material,
+    size: { w: control.w / MM_PER_CM, h: control.h / MM_PER_CM, d: control.rise / MM_PER_CM },
+    position: onPrinter(control.x, onOpenCover ? openCover(centre) : centre),
+    tilt: PRINTER_LEAN + (onOpenCover ? COVER_OPEN_ANGLE : 0),
+  };
+}
+
+/**
+ * The paper in the compartment: the 58 mm roll with its core, and the paper
+ * width guide beside it. Lying across the printer, the roll is not affected by
+ * the printer's lean.
+ *
+ * @returns the parts
+ */
+function printerPaper(): BoxPart[] {
+  const { compartment, space, roll, guide } = PRINTER_PAPER;
+  const rollCentre = onPrinter(compartment.right + roll.width / 2, {
+    fromRear: compartment.low + roll.radius,
+    fromBottom: compartment.back + roll.radius,
+  });
+  return [
+    {
+      kind: "cylinder",
+      name: "printer-paper-roll",
+      material: "paper",
+      axis: "x",
+      radius: roll.radius / MM_PER_CM,
+      length: roll.width / MM_PER_CM,
+      position: rollCentre,
+    },
+    {
+      kind: "cylinder",
+      name: "printer-paper-core",
+      material: "black",
+      axis: "x",
+      radius: roll.hole / 2 / MM_PER_CM,
+      length: (roll.width + 1) / MM_PER_CM,
+      position: rollCentre,
+    },
+    {
+      kind: "profile",
+      name: "printer-paper-guide",
+      material: "charcoal",
+      thickness: guide.thick / MM_PER_CM,
+      position: { x: HOLDER_X - (compartment.right + space + guide.thick / 2) / MM_PER_CM, y: 0, z: 0 },
+      outline: PRINTER_PAPER_GUIDE.map(printerPoint),
+    },
+  ];
+}
+
+/** Slant of the printer's front face (it rises slightly towards the operator). */
+const PRINTER_FACE_SLANT = Math.atan2(
+  PRINTER_FACE_TOP.fromRear - PRINTER_FACE_BOTTOM.fromRear,
+  PRINTER_FACE_TOP.fromBottom - PRINTER_FACE_BOTTOM.fromBottom,
+);
+
+/**
+ * The metal rail behind the printer's upper end pushes it forward: it leans by
+ * the slant of its front face, so that face (the shelf for the NFC reader) is level.
+ */
+const PRINTER_LEAN = PRINTER_FACE_SLANT;
+
+/**
+ * Epson wall bracket near the printer's upper end (from the photos, in printer
+ * millimeters): a base sheet screwed to the printer's underside, and an offset
+ * plate with two keyholes that hangs on screws in the back board. Two flanges
+ * join them, so the bracket is a U-shaped rail.
+ */
+const PRINTER_BRACKET = {
+  sheet: 1.5,
+  plate: { w: 105, h: 29, fromRear: 174.5 },
+  base: { w: 135, h: 12 },
+};
+
+/**
+ * Extent of the leaning printer relative to its rear-bottom edge: lowest point
+ * of the housing, and how far its feet reach back (they touch the board).
+ */
+const PRINTER_SPAN = (() => {
+  const housing = [...PRINTER_SKIN, PRINTER_LEVER].flatMap((strip) => strip.outline).map(leaned);
+  const feet = PRINTER_FEET.flatMap((foot) => [
+    leaned({ fromRear: foot.at.fromRear - foot.h / 2, fromBottom: foot.at.fromBottom }),
+    leaned({ fromRear: foot.at.fromRear + foot.h / 2, fromBottom: foot.at.fromBottom }),
+  ]);
+  return {
+    low: Math.min(...housing.map((p) => p.up)),
+    back: Math.min(...[...housing, ...feet].map((p) => p.out)),
+  };
+})();
+/** Thickness of the bracket's sheet metal, in cm. */
+const BRACKET_SHEET = PRINTER_BRACKET.sheet / MM_PER_CM;
+
+/**
+ * One flange of the wall bracket: a strip at the upper or lower edge of the
+ * keyhole plate, reaching from the plate to the printer's underside.
+ *
+ * @param name - part name
+ * @param edge - +1 for the upper edge, -1 for the lower edge
+ * @returns the part
+ */
+function bracketFlange(name: string, edge: number): CuboidPart {
+  const underside = printerPoint({
+    fromRear: PRINTER_BRACKET.plate.fromRear + (edge * PRINTER_BRACKET.plate.h) / 2,
+    fromBottom: 0,
+  });
+  const from = PRINTER_BACK + BRACKET_SHEET;
+  return {
+    name,
+    material: "metal",
+    size: { w: PRINTER_BRACKET.plate.w / MM_PER_CM, h: BRACKET_SHEET, d: underside.z - from },
+    position: { x: HOLDER_X, y: underside.y, z: (from + underside.z) / 2 },
+  };
+}
+
+/**
+ * Centre of the NFC reader on the printer (printer millimeters): the point of
+ * the front face below its middle, moved out along the face normal by half the
+ * reader's height.
+ */
+const NFC_ON_PRINTER: PrinterPoint = (() => {
+  const face = {
+    fromBottom: PRINTER_FACE_TOP.fromBottom - PRINTER_FACE_BOTTOM.fromBottom,
+    fromRear: PRINTER_FACE_TOP.fromRear - PRINTER_FACE_BOTTOM.fromRear,
+  };
+  const length = Math.hypot(face.fromBottom, face.fromRear);
+  const middle = NFC_READER.backStart + (NFC_READER.length * MM_PER_CM) / 2;
+  const share = (middle - PRINTER_FACE_BOTTOM.fromBottom) / face.fromBottom;
+  const out = (NFC_READER.h / 2) * MM_PER_CM;
+  return {
+    fromBottom: middle - (face.fromRear / length) * out,
+    fromRear: PRINTER_FACE_BOTTOM.fromRear + share * face.fromRear + (face.fromBottom / length) * out,
+  };
+})();
+
+/** Top of the lid. */
+const LID_TOP = WALL_TOP + BOARD;
+/** Upper end of the holder boards and of the NFC reader: one board thickness (18 mm) below the top of the lid. */
+const HOLDER_BOARD_TOP = LID_TOP - BOARD;
+/**
+ * Height of the printer's lowest point above the floor, chosen so the NFC
+ * reader lying on the (level) printer ends at {@link HOLDER_BOARD_TOP}.
+ */
+const PRINTER_BOTTOM = HOLDER_BOARD_TOP - NFC_READER.h / 2 - (leaned(NFC_ON_PRINTER).up - PRINTER_SPAN.low);
+/** Centre of the NFC reader in the box. */
+const NFC_CENTER: Vec3 = onPrinter(-NFC_READER.x * MM_PER_CM, NFC_ON_PRINTER);
+
+/** Lower end of the holder boards: a little below the printer. */
+const HOLDER_BOARD_BOTTOM = PRINTER_BOTTOM - HOLDER.overhang;
+/** Front end of the holder's side board. */
+const HOLDER_SIDE_FRONT = HOLDER_BACK + BOARD + HOLDER.sideDepth;
+
+/**
+ * The printer's slanted edge at the back, between its feet (against the back
+ * board) and its rear face (pointing down): two points of the outer skin outline.
+ */
+const PRINTER_REAR_SLANT = ((): [SidePoint, SidePoint] => {
+  const outline = PRINTER_SKIN[0].outline;
+  const SLANT_FROM_END = { upper: 4, lower: 3 };
+  return [
+    printerPoint(outline[outline.length - SLANT_FROM_END.upper]),
+    printerPoint(outline[outline.length - SLANT_FROM_END.lower]),
+  ];
+})();
+
+/**
+ * Cut of the side board's lower back corner: parallel to the printer's slanted
+ * rear edge, moved {@link HOLDER.overhang} outwards; ends on the board's back
+ * edge and on its lower edge.
+ */
+const HOLDER_SIDE_CUT = ((): [SidePoint, SidePoint] => {
+  const [upper, lower] = PRINTER_REAR_SLANT;
+  const length = Math.hypot(lower.z - upper.z, lower.y - upper.y);
+  const along = { z: (lower.z - upper.z) / length, y: (lower.y - upper.y) / length };
+  // Outwards is away from the printer: backwards and down
+  const start = { z: upper.z + along.y * HOLDER.overhang, y: upper.y - along.z * HOLDER.overhang };
+  const atZ = (z: number): SidePoint => ({ z, y: start.y + ((z - start.z) / along.z) * along.y });
+  const atY = (y: number): SidePoint => ({ z: start.z + ((y - start.y) / along.y) * along.z, y });
+  return [atZ(HOLDER_BACK), atY(HOLDER_BOARD_BOTTOM)];
+})();
+
+/** Radius of the black braided cable sleeve (about 14 mm thick). */
+const CABLE_SLEEVE_RADIUS = 0.7;
+/** Middle of the holder's side board across, where the sleeve passes its cut corner. */
+const CABLE_SLEEVE_X = RIGHT_OUTSIDE + BOARD / 2;
+/** Height of the sleeve lying in the cable opening, on its lowest point. */
+const CABLE_SLEEVE_TOP_Y = WALL_TOP - CABLE_OPENING.radius + CABLE_SLEEVE_RADIUS;
+/**
+ * Path of the cable sleeve: out of the printer's connectors, which sit at the far
+ * end (away from the box) of the hollow at the back of its rear face (pointing down) close to the back board,
+ * down in the hollow and across towards the box, under the printer's solid
+ * edge and out through the side board's cut corner, then straight up right
+ * along the holder's back edge and through the opening in the right side wall
+ * into the box.
+ */
+const CABLE_SLEEVE_PATH: Vec3[] = (() => {
+  // Distances (cm) of the path points from the printer, the holder, the opening and the wall
+  const route = {
+    plug: { x: 11, y: 4.6, z: 1.4 },
+    hollowY: 1.3,
+    edge: { x: 1.1, y: 1.1, z: 1.2 },
+    cut: { y: 1, z: 1.4 },
+    riseFrom: 3,
+    riseBelowTop: 5,
+    bend: 0.3,
+    inside: 2,
+  };
+  const plug = { x: HOLDER_INSIDE + route.plug.x, z: PRINTER_BACK + route.plug.z };
+  // Lying against the holder's back edge
+  const alongHolder = HOLDER_BACK - CABLE_SLEEVE_RADIUS;
+  return [
+    { x: plug.x, y: PRINTER_BOTTOM + route.plug.y, z: plug.z },
+    { x: plug.x, y: PRINTER_BOTTOM + route.hollowY, z: plug.z },
+    { x: HOLDER_INSIDE + route.edge.x, y: PRINTER_BOTTOM + route.edge.y, z: PRINTER_BACK + route.edge.z },
+    { x: CABLE_SLEEVE_X, y: PRINTER_BOTTOM + route.cut.y, z: HOLDER_BACK + route.cut.z },
+    { x: CABLE_SLEEVE_X, y: HOLDER_BOARD_BOTTOM + route.riseFrom, z: alongHolder },
+    { x: CABLE_SLEEVE_X, y: WALL_TOP - route.riseBelowTop, z: alongHolder },
+    { x: CABLE_SLEEVE_X + route.bend, y: CABLE_SLEEVE_TOP_Y - route.bend, z: CABLE_OPENING_Z },
+    { x: SIDE_X - BOARD / 2 - route.inside, y: CABLE_SLEEVE_TOP_Y, z: CABLE_OPENING_Z },
+  ];
+})();
+/** Height of the holder boards. */
+const HOLDER_BOARD_HEIGHT = HOLDER_BOARD_TOP - HOLDER_BOARD_BOTTOM;
+/** Vertical centre of the holder boards. */
+const HOLDER_BOARD_MIDDLE = (HOLDER_BOARD_TOP + HOLDER_BOARD_BOTTOM) / 2;
+/**
+ * Bixolon BCD-3000 customer display on the lid (data sheet: 130 x 110.3 x
+ * 68.5 mm, visible area 99 x 24 mm, head turned back by 35Â°), facing the
+ * customer at the back. `up` moves along the tilted head (towards its top edge).
+ */
+const DISPLAY_TILT_DEGREES = 35;
+const DISPLAY = {
+  tilt: (DISPLAY_TILT_DEGREES / DEGREES_PER_HALF_TURN) * Math.PI,
+  x: 12,
+  z: -16.5,
+  base: { w: 7.5, h: 2.2, d: 7, back: 1 },
+  head: { w: 13, h: 4.6, d: 2.4, lift: 2.1 },
+  face: { w: 9.9, h: 2.4, up: 0.5 },
+  label: { w: 3.2, h: 0.5, up: -1.5 },
+};
+
+/**
+ * The NFC reader's top, as in the data sheet's photo: the panel, the NFC mark
+ * with its TM, the acs logo and the LED slot (the cable leaves the back end).
+ *
+ * @returns the parts lying on the reader
+ */
+function nfcReaderTop(): BoxPart[] {
+  const { panel, mark, logo, led } = NFC_READER;
+  const back = NFC_CENTER.z - NFC_READER.length / 2;
+  const front = NFC_CENTER.z + NFC_READER.length / 2;
+  const right = NFC_CENTER.x + NFC_READER.width / 2;
+  const onPanel = HOLDER_BOARD_TOP + panel.h;
+  // the LED slot: a stadium, its round ends half its depth
+  const r = led.d / 2;
+  const straight = led.w / 2 - r;
+  const end = (side: number): { x: number; z: number }[] =>
+    Array.from({ length: LED_ARC_STEPS + 1 }, (_, i) => {
+      const a = side * (Math.PI / 2) - (Math.PI * i) / LED_ARC_STEPS;
+      return { x: side * straight + r * Math.cos(a), z: -side * r * Math.sin(a) };
+    });
+  return [
+    {
+      name: "nfc-panel",
+      material: "charcoal",
+      size: { w: panel.w, h: panel.h, d: panel.d },
+      position: { x: NFC_CENTER.x, y: HOLDER_BOARD_TOP + panel.h / 2, z: back + panel.cableEnd + panel.d / 2 },
+    },
+    // The image's top is at the cable end, as in the photo; the TM sits right of the tile
+    {
+      name: "nfc-mark",
+      material: "nfcMark",
+      size: { w: mark.w + mark.tm, h: mark.h, d: mark.d },
+      position: { x: NFC_CENTER.x + mark.x + mark.tm / 2, y: onPanel + mark.h / 2, z: back + mark.fromCable },
+    },
+    {
+      name: "nfc-logo",
+      material: "acsLogo",
+      size: { w: logo.w, h: logo.h, d: logo.d },
+      position: { x: right - logo.fromRight, y: onPanel + logo.h / 2, z: front - logo.fromEnd },
+    },
+    {
+      kind: "flat",
+      name: "nfc-led",
+      material: "ledGreen",
+      thickness: led.h,
+      outline: [...end(1), ...end(-1)],
+      position: { x: right - led.fromRight, y: HOLDER_BOARD_TOP + led.h / 2, z: back + led.fromCable },
+    },
+  ];
+}
+
+/** Radius of the NFC reader's cable (4 mm thick). */
+const NFC_CABLE_RADIUS = 0.2;
+/**
+ * Path of the NFC reader's cable: straight out of the middle of the reader's
+ * back end into the gap behind the leaning printer, round the corner towards
+ * the box (past the wall bracket), down in that gap, and at the bottom into the
+ * printer's hollow, to its connectors where the thick cable sleeve leaves it.
+ */
+const NFC_CABLE_PATH: Vec3[] = (() => {
+  // Distances (cm) from the reader, the back board, the bracket and the connectors
+  const route = {
+    inReader: 0.3,
+    drop: 0.3,
+    turn: 0.8,
+    gap: 0.35,
+    besideBracket: 0.4,
+    lowAbove: 6,
+    under: 3.5,
+    inward: 0.6,
+  };
+  const readerBack = NFC_CENTER.z - NFC_READER.length / 2;
+  // In the gap between back board and printer, just clear of the board
+  const gapZ = PRINTER_BACK + route.gap;
+  // Down beside the wall bracket, on the side towards the box
+  const downX = HOLDER_X - PRINTER_BRACKET.plate.w / MM_PER_CM / 2 - route.besideBracket;
+  const plug = CABLE_SLEEVE_PATH[0];
+  const plugGap = CABLE_SLEEVE_RADIUS + NFC_CABLE_RADIUS;
+  return [
+    { x: NFC_CENTER.x, y: NFC_CENTER.y, z: readerBack + route.inReader },
+    { x: NFC_CENTER.x, y: NFC_CENTER.y - route.drop, z: gapZ },
+    { x: downX, y: NFC_CENTER.y - route.turn, z: gapZ },
+    { x: downX, y: PRINTER_BOTTOM + route.lowAbove, z: gapZ },
+    { x: downX + 1, y: PRINTER_BOTTOM + route.under, z: gapZ + route.inward },
+    { x: plug.x - plugGap - 1, y: plug.y - 1, z: plug.z },
+    { x: plug.x - plugGap, y: plug.y, z: plug.z },
+  ];
+})();
+
+/** Radius of the customer display's thin cable (5 mm thick). */
+const DISPLAY_CABLE_RADIUS = 0.25;
+/**
+ * Path of the customer display's cable: out of the right side of its base,
+ * straight across the lid to its edge, down over the edge and through the
+ * cable opening (behind the sleeve) into the box. The base stands at the depth
+ * of the opening, so the cable runs straight.
+ */
+const DISPLAY_CABLE_PATH: Vec3[] = (() => {
+  // Distances (cm) of the path points from the base, the lid edge and the wall
+  const route = { inBase: 0.5, onBase: 0.6, overEdge: 0.6, round: 0.5, inside: 2 };
+  // In the opening behind the sleeve (which lies on the opening's lowest point), just below the lid
+  const opening = { besideSleeve: 1, belowLid: 0.5 };
+  const z = CABLE_OPENING_Z - opening.besideSleeve;
+  const onLid = LID_TOP + DISPLAY_CABLE_RADIUS;
+  const lidEdge = LID_WIDTH / 2;
+  const inOpening = WALL_TOP - opening.belowLid;
+  return [
+    { x: DISPLAY.x + DISPLAY.base.w / 2 - route.inBase, y: LID_TOP + route.onBase, z },
+    { x: DISPLAY.x + DISPLAY.base.w / 2 + 1, y: onLid, z },
+    { x: lidEdge - route.round, y: onLid, z },
+    { x: lidEdge + route.overEdge, y: LID_TOP - route.round, z },
+    { x: lidEdge + route.overEdge, y: WALL_TOP - route.round, z },
+    { x: RIGHT_OUTSIDE, y: inOpening, z },
+    { x: SIDE_X - BOARD / 2 - route.inside, y: inOpening, z },
+  ];
+})();
+
+/**
+ * Moves a point along the front normal of a part tilted by `tilt`, so a face
+ * (screen, display) can be laid exactly onto the tilted side of its housing.
+ * A negative distance moves to the back side.
+ *
+ * @param center - centre of the housing
+ * @param tilt - the housing's rotation around the x axis
+ * @param distance - how far to move along the tilted normal
+ * @returns the moved point
+ */
+function alongNormal(center: Vec3, tilt: number, distance: number): Vec3 {
+  return {
+    x: center.x,
+    y: center.y - Math.sin(tilt) * distance,
+    z: center.z + Math.cos(tilt) * distance,
+  };
+}
+
+/** How far the monitor's front lies behind the sloped wall edges: set back 1 cm, parallel to the slope. */
+const MONITOR_RECESS = 1;
+/** Height of the monitor's lower edge: it rests on the blocks. */
+const MONITOR_BOTTOM = MONITOR_BLOCK_TOP;
+/** Offset of the monitor frame's centre from the plane of the sloped wall edges (negative = into the box). */
+const MONITOR_OUT = -(MONITOR_RECESS + MONITOR.d / 2);
+/**
+ * Distance of the frame's centre up the slope from the slope's foot, chosen so
+ * its lowest edge lies at {@link MONITOR_BOTTOM} (a lower edge slides it down the slope).
+ */
+const MONITOR_ALONG = MONITOR.h / 2 + MONITOR.d / 2 - MONITOR_OUT + (MONITOR_BOTTOM - SLOPE_FOOT.y) / Math.SQRT1_2;
+/**
+ * Centre of the monitor frame, set back into the box by {@link MONITOR_RECESS}:
+ * up the slope by {@link MONITOR_ALONG} and out of it by {@link MONITOR_OUT}.
+ */
+const MONITOR_CENTER: Vec3 = {
+  x: 0,
+  y: SLOPE_FOOT.y + (MONITOR_ALONG + MONITOR_OUT) * Math.SQRT1_2,
+  z: SLOPE_FOOT.z + (MONITOR_OUT - MONITOR_ALONG) * Math.SQRT1_2,
+};
+/** Centre of the VESA plate of the monitor stand, on the back of the rear housing. */
+const MONITOR_STAND_PLATE = alongNormal(
+  MONITOR_CENTER,
+  MONITOR.tilt,
+  -(MONITOR.d / 2 + MONITOR_BACK.d + MONITOR_STAND.sheet / 2),
+);
+/**
+ * How far the screen's surface stands out of the monitor front: the panel is
+ * flush with the frame; this tiny step (0.1 mm) only keeps the two faces from
+ * flickering into each other.
+ */
+const SCREEN_PROUD = 0.01;
+/** Distance of the app screen's centre from the frame's centre: set into the front, flush. */
+const MONITOR_SCREEN_OUT = MONITOR.d / 2 + SCREEN_PROUD - FACE_DEPTH / 2;
+/** Top of the drawer, behind the wooden strip, where the stand's base plate lies. */
+const DRAWER_TOP = WALL_BOTTOM + DRAWER.h;
+/** Top of the stand's base plate on the drawer, where the leg starts. */
+const MONITOR_STAND_BASE_TOP = DRAWER_TOP + MONITOR_STAND.sheet;
+/** Centre of the customer display head. */
+const DISPLAY_HEAD: Vec3 = { x: DISPLAY.x, y: WALL_TOP + BOARD + DISPLAY.base.h + DISPLAY.head.lift, z: DISPLAY.z };
+
+/**
+ * A point on the customer side of the tilted display head: moved along the
+ * head towards its top edge, then out of its back face.
+ *
+ * @param up - distance along the head from its centre (positive = towards the top edge)
+ * @param depth - thickness of the part laid onto the face
+ * @returns the centre of that part
+ */
+function onDisplayFace(up: number, depth: number): Vec3 {
+  const centre = {
+    x: DISPLAY_HEAD.x,
+    y: DISPLAY_HEAD.y + up * Math.cos(DISPLAY.tilt),
+    z: DISPLAY_HEAD.z + up * Math.sin(DISPLAY.tilt),
+  };
+  return alongNormal(centre, DISPLAY.tilt, -(DISPLAY.head.d / 2 + depth / 2 + FACE_GAP));
+}
+
+/**
+ * Round hole in the right side wall where the power cable leaves the box
+ * (about halfway along the wall, above the slots). The printer holder's side
+ * board covers more than its upper half. `fromBack` is the distance of its
+ * centre from the back, `aboveBoard` how far its centre lies above the side
+ * board's lower edge.
+ */
+const POWER_HOLE_PLAN = { radius: 1.75, fromBack: 24, aboveBoard: 0.3, segments: 24 };
+/** Centre of the power cable hole in the side view. */
+const POWER_HOLE_CENTRE: SidePoint = {
+  z: BACK + POWER_HOLE_PLAN.fromBack,
+  y: HOLDER_BOARD_BOTTOM + POWER_HOLE_PLAN.aboveBoard,
+};
+/** Outline of the power cable hole in the side view. */
+const POWER_HOLE: SidePoint[] = Array.from({ length: POWER_HOLE_PLAN.segments }, (_, i) => {
+  const angle = (i / POWER_HOLE_PLAN.segments) * 2 * Math.PI;
+  return {
+    z: POWER_HOLE_CENTRE.z + POWER_HOLE_PLAN.radius * Math.cos(angle),
+    y: POWER_HOLE_CENTRE.y + POWER_HOLE_PLAN.radius * Math.sin(angle),
+  };
+});
+
+/**
+ * The power cable (a normal black mains cable, 2.8 m long) and its plug: out of
+ * the lower part of the hole (below the printer holder's board), down to the
+ * floor beside the box, coiled up there in equal turns lying on top of each
+ * other, the top end led down to an angled German mains plug (type F) lying on
+ * its side on the floor. `coil` gives the coil's centre (x, z), radius and
+ * number of turns; `plug` the angled plug (cm): round head, the hood
+ * (outline in {@link PLUG_HOOD}), the cable exit (`u` back from the face, `v`
+ * sideways), the ribbed strain relief, the pins and the earthing clips.
+ */
+const POWER_CABLE = {
+  radius: 0.35,
+  belowHole: 0.8,
+  coil: { x: 37, z: 4, radius: 7.7, turns: 5, stepDegrees: 20 },
+  plug: {
+    x: 33.5,
+    front: -16.25,
+    radius: 1.85,
+    head: { rim: 0.35, chamfer: 0.15, step: 0.07, length: 3 },
+    hood: { h: 2.6, rounding: 0.6, seam: 0.06, seamOut: 0.03 },
+    pocket: { w: 1, h: 0.06, d: 2.4, from: 0.2 },
+    exit: { u: 3.45, v: 3.4 },
+    relief: { base: 0.75, start: 0.15, ribs: 9, step: 0.18, high: 0.62, low: 0.52, end: 0.45, length: 1.75 },
+    pin: { radius: 0.24, length: 1.9, spacing: 1.9 },
+    earth: { w: 0.7, h: 0.12, d: 1, from: 0.2, inset: 0.13 },
+  },
+};
+
+/**
+ * Outline of the plug's hood seen from its side (traced from the product
+ * photo), in cm: `u` back from the head's face along the pins, `v` across
+ * towards the cable. It only sits at the back end of the long round head, no
+ * higher than the head, with a nearly straight back edge and rounded corners,
+ * and reaches below the head to the cable exit.
+ */
+const PLUG_HOOD: { u: number; v: number }[] = [
+  { u: 2.5, v: -1.7 },
+  { u: 3.4, v: -1.82 },
+  { u: 3.9, v: -1.6 },
+  { u: 4.25, v: -1.15 },
+  { u: 4.4, v: -0.4 },
+  { u: 4.4, v: 1.6 },
+  { u: 4.25, v: 2.4 },
+  { u: 3.95, v: 3 },
+  { u: 3.9, v: 3.4 },
+  { u: 3, v: 3.4 },
+  { u: 2.95, v: 2.9 },
+  { u: 2.7, v: 2.3 },
+  { u: 2.5, v: 1.7 },
+];
+
+/** Middle of the hood's outline along the pins, the seam is pushed out from there. */
+const PLUG_HOOD_CENTRE = {
+  u: (Math.min(...PLUG_HOOD.map((p) => p.u)) + Math.max(...PLUG_HOOD.map((p) => p.u))) / 2,
+};
+/** Height of the plug's axis above the floor: it lies on the rim of its face. */
+const PLUG_Y = POWER_CABLE.plug.radius;
+/** Where the cable leaves the plug's hood (the strain relief starts there). */
+const PLUG_EXIT: Vec3 = {
+  x: POWER_CABLE.plug.x + POWER_CABLE.plug.exit.v,
+  y: PLUG_Y,
+  z: POWER_CABLE.plug.front + POWER_CABLE.plug.exit.u,
+};
+/** End of the plug's strain relief, where the cable goes in. */
+const PLUG_CABLE_END: Vec3 = { ...PLUG_EXIT, x: PLUG_EXIT.x + POWER_CABLE.plug.relief.length };
+
+/**
+ * The angled mains plug, like the product photo: round head with chamfered
+ * rim, the curved hood behind it, the ribbed strain relief at a right angle,
+ * the earthing clips on the head's sides and the two pins.
+ *
+ * @param at - where it lies: the middle of its face (lying on its side like on the floor)
+ * @returns the plug's parts
+ */
+function powerPlug(at: Vec3 = { x: POWER_CABLE.plug.x, y: PLUG_Y, z: POWER_CABLE.plug.front }): BoxPart[] {
+  const { radius, head, hood, pocket, relief, pin, earth, exit } = POWER_CABLE.plug;
+  const { x, y: PLUG_Y, z: front } = at;
+  const PLUG_EXIT: Vec3 = { x: x + exit.v, y: PLUG_Y, z: front + exit.u };
+  return [
+    {
+      kind: "lathe",
+      name: "power-plug",
+      material: "black",
+      // Long round head: the face's rim, a small step behind it, then the head up to the hood
+      profile: [
+        { r: 0, along: 0 },
+        { r: radius - head.chamfer, along: 0 },
+        { r: radius, along: head.chamfer },
+        { r: radius, along: head.rim },
+        { r: radius - head.step, along: head.rim + head.step },
+        { r: radius - head.step, along: head.length - head.chamfer },
+        { r: radius - head.chamfer, along: head.length },
+        { r: 0, along: head.length },
+      ],
+      position: { x, y: PLUG_Y, z: front },
+    },
+    {
+      kind: "flat",
+      name: "power-plug-body",
+      material: "black",
+      thickness: hood.h,
+      outline: PLUG_HOOD.map((p) => ({ x: p.v, z: p.u })),
+      position: { x, y: PLUG_Y, z: front },
+      rounding: hood.rounding,
+    },
+    // Seam where the hood's two halves meet, all round its edge
+    {
+      kind: "flat",
+      name: "power-plug-seam",
+      material: "charcoal",
+      thickness: hood.seam,
+      outline: PLUG_HOOD.map((p) => {
+        const d = Math.hypot(p.v, p.u - PLUG_HOOD_CENTRE.u) || 1;
+        return {
+          x: p.v + (p.v / d) * hood.seamOut,
+          z: p.u + ((p.u - PLUG_HOOD_CENTRE.u) / d) * hood.seamOut,
+        };
+      }),
+      position: { x, y: PLUG_Y, z: front },
+    },
+    // Pockets on the head's sides, across from the pins, in which the earthing clips sit
+    ...[-1, 1].map((side, i): BoxPart => ({
+      name: `power-plug-pocket-${i + 1}`,
+      material: "charcoal",
+      size: { w: pocket.h, h: pocket.w, d: pocket.d },
+      position: { x: x + side * (radius - pocket.h / 2), y: PLUG_Y, z: front + pocket.from + pocket.d / 2 },
+    })),
+    {
+      kind: "lathe",
+      name: "power-plug-relief",
+      material: "black",
+      axis: "x",
+      profile: [
+        { r: 0, along: 0 },
+        { r: relief.base, along: 0 },
+        // corrugated sleeve
+        ...Array.from({ length: relief.ribs }, (_, i) => ({
+          r: i % 2 === 0 ? relief.high : relief.low,
+          along: relief.start + i * relief.step,
+        })),
+        { r: relief.end, along: relief.length },
+        { r: 0, along: relief.length },
+      ],
+      position: PLUG_EXIT,
+    },
+    ...[-1, 1].map((side, i): BoxPart => ({
+      name: `power-plug-earth-${i + 1}`,
+      material: "metal",
+      size: { w: earth.h, h: earth.w, d: earth.d },
+      position: { x: x + side * (radius - earth.inset), y: PLUG_Y, z: front + earth.from + earth.d / 2 },
+    })),
+    ...[-1, 1].map((side, i): BoxPart => ({
+      kind: "cylinder",
+      name: `power-plug-pin-${i + 1}`,
+      material: "metal",
+      radius: pin.radius,
+      length: pin.length,
+      // the two pins stand one above the other (the plug lies on its side)
+      position: { x, y: PLUG_Y + (side * pin.spacing) / 2, z: front - pin.length / 2 },
+    })),
+  ];
+}
+
+/** Path of the power cable, from inside the box to the back of the plug. */
+const POWER_CABLE_PATH: Vec3[] = (() => {
+  const { radius, belowHole, coil } = POWER_CABLE;
+  const y = POWER_HOLE_CENTRE.y - belowHole;
+  const z = POWER_HOLE_CENTRE.z;
+  // Distances (cm) of the way down to the floor and of the lead back over the turns
+  const down = { out: 0.5, bendX: 2.7, bendY: 10, lowX: 4.7, lowY: 3, step: 1 };
+  const steps = (coil.turns * 2 * DEGREES_PER_HALF_TURN) / coil.stepDegrees;
+  // Equal turns lying on top of each other: each turn one cable thickness higher, the lowest on the floor
+  const spiral = Array.from({ length: steps + 1 }, (_, i) => {
+    const angle = Math.PI + (i / steps) * coil.turns * 2 * Math.PI;
+    const height = radius + (i / steps) * coil.turns * 2 * radius;
+    return { x: coil.x + coil.radius * Math.cos(angle), y: height, z: coil.z + coil.radius * Math.sin(angle) };
+  });
+  const top = spiral[spiral.length - 1];
+  // From the top turn down beside the coil (cm)
+  const off = { aside: 0.3, drop: 0.8, back: 3, out: 1, low: 1.2, away: 8 };
+  // Into the plug's strain relief, from beyond its end
+  const toPlug = { past: 2, aside: 1.5 };
+  return [
+    { x: SIDE_X - BOARD / 2 - down.out, y, z },
+    { x: RIGHT_OUTSIDE + down.out, y, z },
+    { x: RIGHT_OUTSIDE + down.bendX, y: down.bendY, z: z + down.out },
+    { x: RIGHT_OUTSIDE + down.lowX, y: down.lowY, z: z + down.step + down.out },
+    ...spiral,
+    // the top end comes down beside the coil and goes to the plug
+    { x: top.x + off.aside, y: top.y - off.drop, z: top.z - off.back },
+    { x: top.x + off.out, y: off.low, z: top.z - off.away },
+    { x: PLUG_CABLE_END.x + toPlug.past, y: radius, z: PLUG_CABLE_END.z + toPlug.aside },
+    { x: PLUG_CABLE_END.x + down.out, y: PLUG_CABLE_END.y, z: PLUG_CABLE_END.z },
+    PLUG_CABLE_END,
+  ];
+})();
+
+/**
+ * Marks the power cable's parts: shown while it is out or while it is stowed,
+ * and clicked (with the lid open) to stow it or take it out.
+ *
+ * @param state - out or stowed
+ * @param parts - the parts
+ * @returns the same parts, marked
+ */
+function powerCableAs(state: "out" | "stowed", parts: BoxPart[]): BoxPart[] {
+  return parts.map((part) => ({ ...part, cable: state, toggles: { device: "cable", needs: "lid" } }));
+}
+
+/** Where across the lid's chain hangs: about in the middle (from the photo, cm). */
+const CHAIN_X = 0;
+
+/**
+ * Tells whether a point lies inside the tilted monitor's frame.
+ *
+ * @param p - the point
+ * @returns true if it is inside
+ */
+function insideMonitor(p: Vec3): boolean {
+  const t = MONITOR.tilt;
+  const dy = p.y - MONITOR_CENTER.y;
+  const dz = p.z - MONITOR_CENTER.z;
+  const along = dy * Math.cos(t) + dz * Math.sin(t);
+  const across = -dy * Math.sin(t) + dz * Math.cos(t);
+  return (
+    Math.abs(p.x - MONITOR_CENTER.x) < MONITOR.w / 2 &&
+    Math.abs(along) < MONITOR.h / 2 &&
+    Math.abs(across) < MONITOR.d / 2
+  );
+}
+
+/**
+ * The power cable stowed in the box (cm). It stays in its hole: from there it
+ * runs outside along the right wall, under the printer holder's board, up to
+ * the wall's slanted front edge (`wrap`: how far up along it), round that edge
+ * and in through the gap between the monitor and the wall (`inside` behind
+ * the front), back to where the two paper rolls are missing on the right of
+ * the upper row. There it is wound in wide loops lying on the lower rolls:
+ * straight runs from side to side, against the board at the back and
+ * `monitorGap` short of the monitor at the front, joined by half circles
+ * across the whole gap, each turn on the one before. It is wound as high as
+ * lets the plug, lying on top, end `topGap` below the top edge of the wood,
+ * or lower where its hood would reach into the back of the slanted monitor
+ * (`lower`: in steps of that many turns);
+ * the runs are as long as makes up the cable's length. The plug's pins point
+ * towards the board.
+ */
+const STOWED_CABLE = {
+  monitorGap: 0.1,
+  topGap: 1,
+  lower: 0.25,
+  pinsOff: 0.1,
+  underHolder: 1.5,
+  wrap: 0.5,
+  inside: 3,
+  back: 4,
+  loopSamples: 48,
+  run: { min: 0.5, steps: 40 },
+};
+
+/**
+ * Length of a path through its points.
+ *
+ * @param points - the points, in order
+ * @returns the summed straight distances between them
+ */
+function pathLength(points: Vec3[]): number {
+  return points
+    .slice(1)
+    .reduce((sum, p, i) => sum + Math.hypot(p.x - points[i].x, p.y - points[i].y, p.z - points[i].z), 0);
+}
+
+/**
+ * The stowed cable's way from its hole to the pile: outside along the right
+ * wall, round its slanted front edge, in beside the monitor.
+ *
+ * @param first - where the pile's first run starts
+ * @returns the points, from inside the hole
+ */
+function stowedCableLead(first: Vec3): Vec3[] {
+  const { underHolder, wrap, inside, back } = STOWED_CABLE;
+  const r = POWER_CABLE.radius;
+  const [hole, out] = POWER_CABLE_PATH;
+  const face = RIGHT_OUTSIDE + r;
+  // the slanted front edge of the side wall, and its outward direction (front and up)
+  const foot = SLOPE_FOOT;
+  const topFront = { z: BACK + SIDE_FLAT_TOP, y: WALL_TOP };
+  const len = Math.hypot(topFront.z - foot.z, topFront.y - foot.y);
+  const along = { z: (topFront.z - foot.z) / len, y: (topFront.y - foot.y) / len };
+  const normal = { z: along.y, y: -along.z };
+  const edge = { z: foot.z + (topFront.z - foot.z) * wrap, y: foot.y + (topFront.y - foot.y) * wrap };
+  const at = (x: number, off: number): Vec3 => ({ x, y: edge.y + normal.y * off, z: edge.z + normal.z * off });
+  // in the gap between the monitor's side and the wall
+  const gapX = (MONITOR.w / 2 + SIDE_X - BOARD / 2) / 2;
+  return [
+    hole,
+    out,
+    { x: face, y: out.y, z: HOLDER_SIDE_FRONT + underHolder },
+    // up the outside of the wall to just below the edge
+    at(face, -1),
+    // round the edge, lying on it
+    at(face, r),
+    at(RIGHT_OUTSIDE - BOARD / 2, r),
+    at(SIDE_X - BOARD / 2 - r, r),
+    at(gapX, r),
+    // in beside the monitor, then back to the pile
+    at(gapX, -inside),
+    { x: gapX, y: first.y + 2 * r, z: first.z + back },
+    { x: gapX, y: first.y, z: first.z + r },
+  ];
+}
+
+/**
+ * The stowed cable's loops: a stadium (straight runs along x joined by half
+ * circles across the gap), wound upwards from its front right corner.
+ *
+ * @param run - length of the straight runs
+ * @param turns - how many times round
+ * @returns the points along it
+ */
+function stowedCableLoops(run: number, turns: number): Vec3[] {
+  const r = POWER_CABLE.radius;
+  const back = INNER_FRONT_WALL + BOARD + r;
+  const front = MONITOR_REAR_Z - STOWED_CABLE.monitorGap - r;
+  const bend = (front - back) / 2;
+  const middleZ = (front + back) / 2;
+  // in the middle of the room right of the upper rolls
+  const { lower, upper, spacing, radius } = SPARE_ROLLS;
+  const lastUpper = (upper - 1 - (lower - 1) / 2) * spacing + radius;
+  const middleX = (lastUpper + SIDE_X - BOARD / 2) / 2;
+  const left = middleX - run / 2;
+  const right = middleX + run / 2;
+  const loop = 2 * run + 2 * Math.PI * bend;
+  const onRolls = INNER_FLOOR_TOP + 2 * radius + r;
+  const count = Math.ceil(turns * STOWED_CABLE.loopSamples);
+  return Array.from({ length: count + 1 }, (_, i) => {
+    const s = (turns * loop * i) / count;
+    const y = onRolls + (s / loop) * 2 * r;
+    let t = s % loop;
+    if (t < run) return { x: right - t, y, z: front };
+    t -= run;
+    if (t < Math.PI * bend) {
+      const a = t / bend;
+      return { x: left - bend * Math.sin(a), y, z: middleZ + bend * Math.cos(a) };
+    }
+    t -= Math.PI * bend;
+    if (t < run) return { x: left + t, y, z: back };
+    const a = (t - run) / bend;
+    return { x: right + bend * Math.sin(a), y, z: middleZ - bend * Math.cos(a) };
+  });
+}
+
+/**
+ * Where the plug lies on top of the stowed cable: as low as it goes without
+ * any of its parts sinking into the cable below.
+ *
+ * @param x - middle of its face (across)
+ * @param z - its face (the pins point towards the board)
+ * @param cable - the cable's points
+ * @returns the middle of its face
+ */
+function plugOnCable(x: number, z: number, cable: Vec3[]): Vec3 {
+  const r = POWER_CABLE.radius;
+  const rollsTop = INNER_FLOOR_TOP + 2 * SPARE_ROLLS.radius;
+  // each part's lowest point relative to the plug's axis, and the cable under it
+  const y = powerPlug({ x, y: 0, z }).reduce((high, part) => {
+    const b = partBounds(part);
+    const under = cable.filter((p) => p.x > b.min.x - r && p.x < b.max.x + r && p.z > b.min.z - r && p.z < b.max.z + r);
+    return Math.max(high, rollsTop - b.min.y, ...under.map((p) => p.y + r - b.min.y));
+  }, 0);
+  return { x, y, z };
+}
+
+/**
+ * The stowed power cable and its plug: as long as the cable that is out.
+ *
+ * @returns the cable's path, and where the plug lies
+ */
+function stowedCable(): { points: Vec3[]; plug: Vec3 } {
+  const { topGap, pinsOff, run } = STOWED_CABLE;
+  const r = POWER_CABLE.radius;
+  const { radius, exit, relief, pin } = POWER_CABLE.plug;
+  const reach = exit.v + relief.length;
+  // as many turns as let the plug on top end just below the top edge of the wood
+  const onRolls = INNER_FLOOR_TOP + 2 * SPARE_ROLLS.radius + r;
+  const highest = (WALL_TOP - topGap - 2 * radius - r - onRolls) / (2 * r);
+  const faceZ = INNER_FRONT_WALL + BOARD + pin.length + pinsOff;
+  const lead = { aside: 1.2, in: 0.5 };
+  const wholeFor = (length: number): { points: Vec3[]; plug: Vec3 } => {
+    // as many turns as let the plug on top stay clear of the monitor
+    let turns = highest;
+    let loops = stowedCableLoops(length, turns);
+    const clear = (plug: Vec3): boolean =>
+      powerPlug(plug).every((part) => {
+        const b = partBounds(part);
+        return [b.min.x, b.max.x].every((x) =>
+          [b.min.y, b.max.y].every((y) => [b.min.z, b.max.z].every((z) => !insideMonitor({ x, y, z }))),
+        );
+      });
+    const plugAt = (cable: Vec3[]): Vec3 => {
+      const xs = cable.map((p) => p.x);
+      return plugOnCable((Math.min(...xs) + Math.max(...xs)) / 2 - (reach - radius) / 2, faceZ, cable);
+    };
+    while (!clear(plugAt(loops)) && turns > STOWED_CABLE.lower) {
+      turns -= STOWED_CABLE.lower;
+      loops = stowedCableLoops(length, turns);
+    }
+    // the plug over the middle of the loops
+    const plug = plugAt(loops);
+    const cableEnd: Vec3 = { x: plug.x + reach, y: plug.y, z: plug.z + exit.u };
+    const last = loops[loops.length - 1];
+    return {
+      points: [
+        ...stowedCableLead(loops[0]),
+        ...loops,
+        // from the top of the loops to the plug's cable end, coming in from beside it
+        { x: cableEnd.x + lead.aside, y: (last.y + cableEnd.y) / 2 + r, z: (last.z + cableEnd.z) / 2 },
+        { x: cableEnd.x + lead.in, y: cableEnd.y, z: cableEnd.z },
+        cableEnd,
+      ],
+      plug,
+    };
+  };
+  // the runs as long as makes up the cable's length, at most as long as the room allows
+  const target = pathLength(POWER_CABLE_PATH);
+  const { lower, upper, spacing } = SPARE_ROLLS;
+  const room = SIDE_X - BOARD / 2 - ((upper - 1 - (lower - 1) / 2) * spacing + SPARE_ROLLS.radius);
+  const bend = (MONITOR_REAR_Z - STOWED_CABLE.monitorGap - r - (INNER_FRONT_WALL + BOARD + r)) / 2;
+  let lo = run.min;
+  let hi = room - 2 * (bend + r);
+  for (let i = 0; i < run.steps; i++) {
+    const mid = (lo + hi) / 2;
+    if (pathLength(wholeFor(mid).points) < target) lo = mid;
+    else hi = mid;
+  }
+  return wholeFor((lo + hi) / 2);
+}
+
+/**
+ * The power cable stowed in the box and its plug, named like the cable that is out with "stowed-" in front.
+ *
+ * @returns the parts
+ */
+function stowedPowerCable(): BoxPart[] {
+  const { points, plug } = stowedCable();
+  const parts: BoxPart[] = [
+    {
+      kind: "tube",
+      name: "power-cable",
+      material: "black",
+      radius: POWER_CABLE.radius,
+      points,
+      position: { x: 0, y: 0, z: 0 },
+    },
+    ...powerPlug(plug),
+  ];
+  return parts.map((part) => ({ ...part, name: `stowed-${part.name}` }));
+}
+
+/**
+ * Marks parts of the customer display as standing on the lid.
+ *
+ * @param parts - the parts
+ * @returns the same parts, marked
+ */
+function onLid(parts: BoxPart[]): BoxPart[] {
+  return parts.map((part) => ({ ...part, display: "lid" }));
+}
+
+/** The customer display's parts on the lid. */
+const DISPLAY_ON_LID: BoxPart[] = onLid([
+  {
+    name: "display-base",
+    material: "black",
+    size: { w: DISPLAY.base.w, h: DISPLAY.base.h, d: DISPLAY.base.d },
+    position: { x: DISPLAY.x, y: WALL_TOP + BOARD + DISPLAY.base.h / 2, z: DISPLAY.z + DISPLAY.base.back },
+  },
+  {
+    name: "display-head",
+    material: "black",
+    size: { w: DISPLAY.head.w, h: DISPLAY.head.h, d: DISPLAY.head.d },
+    position: DISPLAY_HEAD,
+    tilt: DISPLAY.tilt,
+  },
+  {
+    name: "display-face",
+    material: "customerDisplay",
+    size: { w: DISPLAY.face.w, h: DISPLAY.face.h, d: FACE_DEPTH },
+    position: onDisplayFace(DISPLAY.face.up, FACE_DEPTH),
+    tilt: DISPLAY.tilt,
+  },
+  {
+    name: "display-label",
+    material: "bixolonLabel",
+    size: { w: DISPLAY.label.w, h: DISPLAY.label.h, d: FACE_DEPTH },
+    position: onDisplayFace(DISPLAY.label.up, FACE_DEPTH),
+    tilt: DISPLAY.tilt,
+  },
+]);
+
+/** Play beside the cable sleeve where it passes the stowed printer holder (cm). */
+const STOW_PLAY = 0.1;
+/** Length of the room on the right, from the divider to the right wall (measured, cm). */
+const ROOM_LENGTH = 18.5;
+/**
+ * Gap between the divider and the stowed printer holder's back end, where the
+ * cable sleeve passes it: the sleeve and a millimeter (cm).
+ */
+const STOW_SLEEVE_GAP = 2 * CABLE_SLEEVE_RADIUS + STOW_PLAY;
+/**
+ * Inside the box (cm, from the photo of the opened lid and as measured): no
+ * floor board, the drawer is the bottom. The room on the right is `roomDepth`
+ * deep from the back wall to a large board across the box and
+ * {@link ROOM_LENGTH} long from a divider to the right wall: room for the printer with its
+ * holder, stowed for transport turned a quarter turn, and the cable sleeve
+ * beside it. Before that board, behind the slanted monitor, the spare paper
+ * rolls (`rolls`: 58 mm wide, with a little play) lie. A mini PC (Intel NUC
+ * 11 Essential, 135 x 115 x 36 mm) stands on edge on a wooden block at the far
+ * left, its front panel facing up, and beside it a high shelf board on which
+ * the customer display stands while the lid is open (the PC reaches a little
+ * above it); the shelf lies on the divider, flush with its outer face.
+ * `shelf.above` is the shelf's height above the drawer.
+ */
+const INTERIOR = {
+  roomDepth: 16.5,
+  rolls: 5.8,
+  shelf: { above: 12.7 },
+  divider: { x: SIDE_X - BOARD - ROOM_LENGTH },
+  pc: { w: 3.6, h: 11.5, d: 13.5, gap: 0.3, aboveShelf: 2.5 },
+  display: { x: -8, z: -11.5 },
+};
+/** Bottom of the room inside: the drawer's top (there is no floor board), on which the inside parts stand. */
+const INNER_FLOOR_TOP = WALL_BOTTOM + DRAWER.h;
+/** Back of the room inside: the back wall's inner face. */
+const INNER_BACK = BACK + BOARD;
+/** Rearmost point of the monitor (the top edge of its tilted frame). */
+const MONITOR_REAR_Z =
+  MONITOR_CENTER.z - (Math.abs(Math.sin(MONITOR.tilt)) * MONITOR.h + Math.abs(Math.cos(MONITOR.tilt)) * MONITOR.d) / 2;
+/** Front of the room inside: the back face of the board towards the monitor (measured from the back wall). */
+const INNER_FRONT_WALL = INNER_BACK + INTERIOR.roomDepth;
+/** Top of the shelf board in the left part, on which the display stands. */
+const INNER_SHELF_TOP = INNER_FLOOR_TOP + INTERIOR.shelf.above;
+
+/**
+ * How the printer's holder is stowed in the room on the right (for transport):
+ * turned a quarter turn about the upright axis, its back end (with the
+ * rental sign on it) {@link STOW_SLEEVE_GAP} from the divider (the cable
+ * sleeve passes between), its side board against the back of the board towards the monitor,
+ * the brackets hooked into that board's notches. A point (x, z) goes to
+ * (z + offset.x, -x + offset.z), as the 3D view's group turned by `turn`.
+ */
+export const HOLDER_STOW = {
+  turn: Math.PI / 2,
+  // past the gap for the sleeve and the rental sign on the back board's back (a face's depth)
+  offset: {
+    x: INTERIOR.divider.x + BOARD / 2 + STOW_SLEEVE_GAP + FACE_DEPTH - HOLDER_BACK,
+    y: 0,
+    z: INNER_FRONT_WALL + RIGHT_OUTSIDE,
+  },
+};
+
+/**
+ * Where a point of the printer's holder is once the holder is stowed.
+ *
+ * @param p - the point with the holder hanging on the box
+ * @returns the point with the holder stowed
+ */
+export function stowedHolderPoint(p: Vec3): Vec3 {
+  return { x: p.z + HOLDER_STOW.offset.x, y: p.y, z: -p.x + HOLDER_STOW.offset.z };
+}
+
+/**
+ * Where a point of the customer display on the lid is once the display stands
+ * inside: lowered onto the shelf, to the left, turned round.
+ *
+ * @param p - the point with the display on the lid
+ * @returns the point with the display inside
+ */
+function displayInsidePoint(p: Vec3): Vec3 {
+  const baseZ = DISPLAY.z + DISPLAY.base.back;
+  return {
+    x: p.x - DISPLAY.x + INTERIOR.display.x,
+    y: p.y - LID_TOP + INNER_SHELF_TOP,
+    z: INTERIOR.display.z - (p.z - baseZ),
+  };
+}
+
+/**
+ * The customer display's cable with the display inside (cm): out of its base
+ * as on the lid, back past it and coiled up on the shelf behind it (`turns`
+ * round, each lying on the one before, `gap` off the back wall and the base),
+ * then over to the shelf's notch and down through it beside the cable sleeve,
+ * as far down.
+ */
+const DISPLAY_CABLE_IN_BOX = { turns: 2, gap: 0.1, samples: 24 };
+
+/**
+ * The path of the customer display's cable with the display inside.
+ *
+ * @returns the points, from the display's base
+ */
+function displayCableInBoxPath(): Vec3[] {
+  const { turns, gap, samples } = DISPLAY_CABLE_IN_BOX;
+  const r = DISPLAY_CABLE_RADIUS;
+  const onShelf = INNER_SHELF_TOP + r;
+  const [start, out] = DISPLAY_CABLE_PATH.slice(0, 2).map(displayInsidePoint);
+  const baseOnLid = DISPLAY_ON_LID.find((p) => p.name === "display-base");
+  if (!baseOnLid) throw new Error("the display has no base");
+  const base = partBounds(displayInside(baseOnLid));
+  // the coil between the back wall and the base, under the display's middle
+  const back = INNER_BACK + r + gap;
+  const front = base.min.z - r - gap;
+  const radius = (front - back) / 2;
+  const centre = { x: (base.min.x + base.max.x) / 2, z: (front + back) / 2 };
+  const steps = turns * samples;
+  const coil = Array.from({ length: steps + 1 }, (_, i) => {
+    const a = (2 * Math.PI * i) / samples;
+    return {
+      x: centre.x + radius * Math.cos(a),
+      y: onShelf + (i / samples) * 2 * r,
+      z: centre.z + radius * Math.sin(a),
+    };
+  });
+  const top = coil[coil.length - 1];
+  // down through the notch on the left of the sleeve, as far down as it goes
+  const sleeveEnd = sleeveInside().slice(-1)[0];
+  const x = SHELF_NOTCH.x - CABLE_SLEEVE_RADIUS - SHELF_NOTCH.beside / 2;
+  return [
+    start,
+    { ...out, y: onShelf },
+    { x: out.x, y: onShelf, z: centre.z },
+    ...coil,
+    { x: (top.x + x) / 2, y: top.y, z: (top.z + SHELF_NOTCH.z) / 2 },
+    { x, y: onShelf, z: SHELF_NOTCH.z },
+    { x, y: INNER_SHELF_TOP - BOARD / 2, z: SHELF_NOTCH.z },
+    { x, y: sleeveEnd.y, z: SHELF_NOTCH.z },
+  ];
+}
+
+/**
+ * Moves a part of the customer display from the lid into the box: lowered onto
+ * the inner floor, to the left, and turned round so its screen faces the front.
+ *
+ * @param part - the display part on the lid
+ * @returns the same part inside the box
+ */
+function displayInside(part: BoxPart): BoxPart {
+  const moved = {
+    ...part,
+    name: `${part.name}-inside`,
+    display: "inside" as const,
+    position: displayInsidePoint(part.position),
+  };
+  return moved.kind === undefined || moved.kind === "cuboid" ? { ...moved, tilt: -(moved.tilt ?? 0) } : moved;
+}
+
+/**
+ * Front panel of the Intel NUC 11 Essential, from the product photo: where
+ * each element sits along the panel (fraction of its length, from the back),
+ * and its size (cm). The panel faces up, so the elements lie on the PC's top.
+ */
+const NUC_FRONT = {
+  power: { at: 0.12, w: 0.9, d: 0.9, h: 0.08, symbol: 0.6, print: 0.05 },
+  usb: { first: 0.27, second: 0.38, w: 0.55, d: 1.3, h: 0.04, tongue: { w: 0.15, d: 1.1, h: 0.06 } },
+  ir: { at: 0.53, w: 1.4, d: 2, h: 0.05 },
+  jack: { headphone: 0.7, microphone: 0.8, ring: 0.33, hole: 0.15, h: 0.06 },
+};
+
+/**
+ * The mini PC: an Intel NUC 11 Essential standing on its side on a wooden
+ * block, its front panel (power button, two USB ports, IR window, headphone and
+ * microphone jacks) facing up.
+ *
+ * @param x - middle of the PC across the box
+ * @returns the PC, its block and the parts of its front panel
+ */
+function miniPc(x: number): BoxPart[] {
+  const { pc } = INTERIOR;
+  const top = INNER_SHELF_TOP + pc.aboveShelf;
+  const bottom = top - pc.h;
+  const back = INNER_BACK + pc.gap;
+  const z = back + pc.d / 2;
+  const along = (share: number): number => back + share * pc.d;
+  const { power, usb, ir, jack } = NUC_FRONT;
+  const jackMaterials = ["audioPink", "audioGreen"] as const;
+  return [
+    {
+      name: "mini-pc-stand",
+      material: "wood",
+      size: { w: pc.w, h: bottom - INNER_FLOOR_TOP, d: pc.d },
+      position: { x, y: (bottom + INNER_FLOOR_TOP) / 2, z },
+    },
+    {
+      name: "mini-pc",
+      material: "charcoal",
+      size: { w: pc.w, h: pc.h, d: pc.d },
+      position: { x, y: bottom + pc.h / 2, z },
+    },
+    {
+      name: "mini-pc-power",
+      material: "charcoal",
+      size: { w: power.w, h: power.h, d: power.d },
+      position: { x, y: top + power.h / 2, z: along(power.at) },
+    },
+    // the standby symbol on the button lights up blue while it has power
+    {
+      name: "mini-pc-power-symbol",
+      material: "powerSymbol",
+      size: { w: power.symbol, h: power.print, d: power.symbol },
+      position: { x, y: top + power.h + power.print / 2, z: along(power.at) },
+    },
+    ...[usb.first, usb.second].flatMap((share, i): BoxPart[] => [
+      {
+        name: `mini-pc-usb-${i + 1}`,
+        material: "black",
+        size: { w: usb.w, h: usb.h, d: usb.d },
+        position: { x, y: top + usb.h / 2, z: along(share) },
+      },
+      {
+        name: `mini-pc-usb-tongue-${i + 1}`,
+        material: "usbBlue",
+        size: { w: usb.tongue.w, h: usb.tongue.h, d: usb.tongue.d },
+        position: { x, y: top + usb.tongue.h / 2, z: along(share) },
+      },
+    ]),
+    {
+      name: "mini-pc-ir",
+      material: "black",
+      size: { w: ir.w, h: ir.h, d: ir.d },
+      position: { x, y: top + ir.h / 2, z: along(ir.at) },
+    },
+    ...[jack.headphone, jack.microphone].flatMap((share, i): BoxPart[] => [
+      {
+        kind: "cylinder",
+        name: `mini-pc-jack-ring-${i + 1}`,
+        material: jackMaterials[i],
+        axis: "y",
+        radius: jack.ring,
+        length: jack.h,
+        position: { x, y: top + jack.h / 2, z: along(share) },
+      },
+      {
+        kind: "cylinder",
+        name: `mini-pc-jack-${i + 1}`,
+        material: "black",
+        axis: "y",
+        radius: jack.hole,
+        length: jack.h * 2,
+        position: { x, y: top + jack.h, z: along(share) },
+      },
+    ]),
+  ];
+}
+
+/** How far in from the shelf's start the sleeve goes down (cm, centre line). */
+const SHELF_NOTCH_IN = 2.6;
+/** Play beside the display's cable in the shelf's notch (cm). */
+const SHELF_NOTCH_PLAY = 0.03;
+/** Gap between the sleeve and the back wall where it goes down (cm). */
+const SHELF_NOTCH_OFF_WALL = 0.1;
+/**
+ * Where the cable sleeve goes down through the shelf (from the photo): a
+ * notch in the shelf's back edge, a little in from the shelf's start, as wide
+ * as the sleeve and, beside it on the left, the customer display's thin cable
+ * (`beside`: its thickness and a little play). x and z are the sleeve's centre
+ * line, against the notch's right side.
+ */
+const SHELF_NOTCH = {
+  x: INTERIOR.divider.x + BOARD / 2 - SHELF_NOTCH_IN,
+  z: INNER_BACK + CABLE_SLEEVE_RADIUS + SHELF_NOTCH_OFF_WALL,
+  beside: 2 * DISPLAY_CABLE_RADIUS + SHELF_NOTCH_PLAY,
+  segments: 8,
+};
+
+/**
+ * Outline of the shelf seen from above, with the round-ended notch for the sleeve in its back edge.
+ *
+ * @param from - left end of the shelf (x)
+ * @param to - right end of the shelf (x)
+ * @param depth - from the back wall to the front board
+ * @returns the outline, relative to the shelf's back left corner
+ */
+function shelfOutline(from: number, to: number, depth: number): { x: number; z: number }[] {
+  const r = CABLE_SLEEVE_RADIUS + SHELF_NOTCH.beside / 2;
+  const cx = SHELF_NOTCH.x - SHELF_NOTCH.beside / 2 - from;
+  const cz = SHELF_NOTCH.z - INNER_BACK;
+  // round end of the notch, from its right side through its far end to its left side
+  const round = Array.from({ length: SHELF_NOTCH.segments + 1 }, (_, i) => {
+    const a = (Math.PI * i) / SHELF_NOTCH.segments;
+    return { x: cx + r * Math.cos(a), z: cz + r * Math.sin(a) };
+  });
+  return [
+    { x: 0, z: 0 },
+    { x: 0, z: depth },
+    { x: to - from, z: depth },
+    { x: to - from, z: 0 },
+    { x: cx + r, z: 0 },
+    ...round,
+    { x: cx - r, z: 0 },
+  ];
+}
+
+/**
+ * The printer holder's two brackets: the flat leg across the wall and the
+ * holder's board, the hook bent down inside the wall, and the screw.
+ *
+ * @returns the parts
+ */
+function holderBrackets(): BoxPart[] {
+  const { w, sheet, screw } = HOLDER_BRACKET;
+  const inside = SIDE_X - BOARD / 2;
+  // across the wall and the holder's board, flush with its outer face; the hook as long
+  const end = RIGHT_OUTSIDE + BOARD;
+  const hook = end - inside;
+  return HOLDER_BRACKET_Z.flatMap((z, i): BoxPart[] => [
+    {
+      name: `holder-bracket-${i + 1}`,
+      material: "steelSheet",
+      size: { w: end - inside, h: sheet, d: w },
+      position: { x: (inside + end) / 2, y: WALL_TOP - sheet / 2, z },
+    },
+    {
+      name: `holder-bracket-hook-${i + 1}`,
+      material: "steelSheet",
+      size: { w: sheet, h: hook, d: w },
+      position: { x: inside - sheet / 2, y: WALL_TOP - hook / 2, z },
+    },
+    {
+      kind: "cylinder",
+      name: `holder-bracket-screw-${i + 1}`,
+      material: "stainless",
+      axis: "y",
+      radius: screw.radius,
+      length: screw.h,
+      // countersunk: hardly standing out of the bracket, so the lid closes over it when the holder is stowed
+      position: { x: RIGHT_OUTSIDE + screw.at, y: WALL_TOP + screw.proud - screw.h / 2, z },
+    },
+    {
+      kind: "flat",
+      name: `holder-bracket-screw-${i + 1}-torx`,
+      material: "black",
+      thickness: SCREW.torx.print,
+      outline: torxStar(screw.radius / SCREW.radius).map((p) => ({ x: p.u, z: p.v })),
+      position: { x: RIGHT_OUTSIDE + screw.at, y: WALL_TOP + screw.proud + SCREW.torx.print / 2, z },
+    },
+  ]);
+}
+
+/**
+ * The board towards the monitor, across the box: its lower part, and above it
+ * the pieces between the two notches for the holder's brackets.
+ *
+ * @returns the parts
+ */
+function innerFrontBoard(): BoxPart[] {
+  const { w, sheet, start } = HOLDER_BRACKET;
+  const below = WALL_TOP - sheet;
+  const z = INNER_FRONT_WALL + BOARD / 2;
+  const left = -INNER_WIDTH / 2;
+  const right = INNER_WIDTH / 2;
+  // where the stowed holder's brackets hang: along from its back end, past the sleeve's gap and the rental sign
+  const divider = INTERIOR.divider.x + BOARD / 2 + STOW_SLEEVE_GAP + FACE_DEPTH;
+  const edges = [left, ...Object.values(start).flatMap((from) => [divider + from, divider + from + w]), right];
+  return [
+    {
+      name: "inner-front",
+      material: "wood",
+      size: { w: INNER_WIDTH, h: below - INNER_FLOOR_TOP, d: BOARD },
+      position: { x: 0, y: (below + INNER_FLOOR_TOP) / 2, z },
+    },
+    // every other pair of edges bounds a piece; the pairs between them are the notches
+    ...Array.from({ length: edges.length / 2 }, (_, i) => 2 * i).map((k, i): BoxPart => ({
+      name: `inner-front-top-${i + 1}`,
+      material: "wood",
+      // the top strip of the upright board: its grain runs up
+      grain: "y",
+      size: { w: edges[k + 1] - edges[k], h: sheet, d: BOARD },
+      position: { x: (edges[k] + edges[k + 1]) / 2, y: WALL_TOP - sheet / 2, z },
+    })),
+  ];
+}
+
+/**
+ * The shelf's edge over the divider: a strip `w` wide whose top outer edge is
+ * strongly rounded (`radius`, most of the board's thickness); square below,
+ * where it lies on the divider (cm).
+ */
+const SHELF_EDGE = { w: BOARD, radius: 1.5, steps: 10 };
+
+/**
+ * Cross-section of the shelf's rounded edge, from its inner bottom corner round.
+ *
+ * @returns the outline (x across, y up), relative to its inner bottom corner
+ */
+function shelfEdgeOutline(): { x: number; y: number }[] {
+  const { w, radius, steps } = SHELF_EDGE;
+  // the quarter circle from the outer face up and over to the top
+  const round = Array.from({ length: steps + 1 }, (_, i) => {
+    const a = (Math.PI / 2) * (i / steps);
+    return { x: w - radius + radius * Math.cos(a), y: BOARD - radius + radius * Math.sin(a) };
+  });
+  return [{ x: 0, y: 0 }, { x: w, y: 0 }, ...round, { x: 0, y: BOARD }];
+}
+
+/**
+ * The screw holding the shelf to the divider, from above through the rounded
+ * edge (photo of the opened box), in the middle from back to front, its head
+ * sunk `below` the lowest point of the rounding over it (so it does not stand
+ * out), in a bore `play` wider than the head.
+ */
+const SHELF_SCREW = { below: 0.05, play: 0.01 };
+
+/**
+ * Height of the shelf's rounded edge's top, across it.
+ *
+ * @param x - across, from the edge's inner side
+ * @returns the height above its bottom
+ */
+function shelfEdgeTop(x: number): number {
+  const { w, radius } = SHELF_EDGE;
+  const start = w - radius;
+  return x <= start ? BOARD : BOARD - radius + Math.sqrt(radius * radius - (x - start) ** 2);
+}
+
+/**
+ * The screw through the shelf's rounded edge into the divider, and the bore
+ * its head is sunk into.
+ *
+ * @param edge - where the edge's outline starts: its inner bottom corner, and its middle along
+ * @returns the screw's parts, and the bore (relative to the edge)
+ */
+function shelfScrew(edge: Vec3): { parts: BoxPart[]; bore: NonNullable<SectionPart["bores"]>[number] } {
+  const { radius, h, torx } = SCREW;
+  // over the divider's middle: the edge is as wide as the divider
+  const across = SHELF_EDGE.w / 2;
+  const { z } = edge;
+  // the rounding falls away outwards, so it is lowest over the head's outer rim
+  const floor = shelfEdgeTop(across + radius) - SHELF_SCREW.below;
+  const at = { x: edge.x + across, z };
+  return {
+    parts: [
+      {
+        kind: "cylinder",
+        axis: "y",
+        name: "shelf-screw",
+        material: "stainless",
+        radius,
+        length: h,
+        position: { x: at.x, y: edge.y + floor - h / 2, z },
+      },
+      {
+        kind: "flat",
+        name: "shelf-screw-torx",
+        material: "black",
+        thickness: torx.print,
+        outline: torxStar().map((p) => ({ x: p.u, z: p.v })),
+        position: { x: at.x, y: edge.y + floor + torx.print / 2, z },
+      },
+    ],
+    bore: { x: across, z: z - edge.z, radius: radius + SHELF_SCREW.play, floor },
+  };
+}
+
+/**
+ * The room inside the box: the board towards the monitor, divider, shelf, and
+ * the mini PC (all standing on the drawer).
+ *
+ * @returns the parts
+ */
+function boxInterior(): BoxPart[] {
+  const { divider, pc } = INTERIOR;
+  const depth = INNER_FRONT_WALL - INNER_BACK;
+  const leftInside = -SIDE_X + BOARD / 2;
+  const pcX = leftInside + pc.gap + pc.w / 2;
+  const shelfFrom = pcX + pc.w / 2;
+  // The shelf lies on the divider and ends flush with its outer face; its last strip there is the rounded edge
+  const shelfTo = divider.x + BOARD / 2;
+  const edgeFrom = shelfTo - SHELF_EDGE.w;
+  const dividerH = INTERIOR.shelf.above - BOARD;
+  const edge = { x: edgeFrom, y: INNER_SHELF_TOP - BOARD, z: INNER_BACK + depth / 2 };
+  const screw = shelfScrew(edge);
+  return [
+    ...innerFrontBoard(),
+    {
+      kind: "flat",
+      name: "inner-shelf",
+      // plain spruce, not painted like the box; its grain runs along it
+      material: "spruce",
+      grain: "x",
+      thickness: BOARD,
+      outline: shelfOutline(shelfFrom, edgeFrom, depth),
+      position: { x: shelfFrom, y: INNER_SHELF_TOP - BOARD / 2, z: INNER_BACK },
+    },
+    {
+      kind: "section",
+      name: "inner-shelf-edge",
+      material: "spruce",
+      grain: "x",
+      thickness: depth,
+      outline: shelfEdgeOutline(),
+      position: edge,
+      bores: [screw.bore],
+    },
+    // screwed onto the divider from above
+    ...screw.parts,
+    {
+      name: "inner-divider",
+      material: "spruce",
+      grain: "y",
+      size: { w: BOARD, h: dividerH, d: depth },
+      position: { x: divider.x, y: INNER_FLOOR_TOP + dividerH / 2, z: INNER_BACK + depth / 2 },
+    },
+    ...miniPc(pcX),
+  ];
+}
+
+/**
+ * Spare paper rolls (58 mm wide, 80 mm across) in the gap behind the monitor:
+ * a row of five side by side on the inner floor, and on top three more from
+ * the left (the two places on the right keep the power cable), their axes
+ * pointing to the front, each with its core hole.
+ */
+const SPARE_ROLLS = { lower: 5, upper: 3, radius: 3.95, length: 5.7, spacing: 8, core: { radius: 0.6, length: 5.8 } };
+
+/**
+ * The spare paper rolls behind the monitor.
+ *
+ * @returns the rolls and their cores
+ */
+function spareRolls(): BoxPart[] {
+  const { lower, upper, radius, length, spacing, core } = SPARE_ROLLS;
+  const places = lower;
+  // In the middle of the gap between the board and the monitor
+  const z = INNER_FRONT_WALL + BOARD + INTERIOR.rolls / 2;
+  const slots = [lower, upper].flatMap((count, row) => Array.from({ length: count }, (_, place) => ({ row, place })));
+  return slots.flatMap(({ row, place }, i): BoxPart[] => {
+    const centre = {
+      x: (place - (places - 1) / 2) * spacing,
+      y: INNER_FLOOR_TOP + radius + row * 2 * radius,
+      z,
+    };
+    return [
+      { kind: "cylinder", name: `paper-roll-${i + 1}`, material: "paper", radius, length, position: centre },
+      {
+        kind: "cylinder",
+        name: `paper-roll-core-${i + 1}`,
+        material: "black",
+        radius: core.radius,
+        length: core.length,
+        position: centre,
+      },
+    ];
+  });
+}
+
+/**
+ * Rest of the cable sleeve inside the box: from the opening straight down at
+ * a slant across the box to the back wall, bending (`knee`) into straight
+ * down through the notch in the shelf's back edge; low enough to pass under
+ * what hangs on the key hook.
+ *
+ * @returns the points after the sleeve has come through the opening
+ */
+function sleeveInside(): Vec3[] {
+  // Distances (cm) from the opening and the notch
+  const route = { turnX: 2, turnY: 1.3, turnZ: 3, knee: 1, above: 1, below: 2 };
+  const inside = SIDE_X - BOARD / 2 - 2;
+  const { x, z } = SHELF_NOTCH;
+  const above = INNER_SHELF_TOP + route.above;
+  return [
+    { x: inside - route.turnX, y: CABLE_SLEEVE_TOP_Y - route.turnY, z: CABLE_OPENING_Z - route.turnZ },
+    { x: x + route.knee, y: above + route.knee, z },
+    { x, y: above, z },
+    { x, y: INNER_SHELF_TOP - BOARD / 2, z },
+    { x, y: INNER_SHELF_TOP - BOARD - route.below, z },
+  ];
+}
+
+/** How many points of the sleeve's way lie within the holder (from the connectors under the printer to its back end). */
+const SLEEVE_IN_HOLDER = 4;
+/** How many points of the sleeve's way lie at its end in the box, the same however the holder is (the bend at the back wall, down the notch). */
+const SLEEVE_FIXED_END = 4;
+
+/**
+ * The cable sleeve with the printer's holder hanging on the box.
+ *
+ * @returns the points, from the printer's connectors
+ */
+function mountedSleevePath(): Vec3[] {
+  return [...CABLE_SLEEVE_PATH, ...sleeveInside()];
+}
+
+/**
+ * The cable sleeve with the printer's holder stowed: from the printer's
+ * connectors under the printer to the holder's back end as when it hangs on
+ * the box, then straight up the gap between it and the divider, over the
+ * divider to the back wall, into the bend down through the shelf's notch.
+ * As many points as with the holder on the box, so the 3D view can move the
+ * one into the other; the extra ones lie on the way up.
+ *
+ * @returns the points
+ */
+function stowedSleevePath(): Vec3[] {
+  const r = CABLE_SLEEVE_RADIUS;
+  // Distances (cm): off the divider, up from the back end, below the way over the divider, before the back wall
+  const way = { offDivider: 0.05, rise: 1.5, below: 3, beforeWall: 2 };
+  const inHolder = CABLE_SLEEVE_PATH.slice(0, SLEEVE_IN_HOLDER).map(stowedHolderPoint);
+  const end = inHolder[inHolder.length - 1];
+  const inside = sleeveInside();
+  const fixed = inside.slice(-SLEEVE_FIXED_END);
+  const over = fixed[0];
+  const gapX = INTERIOR.divider.x + BOARD / 2 + r + way.offDivider;
+  // the points between: up the gap evenly, and the last one before the back wall
+  const between = mountedSleevePath().length - SLEEVE_IN_HOLDER - SLEEVE_FIXED_END;
+  const from = end.y + way.rise;
+  const to = over.y - way.below;
+  const upGap = Array.from({ length: between - 1 }, (_, i) => ({
+    x: gapX,
+    y: from + ((to - from) * i) / (between - 2),
+    z: end.z,
+  }));
+  return [...inHolder, ...upGap, { x: gapX, y: over.y, z: over.z + way.beforeWall }, ...fixed];
+}
+
+/**
+ * Hinge line of the lid: the outer back top edge (axis across, along x). The
+ * hinges' knuckles sit there (seen from behind, photo); turning about it, the
+ * lid lifts off the back wall without running into it.
+ */
+export const LID_HINGE: SidePoint = { z: BACK, y: WALL_TOP };
+/** How far the lid opens (a little past upright, like the photo), in degrees. */
+const LID_OPEN_DEGREES = 95;
+/** How far the lid opens, in radians around the x axis. */
+export const LID_OPEN_ANGLE = (LID_OPEN_DEGREES / DEGREES_PER_HALF_TURN) * Math.PI;
+/**
+ * The lid's two small hinges (from the photos, cm): two leaves set flat into
+ * the back wall's top and the lid's underside, from the back edge forwards,
+ * meeting at a knuckle of three pieces outside at the back edge; two screws
+ * in each leaf. `proud` is how far a leaf stands out of its wood.
+ */
+const LID_HINGE_PLAN = {
+  x: 11,
+  w: 3.5,
+  leaf: 1.3,
+  sheet: 0.12,
+  proud: 0.02,
+  knuckle: { radius: 0.22, gap: 0.05, pieces: 3 },
+  screw: { radius: 0.22, h: 0.04, inset: 0.75, from: 0.8 },
+};
+
+/**
+ * The chain that keeps the opened lid from tipping over backwards (from the
+ * photo, cm): screwed on under the lid through its end link, `fromHinge` in
+ * from the hinge, `x` across; its other end screwed on the back face of the
+ * board towards the monitor, `belowTop` below its top edge. Links of `wire`
+ * (radius) `length` x `width` outside; the screw heads `head` round, `h` high.
+ */
+const LID_CHAIN = {
+  x: CHAIN_X,
+  fromHinge: 12,
+  belowTop: 2,
+  link: { length: 1.8, width: 0.65, wire: 0.08, arcSteps: 8 },
+  screw: { head: 0.35, h: 0.15 },
+};
+
+/** Where a link of the lid's chain lies: its centre, its long axis and its short axis. */
+export interface ChainLinkPose {
+  /** Centre of the link. */
+  center: Vec3;
+  /** Unit vector along the chain, from the lid towards the board. */
+  along: Vec3;
+  /** Unit vector across the link (every other link turned a quarter turn about `along`). */
+  across: Vec3;
+}
+
+/** Where the chain is screwed on under the lid (with the lid closed) and on the board. */
+const CHAIN_TOP: Vec3 = {
+  x: LID_CHAIN.x,
+  y: LID_HINGE.y - LID_CHAIN.screw.h / 2,
+  z: LID_HINGE.z + LID_CHAIN.fromHinge,
+};
+const CHAIN_BOTTOM: Vec3 = {
+  x: LID_CHAIN.x,
+  y: WALL_TOP - LID_CHAIN.belowTop,
+  z: INNER_FRONT_WALL - LID_CHAIN.screw.h / 2,
+};
+
+/**
+ * Where the chain's top screw is with the lid opened by an angle: turned about
+ * the hinge like the lid's group in the 3D view.
+ *
+ * @param angle - how far the lid is open (radians)
+ * @returns the screw's centre
+ */
+function chainTopAt(angle: number): Vec3 {
+  const dy = CHAIN_TOP.y - LID_HINGE.y;
+  const dz = CHAIN_TOP.z - LID_HINGE.z;
+  return {
+    x: CHAIN_TOP.x,
+    y: LID_HINGE.y + dy * Math.cos(angle) + dz * Math.sin(angle),
+    z: LID_HINGE.z - dy * Math.sin(angle) + dz * Math.cos(angle),
+  };
+}
+
+/** The chain's links: how many, their spacing (taut with the lid all the way open) and its length. */
+const CHAIN_LINKS = (() => {
+  const { link } = LID_CHAIN;
+  const from = chainTopAt(LID_OPEN_ANGLE);
+  const span = Math.hypot(CHAIN_BOTTOM.y - from.y, CHAIN_BOTTOM.z - from.z);
+  // the links interlock: each one's inside length further on, evened out so the chain is taut
+  const inner = link.length - 2 * (2 * link.wire);
+  const count = Math.round((span - link.length) / inner) + 1;
+  return { count, pitch: (span - link.length) / (count - 1), length: span };
+})();
+
+/**
+ * How the chain's shape is solved: bisection steps and limits, how slack
+ * counts as taut, samples along a curve, how far apart its tangent is taken
+ * (cm), and how far it may loop sideways on the shelf (towards the divider).
+ */
+const CATENARY = { steps: 60, maxU: 30, maxA: 1e4, slack: 1e-6, samples: 64, tangentStep: 0.05, maxBends: 6 };
+
+/** A path through space by distance along it: from 0 to its length. */
+type ChainPath = (s: number) => Vec3;
+
+/**
+ * Turns a list of points into a path by distance along it.
+ *
+ * @param points - the points, in order
+ * @returns the path and its length
+ */
+function polylinePath(points: Vec3[]): { at: ChainPath; length: number } {
+  const lengths = [0];
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i];
+    const q = points[i - 1];
+    lengths.push(lengths[i - 1] + Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z));
+  }
+  const length = lengths[lengths.length - 1];
+  const at: ChainPath = (s) => {
+    const t = Math.max(0, Math.min(length, s));
+    let i = 1;
+    while (i < lengths.length - 1 && lengths[i] < t) i++;
+    const f = (t - lengths[i - 1]) / (lengths[i] - lengths[i - 1] || 1);
+    const p = points[i - 1];
+    const q = points[i];
+    return { x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f, z: p.z + (q.z - p.z) * f };
+  };
+  return { at, length };
+}
+
+/**
+ * Bisection for an increasing function: where it reaches a value.
+ *
+ * @param f - the function
+ * @param value - the value to reach
+ * @param lo - lower end of the search
+ * @param hi - upper end of the search
+ * @returns the argument
+ */
+function solveRising(f: (u: number) => number, value: number, lo: number, hi: number): number {
+  let a = lo;
+  let b = hi;
+  for (let i = 0; i < CATENARY.steps; i++) {
+    const u = (a + b) / 2;
+    if (f(u) < value) a = u;
+    else b = u;
+  }
+  return (a + b) / 2;
+}
+
+/**
+ * A chain of a given length hanging freely between two points in the upright
+ * plane at `x`: a catenary, or a straight line when it is taut.
+ *
+ * @param x - the plane
+ * @param from - the upper end
+ * @param to - the other end
+ * @param length - the chain's length
+ * @returns the points along it
+ */
+function hangingChain(x: number, from: SidePoint, to: SidePoint, length: number): Vec3[] {
+  const straight = Math.hypot(to.y - from.y, to.z - from.z);
+  const n = CATENARY.samples;
+  if (length <= straight * (1 + CATENARY.slack)) {
+    return Array.from({ length: n + 1 }, (_, i) => ({
+      x,
+      y: from.y + ((to.y - from.y) * i) / n,
+      z: from.z + ((to.z - from.z) * i) / n,
+    }));
+  }
+  // From the end with the smaller z: sinh(u) / u = sqrt(LÂ² - vÂ²) / h, then a = h / 2u
+  const flip = to.z < from.z;
+  const [p1, p2] = flip ? [to, from] : [from, to];
+  const h = p2.z - p1.z;
+  const v = p2.y - p1.y;
+  const u = solveRising((w) => Math.sinh(w) / w, Math.sqrt(length * length - v * v) / h, 0, CATENARY.maxU);
+  const a = h / (2 * u);
+  const z0 = (p1.z + p2.z) / 2 - a * Math.atanh(v / length);
+  const c = p1.y - a * Math.cosh((p1.z - z0) / a);
+  const start = Math.sinh((p1.z - z0) / a);
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const s = (length * i) / n;
+    const z = z0 + a * Math.asinh((flip ? length - s : s) / a + start);
+    return { x, y: a * Math.cosh((z - z0) / a) + c, z };
+  });
+}
+
+/**
+ * A chain too long to hang free above the shelf: it hangs down from the lid,
+ * lies on the shelf and rises to the board's screw; where even then it is too
+ * long, the part on the shelf bends aside: once towards +x (at most
+ * `room.right`), or in more bends to both sides (at most `room.left` to -x).
+ *
+ * @param x - the upright plane of its ends
+ * @param from - the upper end
+ * @param to - the end on the board
+ * @param length - the chain's length
+ * @param rest - height of its middle line lying on the shelf
+ * @param room - how far it may bend aside on the shelf, to either side
+ * @param room.left - towards -x
+ * @param room.right - towards +x
+ * @returns the points along it
+ */
+function restingChain(
+  x: number,
+  from: SidePoint,
+  to: SidePoint,
+  length: number,
+  rest: number,
+  room: { left: number; right: number },
+): Vec3[] {
+  const h1 = from.y - rest;
+  const h2 = Math.max(0, to.y - rest);
+  const across = Math.abs(to.z - from.z);
+  const dir = Math.sign(to.z - from.z) || 1;
+  // each hanging end is half a catenary with its low point on the shelf: a sets how far it reaches out
+  const reach = (a: number, hh: number): number => (a === 0 ? 0 : a * Math.acosh(1 + hh / a));
+  const arc = (a: number, hh: number): number => Math.sqrt(hh * hh + 2 * a * hh);
+  const total = (a: number): number => across - reach(a, h1) - reach(a, h2) + arc(a, h1) + arc(a, h2);
+  const widest = solveRising((a) => reach(a, h1) + reach(a, h2), across, 0, CATENARY.maxA);
+  const a = length >= total(0) ? 0 : solveRising((w) => -total(w), -length, 0, widest);
+  const n = CATENARY.samples;
+  const hang = (end: SidePoint, hh: number, toward: number): Vec3[] => {
+    const s = arc(a, hh);
+    // from the end down to the low point, by distance r still to go
+    return Array.from({ length: n + 1 }, (_, i) => {
+      const r = (s * (n - i)) / n;
+      const out = a === 0 ? 0 : a * Math.asinh(r / a);
+      return { x, y: rest + Math.sqrt(a * a + r * r) - a, z: end.z + toward * (reach(a, hh) - out) };
+    });
+  };
+  const down = hang(from, h1, dir);
+  const up = hang(to, h2, -dir).reverse();
+  // the part on the shelf, as long as what is left; bent aside in a half sine if longer than the gap
+  const flat = Math.max(0, length - arc(a, h1) - arc(a, h2));
+  const z1 = down[down.length - 1].z;
+  const z2 = up[0].z;
+  const gap = Math.abs(z2 - z1);
+  const bump = (amp: number, bends: number): Vec3[] =>
+    Array.from({ length: n + 1 }, (_, i) => ({
+      x: x + amp * Math.sin((bends * Math.PI * i) / n),
+      y: rest,
+      z: z1 + ((z2 - z1) * i) / n,
+    }));
+  // one bend to the right, or as few bends to both sides as take up its length
+  const reachAside = (bends: number): number => (bends === 1 ? room.right : Math.min(room.left, room.right));
+  let bends = 1;
+  while (bends < CATENARY.maxBends && polylinePath(bump(reachAside(bends), bends)).length < flat) bends++;
+  const amp =
+    flat <= gap
+      ? 0
+      : Math.min(
+          reachAside(bends),
+          solveRising((w) => polylinePath(bump(w, bends)).length, flat, 0, reachAside(bends)),
+        );
+  return [...down, ...bump(amp, bends).slice(1, -1), ...up];
+}
+
+/**
+ * Where each link of the lid's chain lies with the lid opened by an angle:
+ * slack it hangs as a catenary from the lid's screw to the board's, resting
+ * on the shelf where it would hang lower; taut with the lid all the way open.
+ *
+ * @param angle - how far the lid is open (radians)
+ * @returns one pose per link, from the lid down
+ */
+export function lidChainPoses(angle: number): ChainLinkPose[] {
+  const { link, x } = LID_CHAIN;
+  const from = chainTopAt(angle);
+  const rest = INNER_SHELF_TOP + link.width / 2;
+  const free = hangingChain(x, from, CHAIN_BOTTOM, CHAIN_LINKS.length);
+  // on the shelf: up to its end at the divider, and up to the customer display standing on it
+  const room = {
+    right: INTERIOR.divider.x + BOARD / 2 - x - link.width / 2,
+    left: x - (INTERIOR.display.x + DISPLAY.head.w / 2) - link.width / 2,
+  };
+  const points = free.every((p) => p.y >= rest)
+    ? free
+    : restingChain(x, from, CHAIN_BOTTOM, CHAIN_LINKS.length, rest, room);
+  const path = polylinePath(points);
+  // with the lid barely open even the bend on the shelf cannot take it all: the slack links slide together
+  const squeeze = Math.min(1, path.length / CHAIN_LINKS.length);
+  return Array.from({ length: CHAIN_LINKS.count }, (_, i): ChainLinkPose => {
+    const s = (link.length / 2 + i * CHAIN_LINKS.pitch) * squeeze;
+    const ahead = path.at(s + CATENARY.tangentStep);
+    const behind = path.at(s - CATENARY.tangentStep);
+    const d = { x: ahead.x - behind.x, y: ahead.y - behind.y, z: ahead.z - behind.z };
+    const n = Math.hypot(d.x, d.y, d.z);
+    const along = { x: d.x / n, y: d.y / n, z: d.z / n };
+    // every other link lies across the chain's upright plane: its short axis is x, made square to the chain
+    const flat = { x: 1 - along.x * along.x, y: -along.x * along.y, z: -along.x * along.z };
+    const f = Math.hypot(flat.x, flat.y, flat.z);
+    const lying = { x: flat.x / f, y: flat.y / f, z: flat.z / f };
+    const standing = {
+      x: lying.y * along.z - lying.z * along.y,
+      y: lying.z * along.x - lying.x * along.z,
+      z: lying.x * along.y - lying.y * along.x,
+    };
+    return { center: path.at(s), along, across: i % 2 === 0 ? lying : standing };
+  });
+}
+
+/**
+ * The lid's chain: the two screws and the links, built where they are with the
+ * lid all the way open (taut); the 3D view moves each link as the lid swings.
+ *
+ * @returns the screws (the top one swings with the lid) and the links
+ */
+function lidChain(): BoxPart[] {
+  const { link, screw } = LID_CHAIN;
+  const half = link.length / 2 - link.wire;
+  const r = link.width / 2 - link.wire;
+  // a link's centre line: two half circles joined by straight sides, as (along, across) pairs
+  const outline: { along: number; across: number }[] = [1, -1].flatMap((end) =>
+    Array.from({ length: link.arcSteps + 1 }, (_, i) => {
+      const t = -Math.PI / 2 + (Math.PI * i) / link.arcSteps;
+      return { along: end * (half - r + r * Math.cos(t)), across: end * r * Math.sin(t) };
+    }),
+  );
+  const links = lidChainPoses(LID_OPEN_ANGLE).map(({ center, along, across }, i): BoxPart => ({
+    kind: "tube",
+    name: `lid-chain-link-${i + 1}`,
+    material: "metal",
+    radius: link.wire,
+    points: [...outline, outline[0]].map((p) => ({
+      x: center.x + along.x * p.along + across.x * p.across,
+      y: center.y + along.y * p.along + across.y * p.across,
+      z: center.z + along.z * p.along + across.z * p.across,
+    })),
+    position: { x: 0, y: 0, z: 0 },
+    lid: "open",
+    chainLink: i,
+  }));
+  return [
+    {
+      kind: "cylinder",
+      name: "lid-chain-screw-top",
+      material: "metal",
+      axis: "y",
+      radius: screw.head,
+      length: screw.h,
+      position: CHAIN_TOP,
+      swingsWithLid: true,
+    },
+    {
+      kind: "cylinder",
+      name: "lid-chain-screw-bottom",
+      material: "metal",
+      axis: "z",
+      radius: screw.head,
+      length: screw.h,
+      position: CHAIN_BOTTOM,
+    },
+    ...links,
+  ];
+}
+
+/** Pixel size of the Box ID card image, so the card keeps its proportions. */
+const BOX_ID_IMAGE = { w: 636, h: 445 };
+/**
+ * The laminated Box ID card under the lid (from the photo, cm): the card, the
+ * clear laminate's margin around it, and how far in from the lid's right and
+ * front edges the laminate sits.
+ */
+const BOX_ID_CARD = {
+  w: 11,
+  margin: 0.5,
+  fromRight: 2.3,
+  fromFront: 2.3,
+  laminate: 0.04,
+};
+
+/**
+ * The hook in the middle of the back wall's inside (photo of the opened box),
+ * with the drawer's key and three NFC tags on a ring (cm). The hook: a wire
+ * (`wire` thick) screwed in at `x` high up under the hinges (the sleeve runs
+ * below), out `bend` past the things on it, its tip turned `up`. The
+ * ring (`radius`, its wire `ringWire`) hangs on it. The tags: teardrops (a
+ * `small` round top with the hole and a `big` round bottom `apart`, `thick`),
+ * hanging side by side from the ring (`spread` apart), one behind the other;
+ * the key (a flat `head`, a round `shaft`) in front of them, `gap` between
+ * each and from the wall. Shapes are drawn through `samples` points.
+ */
+const KEY_HOOK = {
+  // just right of the lid's chain; the tags clear of the sleeve coming over the divider with the printer stowed
+  x: 0.2,
+  wire: 0.12,
+  bend: 0.25,
+  up: 0.5,
+  ring: { radius: 1.1, wire: 0.07 },
+  tag: { small: 0.6, big: 1.5, apart: 2.6, thick: 0.4, spread: 0.8 },
+  key: { at: -0.3, head: { w: 2, h: 1.6, below: 0.3, corner: 0.4 }, thick: 0.25, shaft: { radius: 0.35, length: 2 } },
+  // the tags hang right against the wall
+  gap: 0.02,
+  samples: 24,
+};
+
+/**
+ * A teardrop seen from the front: round at the top and, larger, at the bottom,
+ * the straight sides touching both.
+ *
+ * @param small - radius of the top
+ * @param big - radius of the bottom
+ * @param apart - distance between their middles (the bottom's lower)
+ * @returns the outline (x across, y up), the top's middle at 0
+ */
+function teardrop(small: number, big: number, apart: number): { x: number; y: number }[] {
+  const n = KEY_HOOK.samples;
+  // where the sides touch the circles: tilted from level by this much
+  const tilt = Math.asin((big - small) / apart);
+  const arc = (r: number, cy: number, from: number, to: number): { x: number; y: number }[] =>
+    Array.from({ length: n + 1 }, (_, i) => {
+      const a = from + ((to - from) * i) / n;
+      return { x: r * Math.cos(a), y: cy + r * Math.sin(a) };
+    });
+  return [...arc(small, 0, tilt, Math.PI - tilt), ...arc(big, -apart, Math.PI - tilt, 2 * Math.PI + tilt)];
+}
+
+/**
+ * The key hook with the drawer's key and the NFC tags.
+ *
+ * @returns the parts
+ */
+function keyHook(): BoxPart[] {
+  const { x, wire, bend, up, ring, tag, key, gap, samples } = KEY_HOOK;
+  const wall = INNER_BACK;
+  // high up, its bent-up tip just under the hinges' leaves
+  const hingeBottom = WALL_TOP + LID_HINGE_PLAN.proud - LID_HINGE_PLAN.sheet;
+  const y = hingeBottom - up - wire - gap;
+  // against the wall: the tags one behind the other (red, green, blue), the key in front
+  const tagZ = [0, 1, 2].map((k) => wall + gap + tag.thick / 2 + k * tag.thick);
+  const keyZ = tagZ[2] + tag.thick / 2 + gap + key.thick / 2;
+  const ringZ = tagZ[1];
+  const tipZ = keyZ + bend;
+  // the ring's wire rests on the hook's
+  const centre = { y: y + wire + ring.wire - ring.radius };
+  const hang = (dx: number): number => centre.y - Math.sqrt(ring.radius ** 2 - dx ** 2);
+  const tags: [string, BoxMaterial, number, number][] = [
+    ["red", "tagRed", -tag.spread, tagZ[0]],
+    ["green", "tagGreen", tag.spread, tagZ[1]],
+    ["blue", "tagBlue", 0, tagZ[2]],
+  ];
+  const { w, h, below, corner } = key.head;
+  // the ring through a hole `below` the head's top
+  const keyTop = hang(key.at) + below;
+  return [
+    {
+      kind: "tube",
+      name: "key-hook",
+      material: "stainless",
+      radius: wire,
+      points: [
+        { x, y, z: wall },
+        { x, y, z: tipZ - wire },
+        { x, y: y + wire, z: tipZ },
+        { x, y: y + up, z: tipZ },
+      ],
+      position: { x: 0, y: 0, z: 0 },
+    },
+    {
+      kind: "tube",
+      name: "key-ring",
+      material: "stainless",
+      radius: ring.wire,
+      points: Array.from({ length: samples + 1 }, (_, i) => {
+        const a = (2 * Math.PI * i) / samples;
+        return { x: x + ring.radius * Math.sin(a), y: centre.y + ring.radius * Math.cos(a), z: ringZ };
+      }),
+      position: { x: 0, y: 0, z: 0 },
+    },
+    ...tags.map(([color, material, dx, z]): BoxPart => ({
+      kind: "section",
+      name: `key-tag-${color}`,
+      material,
+      thickness: tag.thick,
+      outline: teardrop(tag.small, tag.big, tag.apart),
+      // the ring through the hole in the round top
+      position: { x: x + dx, y: hang(dx), z },
+    })),
+    {
+      kind: "section",
+      name: "drawer-key-head",
+      material: "metal",
+      thickness: key.thick,
+      // a flat head with cut corners
+      outline: [
+        { x: -w / 2 + corner, y: 0 },
+        { x: w / 2 - corner, y: 0 },
+        { x: w / 2, y: -corner },
+        { x: w / 2, y: -h + corner },
+        { x: w / 2 - corner, y: -h },
+        { x: -w / 2 + corner, y: -h },
+        { x: -w / 2, y: -h + corner },
+        { x: -w / 2, y: -corner },
+      ],
+      position: { x: x + key.at, y: keyTop, z: keyZ },
+    },
+    {
+      kind: "cylinder",
+      axis: "y",
+      name: "drawer-key-shaft",
+      material: "metal",
+      radius: key.shaft.radius,
+      length: key.shaft.length,
+      position: { x: x + key.at, y: keyTop - h - key.shaft.length / 2, z: keyZ },
+    },
+  ];
+}
+
+/**
+ * The Box ID card under the lid: seen when the lid is open, right at the top.
+ *
+ * @returns the laminate and the card on it (both swing with the lid)
+ */
+function boxIdCard(): BoxPart[] {
+  const { w, margin, fromRight, fromFront, laminate } = BOX_ID_CARD;
+  const d = (w * BOX_ID_IMAGE.h) / BOX_ID_IMAGE.w;
+  const lamW = w + 2 * margin;
+  const lamD = d + 2 * margin;
+  const x = LID_WIDTH / 2 - fromRight - lamW / 2;
+  const z = BACK + SIDE_FLAT_TOP - fromFront - lamD / 2;
+  const under = WALL_TOP - laminate;
+  return [
+    {
+      name: "box-id-laminate",
+      material: "laminate",
+      size: { w: lamW, h: laminate, d: lamD },
+      position: { x, y: WALL_TOP - laminate / 2, z },
+      swingsWithLid: true,
+    },
+    // The image's top is at the lid's front edge, which is up when the lid is open
+    {
+      name: "box-id-sign",
+      material: "boxIdSign",
+      size: { w, h: FACE_DEPTH, d },
+      position: { x, y: under - FACE_DEPTH / 2, z },
+      swingsWithLid: true,
+    },
+  ];
+}
+
+/**
+ * The lid's two hinges, at the top of the back wall.
+ *
+ * @returns the leaves, knuckles and screws (those on the lid swing with it)
+ */
+function lidHinges(): BoxPart[] {
+  const { x, w, leaf, sheet, proud, knuckle, screw } = LID_HINGE_PLAN;
+  const piece = (w - (knuckle.pieces - 1) * knuckle.gap) / knuckle.pieces;
+  const wallFace = LID_HINGE.y + proud;
+  const lidFace = LID_HINGE.y - proud;
+  return [-1, 1].flatMap((side, i): BoxPart[] => {
+    const n = i + 1;
+    const cx = side * x;
+    const screwXs = [cx - w / 2 + screw.inset, cx + w / 2 - screw.inset];
+    return [
+      {
+        name: `lid-hinge-wall-${n}`,
+        material: "metal",
+        size: { w, h: sheet, d: leaf },
+        position: { x: cx, y: wallFace - sheet / 2, z: LID_HINGE.z + leaf / 2 },
+      },
+      {
+        name: `lid-hinge-lid-${n}`,
+        material: "metal",
+        size: { w, h: sheet, d: leaf },
+        position: { x: cx, y: lidFace + sheet / 2, z: LID_HINGE.z + leaf / 2 },
+        swingsWithLid: true,
+      },
+      // knuckle: three pieces along the hinge line, the middle one belongs to the lid's leaf
+      ...[-1, 0, 1].map((k, j): BoxPart => ({
+        kind: "cylinder",
+        name: `lid-hinge-knuckle-${n}-${j + 1}`,
+        material: "metal",
+        axis: "x",
+        radius: knuckle.radius,
+        length: piece,
+        position: { x: cx + k * (piece + knuckle.gap), y: LID_HINGE.y, z: LID_HINGE.z },
+        ...(k === 0 ? { swingsWithLid: true } : {}),
+      })),
+      // two screw heads on the wall's leaf, two under the lid's leaf
+      ...screwXs.map((sx, j): BoxPart => ({
+        kind: "cylinder",
+        name: `lid-hinge-screw-${n}-${j + 1}`,
+        material: "charcoal",
+        axis: "y",
+        radius: screw.radius,
+        length: screw.h,
+        position: { x: sx, y: wallFace + screw.h / 2, z: LID_HINGE.z + screw.from },
+      })),
+      ...screwXs.map((sx, j): BoxPart => ({
+        kind: "cylinder",
+        name: `lid-hinge-screw-${n}-${j + screwXs.length + 1}`,
+        material: "charcoal",
+        axis: "y",
+        radius: screw.radius,
+        length: screw.h,
+        position: { x: sx, y: lidFace - screw.h / 2, z: LID_HINGE.z + screw.from },
+        swingsWithLid: true,
+      })),
+    ];
+  });
+}
+
+/** Hinge of the paper cover in the box's side view: the axis (across, along x) it swings about. */
+export const COVER_HINGE: SidePoint = printerPoint(PRINTER_HINGE.at);
+
+/** Names of the printer holder's parts: the printer, its holder's boards, brackets and screws, the NFC reader. */
+const HOLDER_PART = /^(printer-|nfc-|holder-bracket|holder-screw)/;
+/** The holder's wooden boards and sign: clicking them (with the lid open) stows the holder or takes it out. */
+const HOLDER_HANDLE = /^printer-(side-board|board|sign)$/;
+
+/**
+ * Marks the parts of the printer's holder: they move with it when it is
+ * stowed; its boards stow it (with the lid open); the printer does not open
+ * while it is stowed.
+ *
+ * @param part - any part of the box
+ * @returns the part, marked if it belongs to the holder
+ */
+function onHolder(part: BoxPart): BoxPart {
+  if (!HOLDER_PART.test(part.name)) return part;
+  const toggles: BoxPart["toggles"] = HOLDER_HANDLE.test(part.name)
+    ? { device: "holder", needs: "lid" }
+    : part.toggles && { ...part.toggles, blockedBy: "holder" };
+  return { ...part, movesWithHolder: true, ...(toggles ? { toggles } : {}) };
+}
+
+/**
+ * The Torx recess of a screw head: a star whose six lobes swing between the
+ * outer and the inner radius.
+ *
+ * @param size - how large against {@link SCREW}'s head (smaller screws, smaller recess)
+ * @returns its outline round its middle, as two coordinates across the head
+ */
+function torxStar(size = 1): { u: number; v: number }[] {
+  const { lobes, lobe, waist, samples } = SCREW.torx;
+  return Array.from({ length: samples }, (_, i) => {
+    const a = (2 * Math.PI * i) / samples;
+    const r = size * (waist + ((lobe - waist) * (1 + Math.cos(lobes * a))) / 2);
+    return { u: r * Math.cos(a), v: r * Math.sin(a) };
+  });
+}
+
+/**
+ * Heights of the screws into a tall board: the first and the last
+ * {@link SIDE_SCREW}'s `fromEdge` from its bottom and top, the others evenly between.
+ *
+ * @param bottom - the board's bottom
+ * @param top - the board's top
+ * @param count - how many screws (at least two)
+ * @returns their heights, from the bottom
+ */
+function fromEdges(bottom: number, top: number, count: number): number[] {
+  const from = bottom + SIDE_SCREW.fromEdge;
+  const to = top - SIDE_SCREW.fromEdge;
+  return Array.from({ length: count }, (_, k) => from + ((to - from) * k) / (count - 1));
+}
+
+/**
+ * The screws holding the side walls to a board between them: heads on the
+ * walls' outsides, at the board's middle from back to front.
+ *
+ * @param board - the board
+ * @param board.name - the screws' names start with it
+ * @param board.z - its middle from back to front
+ * @param board.ys - the screws' heights, the same in each wall
+ * @returns their heads and Torx recesses
+ */
+function sideScrews(board: { name: string; z: number; ys: number[] }): BoxPart[] {
+  const { name, z, ys } = board;
+  const places = [-1, 1].flatMap((outward) => ys.map((y) => ({ outward, y })));
+  return places.flatMap(({ outward, y }, i) =>
+    screwAcross(`${name}-${i + 1}`, { x: (outward * BOX_WIDTH) / 2, y, z }, outward),
+  );
+}
+
+/**
+ * A screw driven across (along x) into a face: its head on the face, a little
+ * proud, with the Torx recess.
+ *
+ * @param name - the head's name (the recess gets "-torx" added)
+ * @param at - where the screw's axis meets the face
+ * @param outward - which way the face points: -1 left, 1 right
+ * @param proud - how far its head stands out of the face (negative: sunk in)
+ * @returns the head and its recess
+ */
+function screwAcross(name: string, at: Vec3, outward: number, proud = SCREW.proud): BoxPart[] {
+  const { radius, h, torx } = SCREW;
+  return [
+    {
+      kind: "cylinder",
+      axis: "x",
+      name,
+      material: "stainless",
+      radius,
+      length: h,
+      position: { x: at.x + outward * (proud - h / 2), y: at.y, z: at.z },
+    },
+    {
+      kind: "profile",
+      name: `${name}-torx`,
+      material: "black",
+      thickness: torx.print,
+      outline: torxStar().map((p) => ({ z: at.z + p.u, y: at.y + p.v })),
+      position: { x: at.x + outward * (proud + torx.print / 2), y: 0, z: 0 },
+    },
+  ];
+}
+
+/**
+ * The printer holder's side board is screwed to its back board: `count`
+ * screws from the side board's outside (against the box wall while the holder
+ * hangs there) into the middle of the back board's edge, evenly from
+ * `fromTop` below the top down to `aboveCut` above the side board's
+ * cut-off lower back corner.
+ */
+const HOLDER_SCREW = { count: 3, fromTop: 2.5, aboveCut: 2.5 };
+
+/**
+ * The screws joining the printer holder's side board and back board.
+ *
+ * @returns their heads and Torx recesses
+ */
+function holderScrews(): BoxPart[] {
+  const { count, fromTop, aboveCut } = HOLDER_SCREW;
+  const z = HOLDER_BACK + BOARD / 2;
+  // where the side board's cut-off corner leaves its back edge at the screws' line
+  const [upper, lower] = PRINTER_REAR_SLANT;
+  const cutY = upper.y + ((z - upper.z) * (lower.y - upper.y)) / (lower.z - upper.z);
+  const top = HOLDER_BOARD_TOP - fromTop;
+  const bottom = cutY + aboveCut;
+  // flush: the board lies against the box wall, or stowed against the board towards the monitor
+  const flush = -SCREW.torx.print / 2;
+  return Array.from({ length: count }, (_, k) => {
+    const y = bottom + ((top - bottom) * k) / (count - 1);
+    return screwAcross(`holder-screw-${k + 1}`, { x: RIGHT_OUTSIDE, y, z }, -1, flush);
+  }).flat();
+}
+
+/**
+ * The screws holding the foot battens to the side walls, seen from below:
+ * their heads, Torx recesses and the wood above them.
+ *
+ * @returns the parts
+ */
+function footScrews(): BoxPart[] {
+  const { radius, h, torx } = SCREW;
+  const bottom = GLIDER.h + FOOT_SCREW.sink;
+  const top = GLIDER.h + FOOT_HEIGHT;
+  const star = torxStar().map((p) => ({ x: p.u, z: p.v }));
+  return footScrewPlaces().flatMap(({ x, z }, i): BoxPart[] => [
+    {
+      kind: "cylinder",
+      axis: "y",
+      name: `foot-screw-${i + 1}`,
+      material: "stainless",
+      radius,
+      length: h,
+      position: { x, y: bottom + h / 2, z },
+    },
+    {
+      kind: "flat",
+      name: `foot-screw-${i + 1}-torx`,
+      material: "black",
+      thickness: torx.print,
+      outline: star,
+      position: { x, y: bottom - torx.print / 2, z },
+    },
+    // the wood above the head, up to the batten's top (the hole only goes as deep as the head)
+    {
+      kind: "cylinder",
+      axis: "y",
+      name: `foot-screw-${i + 1}-wood`,
+      material: "wood",
+      radius,
+      length: top - bottom - h,
+      position: { x, y: (top + bottom + h) / 2, z },
+    },
+  ]);
+}
+
+/**
+ * Where the screws holding the foot battens sit, seen from below.
+ *
+ * @returns their middles
+ */
+function footScrewPlaces(): { x: number; z: number }[] {
+  return [FOOT_Z.front, FOOT_Z.back].flatMap((z) =>
+    [-SIDE_X, SIDE_X].flatMap((x) => [-FOOT_SCREW.apart, FOOT_SCREW.apart].map((off) => ({ x, z: z + off }))),
+  );
+}
+
+/**
+ * A foot batten under the box: as long as the box is wide, with the holes its
+ * screws' heads are sunk into.
+ *
+ * @param name - its name
+ * @param z - its middle from back to front
+ * @returns the batten
+ */
+function footBatten(name: string, z: number): BoxPart {
+  const { radius } = SCREW;
+  const { samples } = FOOT_SCREW;
+  const w = BOX_WIDTH / 2;
+  const d = FOOT_DEPTH / 2;
+  const holes = footScrewPlaces()
+    .filter((p) => Math.abs(p.z - z) < d)
+    .map((p) =>
+      // clockwise against the outline, so they stay holes
+      Array.from({ length: samples }, (_, i) => {
+        const a = -(2 * Math.PI * i) / samples;
+        return { x: p.x + radius * Math.cos(a), z: p.z - z + radius * Math.sin(a) };
+      }),
+    );
+  return {
+    kind: "flat",
+    name,
+    material: "wood",
+    // battens: the grain runs along them
+    grain: "x",
+    thickness: FOOT_HEIGHT,
+    outline: [
+      { x: -w, z: -d },
+      { x: w, z: -d },
+      { x: w, z: d },
+      { x: -w, z: d },
+    ],
+    holes,
+    position: { x: 0, y: GLIDER.h + FOOT_HEIGHT / 2, z },
+  };
+}
+
+/** All parts of the BonPrinter Box, before the printer holder's are marked. */
+const PARTS: BoxPart[] = [
+  // Two battens under the box as feet
+  footBatten("foot-front", FOOT_Z.front),
+  footBatten("foot-back", FOOT_Z.back),
+  ...[FOOT_Z.front, FOOT_Z.back].flatMap((z, row) =>
+    GLIDER_X.map((x, i): BoxPart => ({
+      kind: "cylinder",
+      axis: "y",
+      name: `glider-${row * GLIDER_X.length + i + 1}`,
+      material: "felt",
+      radius: GLIDER.radius,
+      length: GLIDER.h,
+      position: { x, y: GLIDER.h / 2, z },
+    })),
+  ),
+  ...footScrews(),
+  ...sideScrews({
+    name: "back-screw",
+    z: BACK + BOARD / 2,
+    ys: fromEdges(WALL_TOP - BACK_WALL_HEIGHT, WALL_TOP, SIDE_SCREW.back),
+  }),
+  ...sideScrews({
+    name: "inner-front-screw",
+    z: INNER_FRONT_WALL + BOARD / 2,
+    ys: fromEdges(INNER_FLOOR_TOP, WALL_TOP, SIDE_SCREW.innerFront),
+  }),
+  // the narrow middle board on the drawer: one in the middle of each end
+  ...sideScrews({ name: "middle-screw", z: MIDDLE_FRONT - MIDDLE_DEPTH / 2, ys: [MIDDLE_TOP - BOARD / 2] }),
+
+  // Wooden box: side walls, back wall, lid and the middle board on the drawer
+  {
+    kind: "profile",
+    name: "side-left",
+    material: "wood",
+    thickness: BOARD,
+    position: { x: -SIDE_X, y: 0, z: 0 },
+    outline: SIDE_OUTLINE,
+    holes: SIDE_HOLES,
+  },
+  {
+    kind: "profile",
+    name: "side-right",
+    material: "wood",
+    thickness: BOARD,
+    position: { x: SIDE_X, y: 0, z: 0 },
+    outline: SIDE_OUTLINE_RIGHT,
+    holes: [...SIDE_HOLES, POWER_HOLE],
+  },
+  {
+    name: "back-wall",
+    material: "wood",
+    size: { w: INNER_WIDTH, h: BACK_WALL_HEIGHT, d: BOARD },
+    position: { x: 0, y: WALL_TOP - BACK_WALL_HEIGHT / 2, z: BACK + BOARD / 2 },
+  },
+  {
+    name: "back-sign",
+    material: "cashSign",
+    size: { w: CASH_SIGN.w, h: CASH_SIGN.h, d: FACE_DEPTH },
+    position: { x: 0, y: WALL_TOP - CASH_SIGN.top - CASH_SIGN.h / 2, z: BACK - FACE_DEPTH / 2 },
+  },
+  {
+    name: "lid",
+    // glazed like the box, then sealed with boat varnish on top and round the edges
+    material: "varnished",
+    size: { w: LID_WIDTH, h: BOARD, d: SIDE_FLAT_TOP },
+    position: { x: 0, y: WALL_TOP + BOARD / 2, z: BACK + SIDE_FLAT_TOP / 2 },
+    swingsWithLid: true,
+    toggles: { device: "lid" },
+  },
+  ...lidHinges(),
+  ...lidChain(),
+  ...boxIdCard(),
+  ...keyHook(),
+  ...boxInterior(),
+  ...spareRolls(),
+  {
+    name: "middle-board",
+    material: "wood",
+    size: { w: INNER_WIDTH, h: BOARD, d: MIDDLE_DEPTH },
+    position: { x: 0, y: MIDDLE_TOP - BOARD / 2, z: MIDDLE_FRONT - MIDDLE_DEPTH / 2 },
+  },
+
+  // Safescan LD-4141 cash drawer: housing, front panel with note slot, lock and label
+  {
+    name: "drawer",
+    material: "black",
+    size: { w: INNER_WIDTH, h: DRAWER.h, d: DRAWER.d },
+    position: { x: 0, y: WALL_BOTTOM + DRAWER.h / 2, z: INNER_FRONT - DRAWER.front - DRAWER.d / 2 },
+  },
+  {
+    name: "drawer-bottom",
+    material: "sheet",
+    size: { w: INNER_WIDTH - 2 * DRAWER_BOTTOM_EDGE, h: FACE_DEPTH, d: DRAWER.d - 2 * DRAWER_BOTTOM_EDGE },
+    position: { x: 0, y: WALL_BOTTOM - FACE_DEPTH / 2, z: INNER_FRONT - DRAWER.front - DRAWER.d / 2 },
+  },
+  {
+    name: "drawer-front",
+    material: "black",
+    size: { w: INNER_WIDTH, h: DRAWER.h, d: DRAWER.front },
+    position: { x: 0, y: WALL_BOTTOM + DRAWER.h / 2, z: INNER_FRONT - DRAWER.front / 2 },
+  },
+  onDrawer({
+    kind: "roundedPlate",
+    name: "drawer-face",
+    material: "charcoal",
+    size: { w: DRAWER_PANEL.w, h: DRAWER_PANEL.h, d: DRAWER_FRONT.face.out },
+    radius: DRAWER_FRONT.face.radius,
+    position: { x: 0, y: DRAWER_PANEL.y, z: INNER_FRONT + DRAWER_FRONT.face.out / 2 },
+  }),
+  onDrawer({
+    name: "drawer-slot",
+    material: "black",
+    size: { w: DRAWER_SLOT.w, h: DRAWER_FRONT.slot.h, d: DRAWER_FRONT.slot.d },
+    position: {
+      x: DRAWER_SLOT.x,
+      y: onDrawerFront(DRAWER_FRONT.slot.fromTop),
+      z: DRAWER_FACE_FRONT + DRAWER_FRONT.slot.d / 2,
+    },
+  }),
+  onDrawer(
+    {
+      kind: "cylinder",
+      name: "drawer-lock",
+      material: "metal",
+      radius: DRAWER_FRONT.lock.ring,
+      length: DRAWER_FRONT.lock.out,
+      position: {
+        x: acrossDrawerFront(DRAWER_FRONT.lock.x),
+        y: onDrawerFront(DRAWER_FRONT.lock.fromTop),
+        z: DRAWER_FACE_FRONT + DRAWER_FRONT.lock.out / 2,
+      },
+    },
+    false,
+  ),
+  onDrawer(
+    {
+      kind: "cylinder",
+      name: "drawer-lock-core",
+      material: "charcoal",
+      radius: DRAWER_FRONT.lock.core,
+      length: DRAWER_FRONT.lock.out + FACE_GAP,
+      position: {
+        x: acrossDrawerFront(DRAWER_FRONT.lock.x),
+        y: onDrawerFront(DRAWER_FRONT.lock.fromTop),
+        z: DRAWER_FACE_FRONT + (DRAWER_FRONT.lock.out + FACE_GAP) / 2,
+      },
+    },
+    false,
+  ),
+  onDrawer(
+    {
+      name: "drawer-lock-keyway",
+      material: "black",
+      size: { w: DRAWER_FRONT.lock.keyway.w, h: DRAWER_FRONT.lock.keyway.h, d: FACE_DEPTH },
+      position: {
+        x: acrossDrawerFront(DRAWER_FRONT.lock.x),
+        y: onDrawerFront(DRAWER_FRONT.lock.fromTop),
+        z: DRAWER_FACE_FRONT + DRAWER_FRONT.lock.out + FACE_GAP + FACE_DEPTH / 2,
+      },
+    },
+    false,
+  ),
+  onDrawer({
+    name: "drawer-label",
+    material: "safescanLabel",
+    size: { w: DRAWER_LABEL_WIDTH, h: DRAWER_FRONT.label.h, d: DRAWER_FRONT.label.d },
+    position: {
+      x: acrossDrawerFront((DRAWER_FRONT.label.from + DRAWER_FRONT.label.to) / 2),
+      y: onDrawerFront(DRAWER_FRONT.label.fromTop),
+      z: DRAWER_FACE_FRONT + DRAWER_FRONT.label.d / 2,
+    },
+  }),
+  ...drawerTray(),
+
+  // Touch monitor on the 45Â° slope, standing on two small blocks
+  {
+    name: "monitor-block-left",
+    material: "wood",
+    size: { w: MONITOR_BLOCK.w, h: MONITOR_BLOCK.h, d: MONITOR_BLOCK.d },
+    position: { x: -MONITOR_BLOCK.x, y: MIDDLE_TOP + MONITOR_BLOCK.h / 2, z: MIDDLE_FRONT - MONITOR_BLOCK.inset },
+  },
+  {
+    name: "monitor-block-right",
+    material: "wood",
+    size: { w: MONITOR_BLOCK.w, h: MONITOR_BLOCK.h, d: MONITOR_BLOCK.d },
+    position: { x: MONITOR_BLOCK.x, y: MIDDLE_TOP + MONITOR_BLOCK.h / 2, z: MIDDLE_FRONT - MONITOR_BLOCK.inset },
+  },
+  {
+    name: "monitor",
+    material: "black",
+    size: { w: MONITOR.w, h: MONITOR.h, d: MONITOR.d },
+    position: MONITOR_CENTER,
+    tilt: MONITOR.tilt,
+  },
+  {
+    name: "monitor-back",
+    material: "black",
+    size: { w: MONITOR_BACK.w, h: MONITOR_BACK.h, d: MONITOR_BACK.d },
+    position: alongNormal(MONITOR_CENTER, MONITOR.tilt, -(MONITOR.d / 2 + MONITOR_BACK.d / 2)),
+    tilt: MONITOR.tilt,
+  },
+  // The panel shows the app window on the Windows desktop with the taskbar (drawn by the 3D view)
+  {
+    name: "screen",
+    material: "screen",
+    size: { w: MONITOR_PANEL.w, h: MONITOR_PANEL.h, d: FACE_DEPTH },
+    position: alongNormal(MONITOR_CENTER, MONITOR.tilt, MONITOR_SCREEN_OUT),
+    tilt: MONITOR.tilt,
+  },
+
+  // Own monitor stand inside the box: VESA plate, leg and base plate on the drawer
+  {
+    name: "monitor-stand-plate",
+    material: "black",
+    size: { w: MONITOR_STAND.plate, h: MONITOR_STAND.plate, d: MONITOR_STAND.sheet },
+    position: MONITOR_STAND_PLATE,
+    tilt: MONITOR.tilt,
+  },
+  {
+    name: "monitor-stand-leg",
+    material: "black",
+    size: { w: MONITOR_STAND.leg.w, h: MONITOR_STAND_PLATE.y - MONITOR_STAND_BASE_TOP, d: MONITOR_STAND.leg.d },
+    position: {
+      x: 0,
+      y: (MONITOR_STAND_PLATE.y + MONITOR_STAND_BASE_TOP) / 2,
+      z: MONITOR_STAND_PLATE.z - MONITOR_STAND.leg.d / 2,
+    },
+  },
+  {
+    name: "monitor-stand-base",
+    material: "black",
+    size: { w: MONITOR_STAND.base.w, h: MONITOR_STAND.sheet, d: MONITOR_STAND.base.d },
+    position: { x: 0, y: DRAWER_TOP + MONITOR_STAND.sheet / 2, z: MONITOR_STAND_PLATE.z - MONITOR_STAND.leg.d / 2 },
+  },
+
+  // Removable printer holder on the right: side board against the box, back board behind the printer
+  {
+    kind: "profile",
+    name: "printer-side-board",
+    material: "wood",
+    thickness: BOARD,
+    position: { x: RIGHT_OUTSIDE + BOARD / 2, y: 0, z: 0 },
+    outline: [
+      { z: HOLDER_BACK, y: HOLDER_BOARD_TOP },
+      ...bracketSeats(HOLDER_BOARD_TOP, true),
+      { z: HOLDER_SIDE_FRONT, y: HOLDER_BOARD_TOP },
+      { z: HOLDER_SIDE_FRONT, y: HOLDER_BOARD_BOTTOM },
+      HOLDER_SIDE_CUT[1],
+      HOLDER_SIDE_CUT[0],
+    ],
+  },
+  {
+    name: "printer-board",
+    material: "wood",
+    size: { w: PRINTER_WIDTH, h: HOLDER_BOARD_HEIGHT, d: BOARD },
+    position: { x: HOLDER_X, y: HOLDER_BOARD_MIDDLE, z: HOLDER_BACK + BOARD / 2 },
+  },
+  ...holderBrackets(),
+  ...holderScrews(),
+  {
+    name: "printer-sign",
+    material: "rentalSign",
+    size: { w: HOLDER.signW, h: RENTAL_SIGN_HEIGHT, d: FACE_DEPTH },
+    position: {
+      x: HOLDER_X,
+      y: HOLDER_BOARD_TOP - HOLDER.signTop - RENTAL_SIGN_HEIGHT / 2,
+      z: HOLDER_BACK - FACE_DEPTH / 2,
+    },
+  },
+
+  {
+    kind: "tube",
+    name: "cable-sleeve",
+    material: "black",
+    radius: CABLE_SLEEVE_RADIUS,
+    points: mountedSleevePath(),
+    position: { x: 0, y: 0, z: 0 },
+    holder: "mounted",
+  },
+  {
+    kind: "tube",
+    name: "stowed-cable-sleeve",
+    material: "black",
+    radius: CABLE_SLEEVE_RADIUS,
+    points: stowedSleevePath(),
+    position: { x: 0, y: 0, z: 0 },
+    holder: "stowed",
+  },
+  {
+    kind: "tube",
+    name: "display-cable-in-box",
+    material: "black",
+    display: "inside",
+    radius: DISPLAY_CABLE_RADIUS,
+    points: displayCableInBoxPath(),
+    position: { x: 0, y: 0, z: 0 },
+  },
+  {
+    kind: "tube",
+    name: "display-cable",
+    material: "black",
+    display: "lid",
+    radius: DISPLAY_CABLE_RADIUS,
+    points: DISPLAY_CABLE_PATH,
+    position: { x: 0, y: 0, z: 0 },
+  },
+
+  // Epson wall bracket: keyhole plate on the board, flanges, base sheet on the printer
+  {
+    name: "printer-rail",
+    material: "metal",
+    size: { w: PRINTER_BRACKET.plate.w / MM_PER_CM, h: PRINTER_BRACKET.plate.h / MM_PER_CM, d: BRACKET_SHEET },
+    position: {
+      x: HOLDER_X,
+      y: printerPoint({ fromRear: PRINTER_BRACKET.plate.fromRear, fromBottom: 0 }).y,
+      z: PRINTER_BACK + BRACKET_SHEET / 2,
+    },
+  },
+  bracketFlange("printer-rail-flange-top", 1),
+  bracketFlange("printer-rail-flange-bottom", -1),
+  {
+    name: "printer-rail-base",
+    material: "metal",
+    size: { w: PRINTER_BRACKET.base.w / MM_PER_CM, h: PRINTER_BRACKET.base.h / MM_PER_CM, d: BRACKET_SHEET },
+    position: onPrinter(0, { fromRear: PRINTER_BRACKET.plate.fromRear, fromBottom: -PRINTER_BRACKET.sheet / 2 }),
+    tilt: PRINTER_LEAN,
+  },
+
+  // Epson TM-T20III mounted upright: housing, feet and controls, NFC reader on top.
+  // Closed: one outer skin with the paper cover. Open: the housing without the cover,
+  // and the cover with lever, LEDs and feed button turned about its hinge.
+  ...PRINTER_SKIN.map((strip, i): BoxPart => ({
+    ...printerStrip(strip, `printer-skin-${i + 1}`, "black", 0),
+    printer: "closed",
+  })),
+  {
+    ...printerStrip(PRINTER_LEVER, "printer-lever", "charcoal", PRINTER_ROUNDING),
+    printer: "closed",
+    toggles: { device: "printer" },
+  },
+  { ...printerControl("printer-led-power", "led", PRINTER_COVER.powerLed), printer: "closed" },
+  { ...printerControl("printer-led-error", "charcoal", PRINTER_COVER.errorLed), printer: "closed" },
+  { ...printerControl("printer-feed-button", "charcoal", PRINTER_COVER.feedButton), printer: "closed" },
+  ...PRINTER_BODY.map((strip, i): BoxPart => ({
+    ...printerStrip(strip, `printer-body-${i + 1}`, "black", 0),
+    printer: "open",
+  })),
+  ...PRINTER_PAPER_COVER.map((strip, i): BoxPart => ({
+    ...printerStrip(openStrip(strip), `printer-cover-${i + 1}`, "black", 0),
+    printer: "open",
+    toggles: { device: "printer" },
+    swingsWithCover: true,
+  })),
+  {
+    ...printerStrip(openStrip(PRINTER_LEVER), "printer-lever-open", "charcoal", PRINTER_ROUNDING),
+    printer: "open",
+    toggles: { device: "printer" },
+    swingsWithCover: true,
+  },
+  {
+    ...printerControl("printer-led-power-open", "led", PRINTER_COVER.powerLed, true),
+    printer: "open",
+    swingsWithCover: true,
+  },
+  {
+    ...printerControl("printer-led-error-open", "charcoal", PRINTER_COVER.errorLed, true),
+    printer: "open",
+    swingsWithCover: true,
+  },
+  {
+    ...printerControl("printer-feed-button-open", "charcoal", PRINTER_COVER.feedButton, true),
+    printer: "open",
+    swingsWithCover: true,
+  },
+  ...PRINTER_FEET.map((foot, i) => printerControl(`printer-foot-${i + 1}`, "charcoal", foot)),
+  ...printerPaper(),
+  {
+    name: "printer-power-switch",
+    material: "charcoal",
+    size: {
+      w: PRINTER_POWER_SWITCH.w / MM_PER_CM,
+      h: PRINTER_POWER_SWITCH.rise / MM_PER_CM,
+      d: PRINTER_POWER_SWITCH.d / MM_PER_CM,
+    },
+    position: onPrinter(PRINTER_POWER_SWITCH.x, {
+      fromRear:
+        PRINTER_FACE_BOTTOM.fromRear +
+        (PRINTER_POWER_SWITCH.fromBottom - PRINTER_FACE_BOTTOM.fromBottom) * Math.tan(PRINTER_FACE_SLANT) +
+        PRINTER_POWER_SWITCH.rise / 2,
+      fromBottom: PRINTER_POWER_SWITCH.fromBottom,
+    }),
+    tilt: PRINTER_LEAN - PRINTER_FACE_SLANT,
+  },
+  // ACS ACR1252U NFC reader lying lengthwise: body, top panel with the NFC mark, cable strain relief at the back
+  {
+    kind: "profile",
+    name: "nfc-reader",
+    material: "black",
+    thickness: NFC_READER.width,
+    position: { x: NFC_CENTER.x, y: 0, z: 0 },
+    outline: roundedSection(NFC_CENTER, NFC_READER.length, NFC_READER.h, NFC_READER.topRadius, NFC_READER.bottomRadius),
+    rounding: NFC_READER.rounding,
+  },
+  ...nfcReaderTop(),
+  ...powerCableAs("out", [
+    {
+      kind: "tube",
+      name: "power-cable",
+      material: "black",
+      radius: POWER_CABLE.radius,
+      points: POWER_CABLE_PATH,
+      position: { x: 0, y: 0, z: 0 },
+    },
+    ...powerPlug(),
+  ]),
+  ...powerCableAs("stowed", stowedPowerCable()),
+  {
+    kind: "tube",
+    name: "nfc-cable",
+    material: "black",
+    radius: NFC_CABLE_RADIUS,
+    points: NFC_CABLE_PATH,
+    position: { x: 0, y: 0, z: 0 },
+  },
+
+  // Bixolon BCD-3000 customer display: on the lid, facing the customer at the back, while the lid is
+  // closed; once it opens, the display stands inside on the left
+  ...DISPLAY_ON_LID,
+  ...DISPLAY_ON_LID.map(displayInside),
+];
+
+/** All parts of the box, the printer holder's marked to move with it. */
+export const BOX_PARTS: readonly BoxPart[] = PARTS.map(onHolder);
+
+/**
+ * How the printer's holder moves in and out of the box: lifted until its
+ * bottom is `clear` above the walls, moved over the room on the right, turned
+ * about its own middle there, lowered into it (cm); four equal steps, each eased
+ * (`ease`: smoothstep, easeÂ·sÂ² - 2Â·sÂ³).
+ */
+const HOLDER_MOVE = { clear: 2, steps: 4, ease: 3 };
+
+/** The holder's middle (across and back to front) as it hangs on the box, and how far it is lifted. */
+const HOLDER_MOVE_PATH = (() => {
+  const b = modelBounds(BOX_PARTS.filter((p) => p.movesWithHolder && p.printer !== "open"));
+  return {
+    middle: { x: (b.min.x + b.max.x) / 2, y: 0, z: (b.min.z + b.max.z) / 2 },
+    lift: WALL_TOP + HOLDER_MOVE.clear - b.min.y,
+  };
+})();
+
+/**
+ * Where the printer's holder is on its way into the box, as the 3D view's
+ * group places it: turned by `turn` about the upright axis, then moved by
+ * `offset`. Each step starts and ends gently.
+ *
+ * @param progress - 0 hanging on the box, 1 stowed in it
+ * @returns the turn (radians) and the offset
+ */
+export function holderPose(progress: number): { turn: number; offset: Vec3 } {
+  const { middle, lift } = HOLDER_MOVE_PATH;
+  const step = (n: number): number => {
+    const s = Math.min(1, Math.max(0, progress * HOLDER_MOVE.steps - n));
+    return s * s * (HOLDER_MOVE.ease - 2 * s);
+  };
+  const [up, over, turning, down] = Array.from({ length: HOLDER_MOVE.steps }, (_, n) => step(n));
+  const turn = HOLDER_STOW.turn * turning;
+  const target = stowedHolderPoint(middle);
+  const c = Math.cos(turn);
+  const s = Math.sin(turn);
+  // turned about its middle (which stays put), the middle moved over and lifted
+  return {
+    turn,
+    offset: {
+      x: middle.x - (middle.x * c + middle.z * s) + (target.x - middle.x) * over,
+      y: lift * up * (1 - down),
+      z: middle.z - (-middle.x * s + middle.z * c) + (target.z - middle.z) * over,
+    },
+  };
+}
+
+/**
+ * The cable sleeve's way while the printer's holder moves: its part in the
+ * holder moves with it, its end in the box stays, and the stretch between
+ * goes over gently from the way through the side wall's opening to the way
+ * up beside the divider. Points near the holder share most of its lift and
+ * swing beyond that, so the sleeve hangs on to it.
+ *
+ * @param progress - 0 hanging on the box, 1 stowed in it (as for {@link holderPose})
+ * @returns the points, from the printer's connectors; as many as the sleeve has standing still
+ */
+export function sleevePathAt(progress: number): Vec3[] {
+  const mounted = mountedSleevePath();
+  const stowedWay = stowedSleevePath();
+  const { turn, offset } = holderPose(progress);
+  const c = Math.cos(turn);
+  const s = Math.sin(turn);
+  const posed = (p: Vec3): Vec3 => ({
+    x: p.x * c + p.z * s + offset.x,
+    y: p.y + offset.y,
+    z: -p.x * s + p.z * c + offset.z,
+  });
+  const t = Math.min(1, Math.max(0, progress));
+  const w = t * t * (HOLDER_MOVE.ease - 2 * t);
+  const blend = (a: Vec3, b: Vec3, k: number): Vec3 => ({
+    x: a.x + (b.x - a.x) * k,
+    y: a.y + (b.y - a.y) * k,
+    z: a.z + (b.z - a.z) * k,
+  });
+  const inHolder = mounted.slice(0, SLEEVE_IN_HOLDER).map(posed);
+  // how far the holder's end of the sleeve is off where a plain blend would put it
+  const last = SLEEVE_IN_HOLDER - 1;
+  const plain = blend(mounted[last], stowedWay[last], w);
+  const off = { x: inHolder[last].x - plain.x, y: inHolder[last].y - plain.y, z: inHolder[last].z - plain.z };
+  const fixedFrom = mounted.length - SLEEVE_FIXED_END;
+  const between = fixedFrom - SLEEVE_IN_HOLDER;
+  const middle = mounted.slice(SLEEVE_IN_HOLDER, fixedFrom).map((a, i) => {
+    const p = blend(a, stowedWay[SLEEVE_IN_HOLDER + i], w);
+    const share = 1 - (i + 1) / (between + 1);
+    return { x: p.x + off.x * share, y: p.y + off.y * share, z: p.z + off.z * share };
+  });
+  return [...inHolder, ...middle, ...mounted.slice(fixedFrom)];
+}
+
+/**
+ * How the power cable moves into the box and out (cm): pulled forward on the
+ * floor until clear of the printer's holder, lifted until `clear` above the
+ * walls and the holder, moved over its place, lowered onto it; four equal
+ * steps. The stretch just out of the hole stays: from where the stowed cable
+ * leaves the holder's underside it is lifted, over `ramp` from nothing to all
+ * the way. Both ways are drawn through `samples` points, rounded through
+ * their own points first (`smooth` per stretch).
+ */
+const POWER_CABLE_MOVE = { clear: 2, ramp: 3, steps: 4, samples: 300, smooth: 6 };
+
+/**
+ * How much each of four points in a row counts at `t` between the middle two
+ * (Catmull-Rom): `scale` · (`one` + `t`·t + `t2`·t² + `t3`·t³).
+ */
+const CATMULL_ROM = {
+  scale: 0.5,
+  weights: [
+    { one: 0, t: -1, t2: 2, t3: -1 },
+    { one: 2, t: 0, t2: -5, t3: 3 },
+    { one: 0, t: 1, t2: 4, t3: -3 },
+    { one: 0, t: 0, t2: -1, t3: 1 },
+  ],
+};
+
+/**
+ * A path rounded through its points (Catmull-Rom).
+ *
+ * @param points - the points
+ * @param per - points per stretch between two of them
+ * @returns the rounded path, through every one of them
+ */
+function roundedPath(points: Vec3[], per: number): Vec3[] {
+  const result: Vec3[] = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const near = [points[Math.max(0, i - 1)], points[i], points[i + 1], points[Math.min(points.length - 1, i + 2)]];
+    for (let k = 0; k < per; k++) {
+      const t = k / per;
+      const weights = CATMULL_ROM.weights.map(
+        (w) => CATMULL_ROM.scale * (w.one + w.t * t + w.t2 * t * t + w.t3 * t * t * t),
+      );
+      const along = (axis: keyof Vec3): number => near.reduce((sum, p, n) => sum + p[axis] * weights[n], 0);
+      result.push({ x: along("x"), y: along("y"), z: along("z") });
+    }
+  }
+  return [...result, points[points.length - 1]];
+}
+
+/**
+ * A path through evenly spaced points along it.
+ *
+ * @param points - the path
+ * @param count - how many points
+ * @returns the points, the first and the last as before
+ */
+function evenlySpaced(points: Vec3[], count: number): Vec3[] {
+  const at = [0];
+  for (let i = 1; i < points.length; i++) at.push(at[i - 1] + pathLength([points[i - 1], points[i]]));
+  const total = at[at.length - 1];
+  let i = 0;
+  return Array.from({ length: count }, (_, k) => {
+    const s = (total * k) / (count - 1);
+    while (i < points.length - 2 && at[i + 1] < s) i++;
+    const span = at[i + 1] - at[i];
+    const f = span > 0 ? Math.min(1, (s - at[i]) / span) : 0;
+    const [a, b] = [points[i], points[i + 1]];
+    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f };
+  });
+}
+
+/** The power cable's two ways, evenly spaced, and how each point moves between them. */
+const POWER_CABLE_WAY = (() => {
+  const { clear, ramp, samples, smooth } = POWER_CABLE_MOVE;
+  const r = POWER_CABLE.radius;
+  const find = (name: string): BoxPart => {
+    const found = BOX_PARTS.find((p) => p.name === name);
+    if (!found) throw new Error(`the box has no ${name}`);
+    return found;
+  };
+  const outCable = find("power-cable");
+  const stowedWay = find("stowed-power-cable");
+  if (outCable.kind !== "tube" || stowedWay.kind !== "tube") throw new Error("the power cable is a tube");
+  const from = evenlySpaced(roundedPath(outCable.points, smooth), samples);
+  const to = evenlySpaced(roundedPath(stowedWay.points, smooth), samples);
+  // how far along the stowed way it leaves the hole, and leaves the holder's underside
+  // (its lead's second and third point: just outside, and in front of the holder)
+  const lead = { outOfHole: 2, pastHolder: 3 };
+  const outOfHole = pathLength(stowedWay.points.slice(0, lead.outOfHole));
+  const pastHolder = pathLength(stowedWay.points.slice(0, lead.pastHolder));
+  const total = pathLength(to);
+  const share = (k: number, after: number): number =>
+    Math.min(1, Math.max(0, ((total * k) / (samples - 1) - after) / ramp));
+  const forward = from.map((_, k) => share(k, outOfHole));
+  const lift = from.map((_, k) => share(k, pastHolder));
+  // the plug's lowest point, out and stowed
+  const plugOut = modelBounds(BOX_PARTS.filter((p) => p.cable === "out" && p !== outCable));
+  const plugStowed = modelBounds(BOX_PARTS.filter((p) => p.cable === "stowed" && p !== stowedWay));
+  const holder = modelBounds(BOX_PARTS.filter((p) => p.movesWithHolder && p.printer !== "open"));
+  // forward far enough for all that moves to be clear of the holder
+  const moved = from.filter((_, k) => forward[k] > 0);
+  const ahead = holder.max.z + clear + r - Math.min(plugOut.min.z, ...moved.map((p) => p.z - r));
+  // up far enough for all that is lifted to be clear of the walls and the holder
+  const high = Math.max(WALL_TOP, holder.max.y) + clear;
+  const lifted = from.flatMap((p, k) => (lift[k] > 0 ? [Math.min(p.y, to[k].y) - r] : []));
+  const up = high - Math.min(plugOut.min.y, plugStowed.min.y, ...lifted);
+  return { from, to, forward, lift, ahead, up };
+})();
+
+/**
+ * The power cable on its way into the box (and back out): its points, and
+ * how far its plug is moved from where it lies out.
+ *
+ * @param progress - 0 out, 1 stowed
+ * @returns the cable's points, from its hole, and the plug's shift
+ */
+export function powerCableAt(progress: number): { points: Vec3[]; plug: Vec3 } {
+  const { from, to, forward, lift, ahead, up } = POWER_CABLE_WAY;
+  const step = (n: number): number => {
+    const s = Math.min(1, Math.max(0, progress * POWER_CABLE_MOVE.steps - n));
+    return s * s * (HOLDER_MOVE.ease - 2 * s);
+  };
+  const [out, raise, over, lower] = Array.from({ length: POWER_CABLE_MOVE.steps }, (_, n) => step(n));
+  const points = from.map((a, k) => {
+    const b = to[k];
+    return {
+      x: a.x + (b.x - a.x) * over,
+      y: a.y + (b.y - a.y) * over + up * lift[k] * (raise - lower),
+      z: a.z + (b.z - a.z) * over + ahead * forward[k] * (out - over),
+    };
+  });
+  const last = points[points.length - 1];
+  const into = from[from.length - 1];
+  return { points, plug: { x: last.x - into.x, y: last.y - into.y, z: last.z - into.z } };
+}
+
+/**
+ * The parts shown with the printer in the given state.
+ *
+ * @param state - closed or open paper cover
+ * @returns the parts to show
+ */
+export function partsFor(state: PrinterState): BoxPart[] {
+  return BOX_PARTS.filter((part) => part.printer === undefined || part.printer === state);
+}
+
+/**
+ * Axis-aligned bounds of one part: a cuboid with its tilt around the x axis
+ * taken into account, or a profile from its outline and board thickness.
+ *
+ * @param part - the part
+ * @returns the smallest box that contains the part
+ */
+export function partBounds(part: BoxPart): Bounds {
+  const { x, y, z } = part.position;
+  if (part.kind === "cylinder") {
+    const along = part.axis ?? "z";
+    const half = {
+      x: along === "x" ? part.length / 2 : part.radius,
+      y: along === "y" ? part.length / 2 : part.radius,
+      z: along === "z" ? part.length / 2 : part.radius,
+    };
+    return {
+      min: { x: x - half.x, y: y - half.y, z: z - half.z },
+      max: { x: x + half.x, y: y + half.y, z: z + half.z },
+    };
+  }
+  if (part.kind === "section") {
+    const xs = part.outline.map((p) => p.x + x);
+    const ys = part.outline.map((p) => p.y + y);
+    return {
+      min: { x: Math.min(...xs), y: Math.min(...ys), z: z - part.thickness / 2 },
+      max: { x: Math.max(...xs), y: Math.max(...ys), z: z + part.thickness / 2 },
+    };
+  }
+  if (part.kind === "flat") {
+    const xs = part.outline.map((p) => p.x + x);
+    const zs = part.outline.map((p) => p.z + z);
+    return {
+      min: { x: Math.min(...xs), y: y - part.thickness / 2, z: Math.min(...zs) },
+      max: { x: Math.max(...xs), y: y + part.thickness / 2, z: Math.max(...zs) },
+    };
+  }
+  if (part.kind === "lathe") {
+    const r = Math.max(...part.profile.map((p) => p.r));
+    const from = Math.min(...part.profile.map((p) => p.along));
+    const to = Math.max(...part.profile.map((p) => p.along));
+    if (part.axis === "x") {
+      return { min: { x: x + from, y: y - r, z: z - r }, max: { x: x + to, y: y + r, z: z + r } };
+    }
+    return { min: { x: x - r, y: y - r, z: z + from }, max: { x: x + r, y: y + r, z: z + to } };
+  }
+  if (part.kind === "tube") {
+    // The smooth path stays close to its points: their box, widened by the radius
+    const r = part.radius;
+    return {
+      min: {
+        x: x + Math.min(...part.points.map((p) => p.x)) - r,
+        y: y + Math.min(...part.points.map((p) => p.y)) - r,
+        z: z + Math.min(...part.points.map((p) => p.z)) - r,
+      },
+      max: {
+        x: x + Math.max(...part.points.map((p) => p.x)) + r,
+        y: y + Math.max(...part.points.map((p) => p.y)) + r,
+        z: z + Math.max(...part.points.map((p) => p.z)) + r,
+      },
+    };
+  }
+  if (part.kind === "profile") {
+    const ys = part.outline.map((p) => p.y + y);
+    const zs = part.outline.map((p) => p.z + z);
+    return {
+      min: { x: x - part.thickness / 2, y: Math.min(...ys), z: Math.min(...zs) },
+      max: { x: x + part.thickness / 2, y: Math.max(...ys), z: Math.max(...zs) },
+    };
+  }
+  const tilt = part.kind === "roundedPlate" ? 0 : (part.tilt ?? 0);
+  const cos = Math.abs(Math.cos(tilt));
+  const sin = Math.abs(Math.sin(tilt));
+  const half = {
+    x: part.size.w / 2,
+    y: (cos * part.size.h) / 2 + (sin * part.size.d) / 2,
+    z: (sin * part.size.h) / 2 + (cos * part.size.d) / 2,
+  };
+  return {
+    min: { x: x - half.x, y: y - half.y, z: z - half.z },
+    max: { x: x + half.x, y: y + half.y, z: z + half.z },
+  };
+}
+
+/**
+ * Bounds of a whole model, used to aim and distance the camera.
+ *
+ * @param parts - the parts of the model
+ * @returns the smallest box that contains every part
+ */
+export function modelBounds(parts: readonly BoxPart[]): Bounds {
+  const all = parts.map(partBounds);
+  return {
+    min: {
+      x: Math.min(...all.map((b) => b.min.x)),
+      y: Math.min(...all.map((b) => b.min.y)),
+      z: Math.min(...all.map((b) => b.min.z)),
+    },
+    max: {
+      x: Math.max(...all.map((b) => b.max.x)),
+      y: Math.max(...all.map((b) => b.max.y)),
+      z: Math.max(...all.map((b) => b.max.z)),
+    },
+  };
+}

@@ -3,6 +3,9 @@
 *.claude
 CLAUDE.md
 
+# Temporary drop folder for files handed over during development (photos, drawings)
+scratch/
+
 # Python
 __pycache__/
 *.pyc

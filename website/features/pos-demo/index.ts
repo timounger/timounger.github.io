@@ -8,3 +8,4 @@
  * @module
  */
 export { default as PosDemo } from "./components/pos-demo";
+export { DemoViewProvider, DemoViewSwitch } from "./components/demo-view";

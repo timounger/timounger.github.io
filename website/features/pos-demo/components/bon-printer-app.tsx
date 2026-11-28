@@ -123,7 +123,8 @@ export interface BonPrinterAppProps {
    * printer and the cash drawer (desktop build only). */
   enablePrinter?: boolean;
   /** Fill the parent: the app box fills the window, the menu bar stays constant
-   * (desktop style) and only the body stretches (desktop build only). */
+   * (desktop style) and only the body stretches (desktop build, and maximized on
+   * the framed demo's monitor). */
   fillMode?: boolean;
 }
 
