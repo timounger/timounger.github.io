@@ -7,7 +7,7 @@
  */
 "use client";
 
-import { Archive, Cable, Import, PackageOpen, Printer, RotateCcw, type LucideIcon } from "lucide-react";
+import { Archive, Cable, Import, PackageOpen, Printer, RotateCcw, Tent, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { createTogglePicker, type ToggleHover, type ToggleMesh } from "./toggle-picker";
 import { VIEW_3D_SIZE } from "./view-3d-size";
@@ -38,12 +38,21 @@ import {
   type SectionPart,
   type Vec3,
 } from "../lib/box-model";
-import { WINDOW_IMAGE } from "../lib/monitor-screen";
+import { MAXIMIZED_ASPECT } from "../lib/monitor-screen";
 import { ALL_CLOSED, displayStandsInside, nextOpen } from "../lib/open-state";
 import { type Axis, cutAcrossGrain, grainAxis, varnished } from "../lib/wood-grain";
 import { createMonitorScreen } from "./monitor-screen-texture";
+import { drawSymbol, PRINTER_SYMBOLS, SYMBOL_LINE } from "../lib/printer-symbols";
 import { drawGrain, GLAZED_SPRUCE, type Grain, SPRUCE } from "./wood-grain-canvas";
 import { CUSTOMER_DISPLAY_COLUMNS, CUSTOMER_DISPLAY_TOTAL, customerDisplayLines } from "../lib/customer-display";
+import { CARD_TERMINAL_AMOUNT } from "../lib/card-terminal";
+import { meshSmooth, POINT_SIZE } from "../lib/smooth-mesh";
+import {
+  FESTIVAL_CAMERA_REACH,
+  FESTIVAL_FRAME_PARTS,
+  FESTIVAL_PARTS,
+  FESTIVAL_SHADOW_CASTERS,
+} from "../lib/festival-scene";
 import { type Lang } from "../types";
 
 /** Props for the {@link Device3D} component. */
@@ -63,9 +72,21 @@ const RENTAL_SIGN_IMAGE = "/img/sign_rental.webp";
 const BOX_ID_IMAGE = "/img/sign_box_id.webp";
 
 /** Camera settings: field of view (degrees), clipping and starting direction. */
-const CAMERA = { fov: 35, near: 1, far: 2000, direction: { x: 0.55, y: 0.35, z: 1 }, margin: 0.95 };
-/** Orbit settings: damping, auto-rotation speed and zoom range relative to the start distance. */
-const ORBIT = { damping: 0.08, autoRotateSpeed: 1.2, minZoom: 0.5, maxZoom: 2.2 };
+const CAMERA = {
+  fov: 35,
+  near: 0.5,
+  far: 2000,
+  direction: { x: 0.55, y: 0.35, z: 1 },
+  // in the festival tent from the front right, past the person to the monitor
+  festivalDirection: { x: 1, y: 0.55, z: 0.7 },
+  margin: 0.95,
+};
+/**
+ * Orbit settings: damping, auto-rotation speed, zoom range relative to the
+ * start distance (close enough for the printer's LEDs), and how far the
+ * point turned about may be moved past the model's bounds (a share of its size).
+ */
+const ORBIT = { damping: 0.08, autoRotateSpeed: 1.2, minZoom: 0.2, maxZoom: 2.2, panMargin: 0.1 };
 /** Light colors, intensities and positions (centimeters, like the model). */
 const LIGHT = {
   sky: 0xffffff,
@@ -79,6 +100,8 @@ const LIGHT = {
   underPosition: { x: 20, y: -120, z: 40 },
   shadowMapSize: 2048,
   shadowExtent: 90,
+  // in the festival tent the shadows reach the chair and the person on the tent floor
+  festivalShadowExtent: 160,
   shadowFar: 400,
   shadowBias: -0.0005,
 };
@@ -96,9 +119,27 @@ const LID_SWING_MS = 900;
  * The LEDs: the power LEDs (printer, mini PC's standby symbol) blue, the NFC
  * reader's green, glowing while the box has power; dark grey without.
  */
-const LED = { on: 0x1d5cff, green: 0x22c55e, glow: 1.2, off: 0x2a3138 };
-/** The standby symbol on the mini PC's power button (canvas pixels): a ring open at the top and a bar through the gap. */
-const POWER_SYMBOL = { size: 128, radius: 38, line: 13, gap: 0.6, bar: 46 };
+const LED = { on: 0x2f6bff, green: 0x22c55e, orange: 0xff8a1a, glow: 1.2, bright: 3, off: 0x2a3138 };
+/**
+ * The symbols printed beside the printer's feed button and LEDs, and the
+ * triangle on its cover-open lever (canvas pixels): white, the triangle in `mark`.
+ */
+const PRINTER_SYMBOL = {
+  size: 128,
+  color: "#ffffff",
+  // the lever's triangle: the lever's own grey, only pressed in a little (a shadow along its top
+  // edge, light along its lower edges, `edge` canvas pixels)
+  mark: { fill: "#6e6f73", shade: "#55565a", light: "#86878b", edge: 5 },
+};
+/** Grey of the printer's cover-open lever (from the photo). */
+const LEVER_GREY = 0x6e6f73;
+/**
+ * The standby symbol on the mini PC's power button (canvas pixels): a ring
+ * open on one side and a bar out through the gap. `facing` is where the gap
+ * points (canvas angle): to the image's left, which lies towards the box's left
+ * wall, across the row of the PC's ports (photo of the PC's front).
+ */
+const POWER_SYMBOL = { size: 128, radius: 38, line: 13, gap: 0.6, bar: 46, facing: Math.PI };
 /** Screens with a picture (the texture as it is) and black ones, without power (nothing of the picture shows). */
 const SCREEN = { on: 0xffffff, off: 0x000000 };
 /** Time for the power cable to move into the box or out (ms): pull forward, lift, move over, lower. */
@@ -215,6 +256,7 @@ const BORE_MESH_STEP = 0.02;
 function createSectionGeometry(part: SectionPart): THREE.BufferGeometry {
   const extruded = (from: number, to: number): THREE.BufferGeometry => {
     const shape = new THREE.Shape(part.outline.map((p) => new THREE.Vector2(p.x, p.y)));
+    for (const hole of part.holes ?? []) shape.holes.push(new THREE.Path(hole.map((p) => new THREE.Vector2(p.x, p.y))));
     const piece = new THREE.ExtrudeGeometry(shape, { depth: to - from, bevelEnabled: false });
     piece.translate(0, 0, from);
     return piece;
@@ -370,14 +412,22 @@ function createShape(part: BoxPart): THREE.BufferGeometry {
     return cylinder;
   }
   if (part.kind === "roundedPlate") return createRoundedPlateGeometry(part);
+  if (part.kind === "smooth") {
+    const mesh = meshSmooth(part.shapes, part.blend, part.cell);
+    const smooth = new THREE.BufferGeometry();
+    smooth.setAttribute("position", new THREE.BufferAttribute(mesh.positions, POINT_SIZE));
+    smooth.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, POINT_SIZE));
+    smooth.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+    return smooth;
+  }
   if (part.kind === "lathe") {
-    // Lathes turn round y; a quarter turn lays the axis along z, or along x
+    // Lathes turn round y (upright as built); a quarter turn lays the axis along z, or along x
     const lathe = new THREE.LatheGeometry(
       part.profile.map((p) => new THREE.Vector2(p.r, p.along)),
       CYLINDER_SEGMENTS,
     );
     if (part.axis === "x") lathe.rotateZ(-Math.PI / 2);
-    else lathe.rotateX(Math.PI / 2);
+    else if (part.axis !== "y") lathe.rotateX(Math.PI / 2);
     return lathe;
   }
   if (part.kind === "flat") return createFlatGeometry(part);
@@ -386,7 +436,16 @@ function createShape(part: BoxPart): THREE.BufferGeometry {
     const path = new THREE.CatmullRomCurve3(part.points.map((p) => new THREE.Vector3(p.x, p.y, p.z)));
     // A long, winding cable needs more segments than a short one, or it cuts its corners
     const segments = Math.max(TUBE_SEGMENTS, part.points.length * TUBE_SEGMENTS_PER_POINT);
-    return new THREE.TubeGeometry(path, segments, part.radius, CYLINDER_SEGMENTS, false);
+    const tube = new THREE.TubeGeometry(path, segments, part.radius, CYLINDER_SEGMENTS, false);
+    if (part.material === "braid") {
+      // the weave in its real size: the texture's columns go round the sleeve, its rows along it,
+      // so the strands' zigzag ridges ring the sleeve and it looks ribbed (photo)
+      const uv = tube.getAttribute("uv");
+      const along = path.getLength() / BRAID.cm;
+      const round = Math.round((2 * Math.PI * part.radius) / BRAID.cm);
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * round, uv.getX(i) * along);
+    }
+    return tube;
   }
   if (part.kind !== "profile") return new THREE.BoxGeometry(part.size.w, part.size.h, part.size.d);
   // The shape is drawn in the extrusion's x/y plane: x = -z so that the
@@ -441,7 +500,7 @@ const NFC_MARK = {
 };
 
 /** The acs logo on the reader: "acs" in a thin oval, both turned a little (canvas pixels). */
-const ACS_LOGO = { w: 300, h: 200, rx: 134, ry: 76, ring: 9, turn: -0.21, font: "bold 92px Arial, sans-serif" };
+const ACS_LOGO = { w: 300, h: 200, rx: 134, ry: 76, ring: 9, turn: 0, font: "bold 92px Arial, sans-serif" };
 
 /** Lettering on a plate: text runs drawn side by side and centred (canvas pixels). */
 interface Lettering {
@@ -455,7 +514,22 @@ interface Lettering {
   color: string;
   /** Text runs, each with its own font. */
   runs: { text: string; font: string }[];
+  /** Drawn upside down (it reads from the other side). */
+  turned?: boolean;
 }
+
+/**
+ * The "EPSON" lettering on the printer's top: light grey on the black housing,
+ * upside down for the operator (photo), so its tops point to the front.
+ */
+const EPSON_LABEL: Lettering = {
+  width: 256,
+  height: 46,
+  plate: "#1c1c1e",
+  color: "#a9acb2",
+  runs: [{ text: "EPSON", font: "bold 44px Arial, sans-serif" }],
+  turned: true,
+};
 
 /** The "Safescan" label on the drawer: silver plate, "Safe" bold and "scan" regular. */
 const SAFESCAN_LABEL: Lettering = {
@@ -492,6 +566,10 @@ function createLetteringTexture(lettering: Lettering): THREE.CanvasTexture {
   if (context) {
     context.fillStyle = lettering.plate;
     context.fillRect(0, 0, lettering.width, lettering.height);
+    if (lettering.turned) {
+      context.translate(lettering.width, lettering.height);
+      context.rotate(Math.PI);
+    }
     context.fillStyle = lettering.color;
     context.textBaseline = "middle";
     const widths = lettering.runs.map((run) => {
@@ -623,7 +701,7 @@ function createGrainTexture(grain: Grain): THREE.CanvasTexture {
  * @returns the texture with the symbol
  */
 function createPowerSymbolTexture(): THREE.CanvasTexture {
-  const { size, radius, line, gap, bar } = POWER_SYMBOL;
+  const { size, radius, line, gap, bar, facing } = POWER_SYMBOL;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
@@ -633,15 +711,65 @@ function createPowerSymbolTexture(): THREE.CanvasTexture {
     context.strokeStyle = new THREE.Color(LED.on).getStyle();
     context.lineWidth = line;
     context.lineCap = "round";
-    // the ring, open at the top (canvas angles: -π/2 is straight up)
+    // the ring, open where it faces
     context.beginPath();
-    context.arc(centre, centre, radius, -Math.PI / 2 + gap, -Math.PI / 2 - gap + 2 * Math.PI);
+    context.arc(centre, centre, radius, facing + gap, facing - gap + 2 * Math.PI);
     context.stroke();
-    // the bar from the middle up through the gap
+    // the bar from the middle out through the gap
     context.beginPath();
     context.moveTo(centre, centre);
-    context.lineTo(centre, centre - bar);
+    context.lineTo(centre + bar * Math.cos(facing), centre + bar * Math.sin(facing));
     context.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
+ * Draws one of the printer's symbols into a texture, clear around it.
+ *
+ * @param symbol - which symbol
+ * @returns the texture
+ */
+function createPrinterSymbolTexture(symbol: keyof typeof PRINTER_SYMBOLS): THREE.CanvasTexture {
+  const { size, color, mark } = PRINTER_SYMBOL;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.scale(size, size);
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    if (symbol === "mark") {
+      // a slight recess: the lever's grey, its top edge in shadow, its lower edges catching the light
+      const [a, b, tip] = PRINTER_SYMBOLS.mark.fills?.[0] ?? [];
+      context.fillStyle = mark.fill;
+      context.beginPath();
+      context.moveTo(a.x, a.y);
+      context.lineTo(b.x, b.y);
+      context.lineTo(tip.x, tip.y);
+      context.closePath();
+      context.fill();
+      context.lineWidth = mark.edge / size;
+      context.strokeStyle = mark.light;
+      context.beginPath();
+      context.moveTo(b.x, b.y);
+      context.lineTo(tip.x, tip.y);
+      context.lineTo(a.x, a.y);
+      context.stroke();
+      context.strokeStyle = mark.shade;
+      context.beginPath();
+      context.moveTo(a.x, a.y);
+      context.lineTo(b.x, b.y);
+      context.stroke();
+    } else {
+      context.strokeStyle = color;
+      context.fillStyle = color;
+      context.lineWidth = SYMBOL_LINE;
+      drawSymbol(context, PRINTER_SYMBOLS[symbol]);
+    }
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -678,8 +806,330 @@ function createAcsLogoTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+/**
+ * The pattern pressed into the felt gliders' underside, measured on the photo
+ * of a glider (`photo`: its diameter there, in the photo's pixels): a grid of
+ * cells (`cell` wide and high) holding slots with round ends, across and up by
+ * turns like a checkerboard: the ones across (`across`: long, broad) shorter
+ * and broader than the ones up (`up`). Each is pressed in a little: a shadow
+ * along its upper left edge, light along its lower right (`edge` canvas
+ * pixels). Drawn onto a canvas of `size` across the glider's round face;
+ * `bump` is how deep it shows in the light.
+ */
+const FELT_PATTERN = {
+  size: 512,
+  base: "#ece9e2",
+  photo: 690,
+  cell: { w: 53, h: 58 },
+  across: { length: 50, width: 20 },
+  up: { length: 65, width: 17 },
+  edge: 1.6,
+  shade: "rgba(120, 114, 102, 0.5)",
+  light: "rgba(255, 255, 255, 0.75)",
+  bump: 0.015,
+};
+
+/**
+ * Draws the felt gliders' underside with its pressed-in pattern into a texture.
+ *
+ * @returns the texture, covering the glider's round face
+ */
+function createFeltTexture(): THREE.CanvasTexture {
+  const { size, base, photo, cell, across, up, edge, shade, light } = FELT_PATTERN;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = base;
+    context.fillRect(0, 0, size, size);
+    context.translate(size / 2, size / 2);
+    context.lineCap = "round";
+    const scale = size / photo;
+    const w = cell.w * scale;
+    const h = cell.h * scale;
+    /**
+     * Draws a slot with round ends: a line as broad as the slot, the round ends included in its length.
+     *
+     * @param x - its middle across
+     * @param y - its middle up
+     * @param slot - how long and broad (photo pixels)
+     * @param slot.length - how long, the round ends included
+     * @param slot.width - how broad
+     * @param lying - true if it lies across, else it stands up
+     * @param offset - shift down and right
+     * @param color - its color
+     * @param narrower - how much narrower than the slot
+     */
+    const slotLine = (
+      x: number,
+      y: number,
+      slot: { length: number; width: number },
+      lying: boolean,
+      offset: number,
+      color: string,
+      narrower = 0,
+    ): void => {
+      const width = slot.width * scale - narrower;
+      const half = (slot.length * scale - width) / 2;
+      context.strokeStyle = color;
+      context.lineWidth = width;
+      context.beginPath();
+      context.moveTo(x - (lying ? half : 0) + offset, y - (lying ? 0 : half) + offset);
+      context.lineTo(x + (lying ? half : 0) + offset, y + (lying ? 0 : half) + offset);
+      context.stroke();
+    };
+    const cols = Math.ceil(size / w);
+    const rows = Math.ceil(size / h);
+    for (let r = -rows; r <= rows; r++) {
+      for (let c = -cols; c <= cols; c++) {
+        // across and up by turns, like a checkerboard
+        const lying = (r + c) % 2 === 0;
+        const slot = lying ? across : up;
+        const x = c * w;
+        const y = r * h;
+        // pressed in: light shows along the lower right edge, shadow along the upper left,
+        // the slot's floor as the felt itself
+        slotLine(x, y, slot, lying, edge, light);
+        slotLine(x, y, slot, lying, 0, shade);
+        slotLine(x, y, slot, lying, edge / 2, base, edge);
+      }
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
+ * The braided cable sleeve (photo): black strands woven in a herringbone,
+ * glossy where they bulge (canvas pixels for `cm` centimeters, repeating along
+ * and round the sleeve). Each of the `columns` across the tile holds strands
+ * slanting the other way than its neighbors, `rows` of them; each a dark
+ * strand with a lighter middle where it catches the light.
+ */
+const BRAID = {
+  size: 128,
+  cm: 1.1,
+  columns: 4,
+  rows: 4,
+  base: "#0b0b0c",
+  strand: "#2c2c30",
+  shine: "#6b6b72",
+  width: 9,
+  shineWidth: 2.5,
+  slant: 0.7,
+  bump: 0.04,
+};
+
+/**
+ * Draws the braided sleeve's weave into a repeating texture.
+ *
+ * @returns the texture
+ */
+function createBraidTexture(): THREE.CanvasTexture {
+  const { size, columns, rows, base, strand, shine, width, shineWidth, slant } = BRAID;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = base;
+    context.fillRect(0, 0, size, size);
+    context.lineCap = "round";
+    const colW = size / columns;
+    const rowH = size / rows;
+    for (let c = 0; c < columns; c++) {
+      const way = c % 2 === 0 ? 1 : -1;
+      // one row more above and below, so the strands run on across the tile's edges
+      for (let r = -1; r <= rows; r++) {
+        const y = (r + 1 / 2) * rowH;
+        const x0 = c * colW;
+        const dy = (way * slant * colW) / 2;
+        for (const [color, w] of [
+          [strand, width],
+          [shine, shineWidth],
+        ] as const) {
+          context.strokeStyle = color;
+          context.lineWidth = w;
+          context.beginPath();
+          context.moveTo(x0 + w / 2, y - dy);
+          context.lineTo(x0 + colW - w / 2, y + dy);
+          context.stroke();
+        }
+      }
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+}
+
+/**
+ * The SumUp Solo's screen (canvas pixels): white, a small pull-down mark and
+ * the status bar (signal, battery) at the top, the amount in large bold
+ * figures, the keypad in three columns and the black, rounded pay button.
+ */
+const SUMUP_SCREEN = {
+  w: 260,
+  h: 256,
+  background: "#ffffff",
+  text: "#111111",
+  pull: { y: 12, w: 8, h: 4, line: 2 },
+  status: { right: 10, y: 14, font: "11px Arial, sans-serif", text: "100%", battery: { w: 16, h: 8, gap: 4 } },
+  signal: { r: 7, steps: 3, line: 1.6, spread: Math.PI / 2 },
+  amount: { text: CARD_TERMINAL_AMOUNT, font: "bold 42px Arial, sans-serif", y: 50 },
+  keys: {
+    labels: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "←"],
+    font: "bold 22px Arial, sans-serif",
+    top: 92,
+    row: 30,
+    inset: 18,
+  },
+  pay: { text: "Bezahlen", font: "bold 18px Arial, sans-serif", h: 30, margin: 10, radius: 5 },
+};
+
+/**
+ * Draws the SumUp Solo's status bar: the radio signal arcs, the battery and its charge.
+ *
+ * @param context - the canvas to draw into
+ */
+function drawSumupStatus(context: CanvasRenderingContext2D): void {
+  const { w, text, status, signal } = SUMUP_SCREEN;
+  const { battery } = status;
+  context.fillStyle = text;
+  context.strokeStyle = text;
+  context.font = status.font;
+  context.textAlign = "right";
+  context.fillText(status.text, w - status.right, status.y);
+  const percentWidth = context.measureText(status.text).width;
+  const batteryRight = w - status.right - percentWidth - battery.gap;
+  context.fillRect(batteryRight - battery.w, status.y - battery.h / 2, battery.w, battery.h);
+  // the signal: arcs around a point below, left of the battery
+  const signalX = batteryRight - battery.w - battery.gap - signal.r;
+  context.lineWidth = signal.line;
+  for (let i = 1; i <= signal.steps; i++) {
+    context.beginPath();
+    context.arc(
+      signalX,
+      status.y + signal.r / 2,
+      (signal.r * i) / signal.steps,
+      -(Math.PI + signal.spread) / 2,
+      -(Math.PI - signal.spread) / 2,
+    );
+    context.stroke();
+  }
+}
+
+/**
+ * Draws the SumUp Solo's screen into a texture.
+ *
+ * @returns the texture
+ */
+function createSumupScreenTexture(): THREE.CanvasTexture {
+  const { w, h, background, text, pull, amount, keys, pay } = SUMUP_SCREEN;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = background;
+    context.fillRect(0, 0, w, h);
+    context.textBaseline = "middle";
+    drawSumupStatus(context);
+    // the pull-down mark: a flat chevron in the middle of the top edge
+    context.lineWidth = pull.line;
+    context.beginPath();
+    context.moveTo(w / 2 - pull.w, pull.y);
+    context.lineTo(w / 2, pull.y + pull.h);
+    context.lineTo(w / 2 + pull.w, pull.y);
+    context.stroke();
+    context.textAlign = "center";
+    context.fillStyle = text;
+    context.font = amount.font;
+    context.fillText(amount.text, w / 2, amount.y);
+    context.font = keys.font;
+    const columns = 3;
+    const span = w - 2 * keys.inset;
+    keys.labels.forEach((label, i) => {
+      const col = i % columns;
+      const row = Math.floor(i / columns);
+      context.fillText(label, keys.inset + (span * (col + 1 / 2)) / columns, keys.top + row * keys.row);
+    });
+    context.beginPath();
+    context.roundRect(pay.margin, h - pay.margin - pay.h, w - 2 * pay.margin, pay.h, pay.radius);
+    context.fill();
+    context.fillStyle = background;
+    context.font = pay.font;
+    context.fillText(pay.text, w / 2, h - pay.margin - pay.h / 2);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
+ * The SumUp logo printed on the cradle's front (canvas pixels): a grey
+ * rounded square with a white "S", the grey word "sumup" and its dot.
+ */
+const SUMUP_LOGO = {
+  w: 256,
+  h: 64,
+  plate: "#f4f4f4",
+  grey: "#8a8a8e",
+  mark: { x: 34, size: 44, radius: 7, font: "bold 34px Arial, sans-serif" },
+  word: { text: "sumup", x: 66, font: "38px Arial, sans-serif", dot: 4 },
+};
+
+/**
+ * Draws the SumUp logo into a texture.
+ *
+ * @returns the texture
+ */
+function createSumupLogoTexture(): THREE.CanvasTexture {
+  const { w, h, plate, grey, mark, word } = SUMUP_LOGO;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = plate;
+    context.fillRect(0, 0, w, h);
+    context.fillStyle = grey;
+    context.beginPath();
+    context.roundRect(mark.x - mark.size / 2, (h - mark.size) / 2, mark.size, mark.size, mark.radius);
+    context.fill();
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillStyle = plate;
+    context.font = mark.font;
+    context.fillText("S", mark.x, h / 2);
+    context.textAlign = "left";
+    context.fillStyle = grey;
+    context.font = word.font;
+    context.fillText(word.text, word.x, h / 2);
+    const end = word.x + context.measureText(word.text).width + 2 * word.dot;
+    context.beginPath();
+    context.arc(end, h / 2 - word.dot * 2, word.dot, 0, 2 * Math.PI);
+    context.fill();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 /** The textures the materials are made of. */
 interface Textures {
+  /** Screen of the SumUp Solo. */
+  sumupScreen: THREE.Texture;
+  /** SumUp logo on the Solo's cradle. */
+  sumupLogo: THREE.Texture;
+  /** Weave of the braided cable sleeve. */
+  braid: THREE.Texture;
+  /** Pressed-in pattern on the felt gliders' underside. */
+  felt: THREE.Texture;
   /** App screenshot on the monitor. */
   screen: THREE.Texture;
   /** NFC mark of the reader. */
@@ -688,6 +1138,8 @@ interface Textures {
   acsLogo: THREE.Texture;
   /** Standby symbol on the mini PC's power button. */
   powerSymbol: THREE.Texture;
+  /** Symbols beside the printer's feed button and LEDs, and the triangle on its lever. */
+  printerSymbols: Record<keyof typeof PRINTER_SYMBOLS, THREE.Texture>;
   /** Grain of plain spruce, repeating, in centimeters. */
   spruce: THREE.Texture;
   /** Grain of spruce under a white wood glaze, repeating, in centimeters. */
@@ -696,6 +1148,8 @@ interface Textures {
   safescanLabel: THREE.Texture;
   /** "BIXOLON" lettering of the customer display. */
   bixolonLabel: THREE.Texture;
+  /** "EPSON" lettering on the printer's top. */
+  epsonLabel: THREE.Texture;
   /** Text of the customer display. */
   customerDisplay: THREE.Texture;
   /** "KASSE" sign on the back of the box. */
@@ -732,8 +1186,22 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     paper: new THREE.MeshStandardMaterial({ color: 0xfcfcf9, roughness: 0.9 }),
     // Unlit, so the screenshot stays readable from every angle
     screen: new THREE.MeshBasicMaterial({ map: textures.screen }),
-    led: new THREE.MeshStandardMaterial({ color: LED.on, emissive: LED.on, emissiveIntensity: LED.glow }),
+    // The printer's LEDs light up brightly, like the real ones; the NFC reader's more softly
+    led: new THREE.MeshStandardMaterial({ color: LED.on, emissive: LED.on, emissiveIntensity: LED.bright }),
     ledGreen: new THREE.MeshStandardMaterial({ color: LED.green, emissive: LED.green, emissiveIntensity: LED.glow }),
+    ledOrange: new THREE.MeshStandardMaterial({
+      color: LED.orange,
+      emissive: LED.orange,
+      emissiveIntensity: LED.bright,
+    }),
+    // The printer's light grey cover-open lever, with its triangle and the symbols beside the controls
+    leverGrey: new THREE.MeshStandardMaterial({ color: LEVER_GREY, roughness: 0.55 }),
+    // lit like the lever, so its triangle shows only as a slight recess in the same grey
+    leverMark: new THREE.MeshStandardMaterial({ map: textures.printerSymbols.mark, alphaTest: 0.5, roughness: 0.55 }),
+    iconFeed: new THREE.MeshBasicMaterial({ map: textures.printerSymbols.feed, alphaTest: 0.5 }),
+    iconPaper: new THREE.MeshBasicMaterial({ map: textures.printerSymbols.paper, alphaTest: 0.5 }),
+    iconError: new THREE.MeshBasicMaterial({ map: textures.printerSymbols.error, alphaTest: 0.5 }),
+    iconPower: new THREE.MeshBasicMaterial({ map: textures.printerSymbols.power, alphaTest: 0.5 }),
     // Plain, unpainted spruce: pale, with its grain
     spruce: new THREE.MeshStandardMaterial({ map: textures.spruce, roughness: 0.85 }),
     // Unlit: the symbol glows; clear around it, so the button shows
@@ -745,6 +1213,23 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     ledWindow: new THREE.MeshStandardMaterial({ color: 0x74787f, roughness: 0.25 }),
     safescanLabel: new THREE.MeshStandardMaterial({ map: textures.safescanLabel, metalness: 0.5, roughness: 0.35 }),
     bixolonLabel: new THREE.MeshStandardMaterial({ map: textures.bixolonLabel, roughness: 0.6 }),
+    epsonLabel: new THREE.MeshStandardMaterial({ map: textures.epsonLabel, roughness: 0.6 }),
+    // the SumUp Solo and its cradle: glossy white plastic; its screen lit, unlit by the room
+    sumupWhite: new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 0.35 }),
+    sumupScreen: new THREE.MeshBasicMaterial({ map: textures.sumupScreen }),
+    sumupLogo: new THREE.MeshStandardMaterial({ map: textures.sumupLogo, roughness: 0.35 }),
+    // the mini PC's rubber cap: deep black and matte
+    rubber: new THREE.MeshStandardMaterial({ color: 0x141415, roughness: 0.95 }),
+    // the drawer's lock: bright silver (no surroundings to reflect, so not fully metallic, or it turns dark)
+    chrome: new THREE.MeshStandardMaterial({ color: 0xd9dce0, metalness: 0.5, roughness: 0.25 }),
+    // the braided cable sleeve: its woven strands, glossy and raised
+    braid: new THREE.MeshStandardMaterial({
+      map: textures.braid,
+      bumpMap: textures.braid,
+      bumpScale: BRAID.bump,
+      roughness: 0.38,
+      metalness: 0.1,
+    }),
     // Unlit like the monitor: the backlit display stays readable from every angle
     customerDisplay: new THREE.MeshBasicMaterial({ map: textures.customerDisplay }),
     // Printed sheets: matt paper, lit like the wood they are pinned to
@@ -753,12 +1238,32 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     boxIdSign: new THREE.MeshStandardMaterial({ map: textures.boxIdSign, roughness: 0.4 }),
     // Clear laminate around the card: the wood shows through, a little glossy
     laminate: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.15, transparent: true, opacity: 0.35 }),
-    felt: new THREE.MeshStandardMaterial({ color: 0xece9e2, roughness: 1 }),
+    // White felt with its pattern pressed in (seen from below); the pattern also shapes the light
+    felt: new THREE.MeshStandardMaterial({
+      map: textures.felt,
+      bumpMap: textures.felt,
+      bumpScale: FELT_PATTERN.bump,
+      roughness: 1,
+    }),
     sheet: new THREE.MeshStandardMaterial({ color: 0xc9cdd2, metalness: 0.3, roughness: 0.55 }),
     // Mini PC front panel: blue USB 3 tongues, pink and green audio jack rings
     usbBlue: new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.5 }),
     audioPink: new THREE.MeshStandardMaterial({ color: 0xf9a8d4, roughness: 0.5 }),
     audioGreen: new THREE.MeshStandardMaterial({ color: 0xbef264, roughness: 0.5 }),
+    // The festival tent around the box: the person, the chair, the tent's canvas (seen from inside
+    // and out), its wooden floor, the beer in the mugs, the string lights' glowing bulbs, the bunting
+    skin: new THREE.MeshStandardMaterial({ color: 0xe2b08e, roughness: 0.7 }),
+    lips: new THREE.MeshStandardMaterial({ color: 0xa8585a, roughness: 0.6 }),
+    hair: new THREE.MeshStandardMaterial({ color: 0x4a3222, roughness: 0.9 }),
+    shirt: new THREE.MeshStandardMaterial({ color: 0x3f6fa8, roughness: 0.85 }),
+    trousers: new THREE.MeshStandardMaterial({ color: 0x2b3445, roughness: 0.85 }),
+    beechWood: new THREE.MeshStandardMaterial({ color: 0xb98552, roughness: 0.7 }),
+    tentCanvas: new THREE.MeshStandardMaterial({ color: 0xf7f5ee, roughness: 0.95, side: THREE.DoubleSide }),
+    floorBoards: new THREE.MeshStandardMaterial({ color: 0x9c7249, roughness: 0.9 }),
+    beer: new THREE.MeshStandardMaterial({ color: 0xe7a321, roughness: 0.15, metalness: 0.1 }),
+    foam: new THREE.MeshStandardMaterial({ color: 0xfffdf4, roughness: 0.9 }),
+    bulb: new THREE.MeshStandardMaterial({ color: 0xfff1c4, emissive: 0xffd27a, emissiveIntensity: 1.6 }),
+    pennantYellow: new THREE.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.6 }),
   };
 }
 
@@ -766,18 +1271,16 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
  * Adds the soft sky light, a shadow-casting key light, a fill light from behind and a weak light from below.
  *
  * @param scene - the scene to light
+ * @returns the key light, whose shadow reaches further in the festival tent
  */
-function addLights(scene: THREE.Scene): void {
+function addLights(scene: THREE.Scene): THREE.DirectionalLight {
   scene.add(new THREE.HemisphereLight(LIGHT.sky, LIGHT.ground, LIGHT.ambient));
 
   const key = new THREE.DirectionalLight(LIGHT.sky, LIGHT.key);
   key.position.set(LIGHT.keyPosition.x, LIGHT.keyPosition.y, LIGHT.keyPosition.z);
   key.castShadow = true;
   key.shadow.mapSize.set(LIGHT.shadowMapSize, LIGHT.shadowMapSize);
-  key.shadow.camera.left = -LIGHT.shadowExtent;
-  key.shadow.camera.right = LIGHT.shadowExtent;
-  key.shadow.camera.top = LIGHT.shadowExtent;
-  key.shadow.camera.bottom = -LIGHT.shadowExtent;
+  setShadowExtent(key, LIGHT.shadowExtent);
   key.shadow.camera.far = LIGHT.shadowFar;
   key.shadow.bias = LIGHT.shadowBias;
   scene.add(key);
@@ -790,6 +1293,91 @@ function addLights(scene: THREE.Scene): void {
   const under = new THREE.DirectionalLight(LIGHT.sky, LIGHT.under);
   under.position.set(LIGHT.underPosition.x, LIGHT.underPosition.y, LIGHT.underPosition.z);
   scene.add(under);
+  return key;
+}
+
+/**
+ * Sets how far the key light's shadow reaches round the box.
+ *
+ * @param key - the key light
+ * @param extent - half the width of the area its shadow covers
+ */
+function setShadowExtent(key: THREE.DirectionalLight, extent: number): void {
+  key.shadow.camera.left = -extent;
+  key.shadow.camera.right = extent;
+  key.shadow.camera.top = extent;
+  key.shadow.camera.bottom = -extent;
+  key.shadow.camera.updateProjectionMatrix();
+}
+
+/** The attributes merged geometries keep: all of them have these. */
+const MERGED_ATTRIBUTES = new Set(["position", "normal", "uv"]);
+
+/**
+ * A part's geometry moved and turned to where the part is, ready to be merged
+ * with others (without an index, only {@link MERGED_ATTRIBUTES}).
+ *
+ * @param part - the part
+ * @returns its geometry, in place
+ */
+function placedGeometry(part: BoxPart): THREE.BufferGeometry {
+  const built = createGeometry(part);
+  const geometry = built.index ? built.toNonIndexed() : built;
+  if (geometry !== built) built.dispose();
+  if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
+  if (!geometry.getAttribute("uv")) {
+    const count = geometry.getAttribute("position").count;
+    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
+  }
+  for (const name of Object.keys(geometry.attributes)) {
+    if (!MERGED_ATTRIBUTES.has(name)) geometry.deleteAttribute(name);
+  }
+  const tilt = part.kind === undefined || part.kind === "cuboid" || part.kind === "roundedPlate" ? (part.tilt ?? 0) : 0;
+  geometry.applyMatrix4(
+    new THREE.Matrix4().makeRotationX(tilt).setPosition(part.position.x, part.position.y, part.position.z),
+  );
+  return geometry;
+}
+
+/** Where the camera looks and how far it may go: at the box alone, or in the festival tent. */
+interface Framing {
+  /** The point it turns about at the start. */
+  target: THREE.Vector3;
+  /** Radius of the sphere that has to fit into the view. */
+  radius: number;
+  /** From where it looks at the start (towards the target). */
+  direction: THREE.Vector3;
+  /** How far the point turned about may be moved: a little past the framed parts. */
+  panMin: THREE.Vector3;
+  /** See {@link Framing.panMin}. */
+  panMax: THREE.Vector3;
+  /** Farthest the camera may be from the target (inside the tent). */
+  reach: number;
+}
+
+/**
+ * Aims at the middle of the given parts, far enough away to see all of them.
+ *
+ * @param parts - the parts to show
+ * @param direction - from where to look at them
+ * @param reach - farthest the camera may be from them
+ * @returns the framing
+ */
+function createFraming(parts: readonly BoxPart[], direction: Vec3, reach: number): Framing {
+  const bounds = modelBounds(parts);
+  const min = new THREE.Vector3(bounds.min.x, bounds.min.y, bounds.min.z);
+  const max = new THREE.Vector3(bounds.max.x, bounds.max.y, bounds.max.z);
+  const size = new THREE.Vector3().subVectors(max, min);
+  // The point turned about stays near the parts, so it cannot be lost by moving away
+  const margin = size.clone().multiplyScalar(ORBIT.panMargin);
+  return {
+    target: new THREE.Vector3().addVectors(min, max).multiplyScalar(1 / 2),
+    radius: size.length() / 2,
+    direction: new THREE.Vector3(direction.x, direction.y, direction.z).normalize(),
+    panMin: min.clone().sub(margin),
+    panMax: max.clone().add(margin),
+    reach,
+  };
 }
 
 /** The chain's links with the lid all the way open, where they are built. */
@@ -827,6 +1415,20 @@ function moveChainLinks(links: ChainMesh[], poses: ChainLinkPose[]): void {
     mesh.matrix.multiplyMatrices(poseMatrix(poses[i]), built);
     mesh.matrixWorldNeedsUpdate = true;
   });
+}
+
+/**
+ * Look of a button that switches something on and off, highlighted while on.
+ *
+ * @param on - whether it is on
+ * @returns its classes
+ */
+function toggleButtonClass(on: boolean): string {
+  return `rounded-lg p-2 shadow-sm backdrop-blur transition disabled:cursor-not-allowed disabled:opacity-40 ${
+    on
+      ? "bg-brand-600 text-white hover:bg-brand-700"
+      : "bg-white/80 text-slate-700 hover:bg-white dark:bg-slate-900/80 dark:text-slate-200 dark:hover:bg-slate-900"
+  }`;
 }
 
 /** What a device's button shows and does. */
@@ -873,11 +1475,7 @@ function DeviceButton({
       title={action}
       aria-label={action}
       aria-pressed={open[device]}
-      className={`rounded-lg p-2 shadow-sm backdrop-blur transition disabled:cursor-not-allowed disabled:opacity-40 ${
-        open[device]
-          ? "bg-brand-600 text-white hover:bg-brand-700"
-          : "bg-white/80 text-slate-700 hover:bg-white dark:bg-slate-900/80 dark:text-slate-200 dark:hover:bg-slate-900"
-      }`}
+      className={toggleButtonClass(open[device])}
     >
       <Icon size={18} />
     </button>
@@ -893,6 +1491,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
   const t = T[lang];
   const containerRef = useRef<HTMLDivElement>(null);
   const resetRef = useRef<() => void>(() => undefined);
+  // Whether the box stands in the festival tent (on a table, a person working it)
+  const [festival, setFestival] = useState(false);
+  const showFestivalRef = useRef<(on: boolean) => void>(() => undefined);
   // Which devices are open (both start closed; nothing is stored)
   const [open, setOpen] = useState(ALL_CLOSED);
   const openRef = useRef(open);
@@ -930,7 +1531,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    addLights(scene);
+    const keyLight = addLights(scene);
 
     const loadImage = (src: string): THREE.Texture => {
       const texture = new THREE.TextureLoader().load(src);
@@ -939,7 +1540,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       return texture;
     };
     // The monitor: the whole app window on the Windows desktop, taskbar with a live clock below
-    const monitorScreen = createMonitorScreen(SCREEN_IMAGE, APP_ICON, WINDOW_IMAGE.w / WINDOW_IMAGE.h);
+    const monitorScreen = createMonitorScreen(SCREEN_IMAGE, APP_ICON, MAXIMIZED_ASPECT);
     const screen = monitorScreen.texture;
     screen.anisotropy = renderer.capabilities.getMaxAnisotropy();
     const cashSign = loadImage(CASH_SIGN_IMAGE);
@@ -948,20 +1549,38 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const nfcMark = createNfcMarkTexture();
     const acsLogo = createAcsLogoTexture();
     const powerSymbol = createPowerSymbolTexture();
+    const printerSymbols = {
+      feed: createPrinterSymbolTexture("feed"),
+      paper: createPrinterSymbolTexture("paper"),
+      error: createPrinterSymbolTexture("error"),
+      power: createPrinterSymbolTexture("power"),
+      mark: createPrinterSymbolTexture("mark"),
+    };
     const spruce = createGrainTexture(SPRUCE);
     const glazedSpruce = createGrainTexture(GLAZED_SPRUCE);
     const safescanLabel = createLetteringTexture(SAFESCAN_LABEL);
     const bixolonLabel = createLetteringTexture(BIXOLON_LABEL);
+    const epsonLabel = createLetteringTexture(EPSON_LABEL);
     const customerDisplay = createCustomerDisplayTexture();
+    const felt = createFeltTexture();
+    const braid = createBraidTexture();
+    const sumupScreen = createSumupScreenTexture();
+    const sumupLogo = createSumupLogoTexture();
     const materials = createMaterials({
+      felt,
+      braid,
+      sumupScreen,
+      sumupLogo,
       screen,
       nfcMark,
       acsLogo,
       powerSymbol,
+      printerSymbols,
       spruce,
       glazedSpruce,
       safescanLabel,
       bixolonLabel,
+      epsonLabel,
       customerDisplay,
       cashSign,
       rentalSign,
@@ -1016,7 +1635,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         mesh = new THREE.Mesh(geometry, shared);
       }
       mesh.position.set(part.position.x, part.position.y, part.position.z);
-      if (part.kind === undefined || part.kind === "cuboid") mesh.rotation.x = part.tilt ?? 0;
+      if (part.kind === undefined || part.kind === "cuboid" || part.kind === "roundedPlate") {
+        mesh.rotation.x = part.tilt ?? 0;
+      }
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       if (part.printer) printerMeshes.push({ mesh, state: part.printer });
@@ -1170,13 +1791,14 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           // standby symbol) light up, only while it is plugged in
           const powered = progress === 0;
           for (const material of screens) material.color.setHex(powered ? SCREEN.on : SCREEN.off);
-          for (const [material, color] of [
-            [materials.led, LED.on],
-            [materials.ledGreen, LED.green],
+          for (const [material, color, glow] of [
+            [materials.led, LED.on, LED.bright],
+            [materials.ledGreen, LED.green, LED.glow],
+            [materials.ledOrange, LED.orange, LED.bright],
           ] as const) {
             if (material instanceof THREE.MeshStandardMaterial) {
               material.color.setHex(powered ? color : LED.off);
-              material.emissiveIntensity = powered ? LED.glow : 0;
+              material.emissiveIntensity = powered ? glow : 0;
             }
           }
           if (materials.powerSymbol instanceof THREE.MeshBasicMaterial) {
@@ -1217,27 +1839,49 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     floor.receiveShadow = true;
     scene.add(floor);
 
-    // Aim at the middle of the model and step back far enough to see all of it
-    const bounds = modelBounds(BOX_PARTS);
-    const target = new THREE.Vector3(
-      (bounds.min.x + bounds.max.x) / 2,
-      (bounds.min.y + bounds.max.y) / 2,
-      (bounds.min.z + bounds.max.z) / 2,
-    );
-    const radius =
-      new THREE.Vector3(
-        bounds.max.x - bounds.min.x,
-        bounds.max.y - bounds.min.y,
-        bounds.max.z - bounds.min.z,
-      ).length() / 2;
-    const direction = new THREE.Vector3(CAMERA.direction.x, CAMERA.direction.y, CAMERA.direction.z).normalize();
+    // The box alone, or in the festival tent (built the first time it is shown)
+    const boxFraming = createFraming(BOX_PARTS, CAMERA.direction, Infinity);
+    const festivalFraming = createFraming(FESTIVAL_FRAME_PARTS, CAMERA.festivalDirection, FESTIVAL_CAMERA_REACH);
+    let framing = boxFraming;
+    let festival: THREE.Group | null = null;
+    const buildFestival = (): THREE.Group => {
+      const group = new THREE.Group();
+      // Its many parts merged by look, so they take only a few draw calls; only the parts near
+      // the box cast shadows, so the tent's roof does not darken the scene
+      const batches = new Map<string, { material: BoxMaterial; castShadow: boolean; pieces: THREE.BufferGeometry[] }>();
+      for (const part of FESTIVAL_PARTS) {
+        const castShadow = FESTIVAL_SHADOW_CASTERS.has(part.name);
+        const key = `${part.material}:${castShadow}`;
+        const batch = batches.get(key) ?? { material: part.material, castShadow, pieces: [] };
+        batches.set(key, batch);
+        batch.pieces.push(placedGeometry(part));
+      }
+      for (const { material, castShadow, pieces } of batches.values()) {
+        const merged = mergeGeometries(pieces);
+        for (const piece of pieces) piece.dispose();
+        if (!merged) throw new Error(`festival parts in ${material} do not fit together`);
+        geometries.push(merged);
+        const mesh = new THREE.Mesh(merged, materials[material]);
+        mesh.castShadow = castShadow;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+      }
+      scene.add(group);
+      return group;
+    };
 
     const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, CAMERA.near, CAMERA.far);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = ORBIT.damping;
-    controls.enablePan = false;
     controls.autoRotateSpeed = ORBIT.autoRotateSpeed;
+    // Turn with the left button; move the view with the right or the middle one (or Shift + left,
+    // for a laptop's touch pad), or with two fingers; the wheel zooms towards the pointer
+    controls.enablePan = true;
+    controls.screenSpacePanning = true;
+    controls.zoomToCursor = true;
+    controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
+    controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Once the visitor has turned the box, resizing no longer moves the camera
     let touched = false;
@@ -1248,23 +1892,35 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
 
     /**
      * Puts the camera at the start angle, just far enough away to show the whole
-     * box. Portrait screens are limited by the horizontal field of view, so the
+     * box (or the box with the person in the festival tent, without leaving the
+     * tent). Portrait screens are limited by the horizontal field of view, so the
      * narrower of both angles decides.
      */
     const placeCamera = (): void => {
       const halfVertical = THREE.MathUtils.degToRad(CAMERA.fov / 2);
       const halfHorizontal = Math.atan(Math.tan(halfVertical) * camera.aspect);
-      const distance = (radius / Math.sin(Math.min(halfVertical, halfHorizontal))) * CAMERA.margin;
-      camera.position.copy(direction).multiplyScalar(distance).add(target);
-      controls.target.copy(target);
+      const fit = (framing.radius / Math.sin(Math.min(halfVertical, halfHorizontal))) * CAMERA.margin;
+      const distance = Math.min(fit, framing.reach);
+      camera.position.copy(framing.direction).multiplyScalar(distance).add(framing.target);
+      controls.target.copy(framing.target);
       controls.minDistance = distance * ORBIT.minZoom;
-      controls.maxDistance = distance * ORBIT.maxZoom;
+      controls.maxDistance = Math.min(distance * ORBIT.maxZoom, framing.reach);
       controls.update();
     };
 
     resetRef.current = () => {
       touched = false;
       controls.autoRotate = !reducedMotion;
+      placeCamera();
+    };
+    showFestivalRef.current = (on) => {
+      if (on && !festival) festival = buildFestival();
+      if (festival) festival.visible = on;
+      // the tent has its own floor; the box's shadow falls on the table
+      floor.visible = !on;
+      setShadowExtent(keyLight, on ? LIGHT.festivalShadowExtent : LIGHT.shadowExtent);
+      framing = on ? festivalFraming : boxFraming;
+      touched = false;
       placeCamera();
     };
 
@@ -1304,6 +1960,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         else motion.open = Math.max(motion.target, motion.open - step);
         motion.show();
       }
+      controls.target.clamp(framing.panMin, framing.panMax);
       controls.update();
       renderer.render(scene, camera);
       // the first picture is there: the loading screen can go
@@ -1328,20 +1985,30 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       nfcMark.dispose();
       acsLogo.dispose();
       powerSymbol.dispose();
+      for (const texture of Object.values(printerSymbols)) texture.dispose();
       spruce.dispose();
       glazedSpruce.dispose();
       safescanLabel.dispose();
       bixolonLabel.dispose();
+      epsonLabel.dispose();
       customerDisplay.dispose();
       cashSign.dispose();
       rentalSign.dispose();
       boxIdSign.dispose();
+      felt.dispose();
+      braid.dispose();
+      sumupScreen.dispose();
+      sumupLogo.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       resetRef.current = () => undefined;
       moveToRef.current = () => undefined;
+      showFestivalRef.current = () => undefined;
     };
   }, [unsupported]);
+
+  // Show or hide the festival tent
+  useEffect(() => showFestivalRef.current(festival), [festival]);
 
   // Open or close printer and drawer
   useEffect(() => {
@@ -1423,7 +2090,20 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           <RotateCcw size={18} />
         </button>
       </div>
-      <p className="pointer-events-none absolute inset-x-0 bottom-3 px-3 text-center text-sm text-slate-500 dark:text-slate-400">
+      {/* The surroundings, apart from the devices' buttons at the top: bottom right, the hint leaves room for it */}
+      <div className="absolute bottom-3 right-3">
+        <button
+          type="button"
+          onClick={() => setFestival((on) => !on)}
+          title={festival ? t.festivalHideAction : t.festivalShowAction}
+          aria-label={festival ? t.festivalHideAction : t.festivalShowAction}
+          aria-pressed={festival}
+          className={toggleButtonClass(festival)}
+        >
+          <Tent size={18} />
+        </button>
+      </div>
+      <p className="pointer-events-none absolute inset-x-0 bottom-3 px-14 text-center text-sm text-slate-500 dark:text-slate-400">
         {t.view3dHint}
       </p>
       <View3DLoading label={t.view3dLoading} done={drawn} />

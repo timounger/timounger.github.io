@@ -7,14 +7,17 @@
 
 /** Pixel size of the screen texture: the full-HD panel of the iiyama T1634MC. */
 export const MONITOR_SCREEN = { w: 1920, h: 1080 };
-/** Display scaling of the BonPrinter PC (125 %): taskbar and app are drawn that much larger. */
-export const DISPLAY_SCALE = 1.25;
+/** Display scaling of the BonPrinter PC (150 %): taskbar and app are drawn that much larger. */
+export const DISPLAY_SCALE = 1.5;
 /** Height of the Windows 11 taskbar at 100 % scaling. */
 const TASKBAR_HEIGHT_UNSCALED = 48;
-/** Height of the Windows 11 taskbar on the screen (60 px at 125 %). */
+/** Height of the Windows 11 taskbar on the screen (72 px at 150 %). */
 export const TASKBAR_HEIGHT = TASKBAR_HEIGHT_UNSCALED * DISPLAY_SCALE;
-/** Pixel size of the screenshot of the maximized BonPrinter window: the screen above the taskbar. */
-export const WINDOW_IMAGE = { w: 1920, h: 1020 };
+/**
+ * Width / height of the maximized BonPrinter window: the whole screen above the
+ * taskbar (its screenshot, taken with a lower taskbar, is drawn to fill it).
+ */
+export const MAXIMIZED_ASPECT = MONITOR_SCREEN.w / (MONITOR_SCREEN.h - TASKBAR_HEIGHT);
 /**
  * Sizes of the taskbar items at 100 % scaling (48 px taskbar), the same in the
  * 3D view's screen and the framed demo: the centred group (Start logo, search

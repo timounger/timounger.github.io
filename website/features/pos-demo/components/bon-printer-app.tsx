@@ -1958,9 +1958,9 @@ export function BonPrinterApp({
           </span>
         </div>
 
-        {/* Toast */}
+        {/* Message after printing or opening the drawer: low down in the middle, clearly readable */}
         {toast && (
-          <div className="absolute bottom-16 left-1/2 z-[60] -translate-x-1/2 rounded-lg bg-slate-900 px-4 py-2 text-sm text-white shadow-lg dark:bg-slate-700">
+          <div className="pointer-events-none absolute bottom-16 left-1/2 z-[60] -translate-x-1/2 whitespace-nowrap rounded-xl bg-slate-900/95 px-7 py-4 text-2xl font-semibold text-white shadow-2xl dark:bg-slate-700/95">
             {toast}
           </div>
         )}

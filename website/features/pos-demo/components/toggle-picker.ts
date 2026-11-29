@@ -125,7 +125,8 @@ export function createTogglePicker(options: TogglePickerOptions): { dispose: () 
   };
 
   const handleDown = (event: PointerEvent): void => {
-    press = { x: event.clientX, y: event.clientY, time: performance.now() };
+    // Only the main button (or a finger or pen) clicks: the right and the middle one move the view
+    press = event.button === 0 ? { x: event.clientX, y: event.clientY, time: performance.now() } : null;
   };
   const handleUp = (event: PointerEvent): void => {
     const start = press;

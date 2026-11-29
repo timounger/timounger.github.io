@@ -254,7 +254,7 @@ function drawGlobeIcon(context: CanvasRenderingContext2D, x: number, y: number, 
  *
  * @param canvas - the canvas of the screen texture
  * @param images - window screenshot and app icon
- * @param windowAspect - width / height of the window screenshot
+ * @param windowAspect - width / height of the window (its screenshot is drawn to fill it)
  * @param now - the moment the clock shows
  */
 function drawScreen(canvas: HTMLCanvasElement, images: ScreenImages, windowAspect: number, now: Date): void {
@@ -276,7 +276,7 @@ function drawScreen(canvas: HTMLCanvasElement, images: ScreenImages, windowAspec
  *
  * @param windowSrc - URL of the window screenshot
  * @param iconSrc - URL of the app icon
- * @param windowAspect - width / height of the window screenshot
+ * @param windowAspect - width / height of the window (its screenshot is drawn to fill it)
  * @returns the texture and a function that stops the clock and frees it
  */
 export function createMonitorScreen(

@@ -7,7 +7,8 @@
  */
 "use client";
 
-import { AlertTriangle, ArrowDownToLine, Info, Power } from "lucide-react";
+import { Info } from "lucide-react";
+import { PRINTER_SYMBOLS, SYMBOL_LINE, symbolElements, type PrinterSymbol } from "../lib/printer-symbols";
 import { useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { T } from "../i18n/translations";
 import { type Lang } from "../types";
@@ -20,6 +21,7 @@ import { WindowsTaskbar } from "./windows-taskbar";
 import { drawGrain, GLAZED_SPRUCE, turnedGrain } from "./wood-grain-canvas";
 import { FRONT_VIEW, MONITOR_BORDER, SCREEN_ASPECT } from "../lib/box-model";
 import { DISPLAY_SCALE, MONITOR_SCREEN, TASKBAR_HEIGHT } from "../lib/monitor-screen";
+import { formatCardTerminalAmount } from "../lib/card-terminal";
 
 /** Props for the {@link DeviceFrame} component. */
 export interface DeviceFrameProps {
@@ -67,6 +69,96 @@ function tearTeeth(count: number): string {
 }
 /** Clip-path for the serrated paper tear edge. */
 const TEAR_TEETH = tearTeeth(TEAR_TEETH_COUNT);
+/**
+ * The feed button and the LEDs below the printer's lever, one below the other
+ * in a column (the printer drawn at 18 px per cm, from the photo and the 3D
+ * model): where each sits, its shape and look, and its symbol beside it.
+ */
+const PRINTER_CONTROLS: {
+  symbol: PrinterSymbol;
+  top: number;
+  shape: string;
+  iconSize: number;
+  iconCentre: number;
+}[] = [
+  {
+    symbol: "feed",
+    top: 194,
+    shape:
+      "h-4 w-4 rounded-full bg-gradient-to-b from-[#4e4e51] to-[#2c2c2e] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] ring-1 ring-black/60",
+    iconSize: 8,
+    iconCentre: 37,
+  },
+  {
+    symbol: "paper",
+    top: 214,
+    shape: "h-1 w-[11px] rounded-full bg-[#3a3a3d] ring-1 ring-black/50",
+    iconSize: 7,
+    iconCentre: 32,
+  },
+  {
+    symbol: "error",
+    top: 229,
+    shape: "h-[5px] w-[5px] rounded-full bg-[#3a3a3d] ring-1 ring-black/50",
+    iconSize: 7,
+    iconCentre: 32,
+  },
+  {
+    symbol: "power",
+    top: 243,
+    shape: "h-[5px] w-[5px] rounded-full bg-[#38bdf8] shadow-[0_0_6px_#38bdf8]",
+    iconSize: 7,
+    iconCentre: 32,
+  },
+];
+
+/**
+ * One of the printer's symbols, drawn as SVG like the 3D view paints it.
+ *
+ * @param props - the symbol and its size
+ * @param props.symbol - which symbol
+ * @param props.size - width and height in pixels
+ * @param props.color - its color
+ * @returns the SVG
+ */
+function PrinterSymbolSvg({
+  symbol,
+  size,
+  color,
+}: {
+  symbol: PrinterSymbol;
+  size: number;
+  color: string;
+}): ReactElement {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 1 1"
+      aria-hidden
+      fill="none"
+      stroke={color}
+      strokeWidth={SYMBOL_LINE}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {symbolElements(PRINTER_SYMBOLS[symbol]).map((el, i) =>
+        el.kind === "circle" ? (
+          <circle
+            key={i}
+            cx={el.cx}
+            cy={el.cy}
+            r={el.r}
+            fill={el.filled ? color : "none"}
+            stroke={el.filled ? "none" : color}
+          />
+        ) : (
+          <path key={i} d={el.d} fill={el.filled ? color : "none"} stroke={el.filled ? "none" : color} />
+        ),
+      )}
+    </svg>
+  );
+}
 /** Small safety margin so the scaled device never touches the viewport edges. */
 const VIEWPORT_PADDING_PX = 8;
 /** Light falling on the box's top face (it is lit from above). */
@@ -160,8 +252,7 @@ export function DeviceFrame({
   bonPrice,
 }: DeviceFrameProps): ReactElement {
   const t = T[lang];
-  /** Terminal amount formatted like the SumUp display, e.g. "€ 25,50". */
-  const terminalDisplay = `€ ${terminalAmount.toFixed(2).replace(".", ",")}`;
+  const terminalDisplay = formatCardTerminalAmount(terminalAmount);
   const [minimized, setMinimized] = useState(false);
   const [closed, setClosed] = useState(false);
   const [startOpen, setStartOpen] = useState(false);
@@ -542,11 +633,10 @@ export function DeviceFrame({
                   borderTopRightRadius: "10px 4px",
                 }}
               />
-              {/* NFC reader lying on top, a little towards the box: matte black, its top panel
-                  edge and the green LED at the cable end just showing */}
+              {/* NFC reader lying on top, a little towards the box: matte black, its top panel edge
+                  just showing (its LED lies on its top, which one does not see from the front) */}
               <div className="pointer-events-none absolute bottom-full left-[50px] z-0 h-[23px] w-[117px] rounded-t-[6px] bg-gradient-to-b from-[#2a2a2c] to-[#131314] shadow-[0_-1px_0_rgba(255,255,255,0.08)_inset] ring-1 ring-black/60">
                 <div className="absolute inset-x-2 top-0.5 h-px bg-white/10" />
-                <div className="absolute right-3 top-1 h-1 w-2 rounded-full bg-[#4ade80] shadow-[0_0_5px_#4ade80]" />
               </div>
               {/* 3D right face of the printer (complementary 45deg so the corner meets); depth pulled
                   back a touch so its back edge does not overshoot the top plank. */}
@@ -584,14 +674,16 @@ export function DeviceFrame({
                   </div>
                 </div>
 
-                {/* Cover-open lever standing out of the left edge, with a downward arrow and an info
-                    tooltip on hover/focus */}
+                {/* Cover-open lever standing out of the left edge, sized and placed like the 3D model's
+                    (31 mm high at 1.8 px per mm), with a downward arrow and an info tooltip on hover/focus */}
                 <button
                   type="button"
                   aria-label="Drucker öffnen - Info"
-                  className="group absolute -left-1.5 top-[97px] flex h-[77px] w-[38px] cursor-help items-center justify-center rounded-sm bg-gradient-to-b from-[#4c4c4f] to-[#28282a] shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_2px_4px_rgba(0,0,0,0.5)] ring-1 ring-black/60"
+                  className="group absolute -left-1.5 top-[88px] flex h-[56px] w-[38px] cursor-help items-start justify-center rounded-sm bg-gradient-to-b from-[#7a7b7f] to-[#636468] pt-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_2px_4px_rgba(0,0,0,0.5)] ring-1 ring-black/40"
                 >
-                  <span className="h-0 w-0 border-x-[5px] border-t-[7px] border-x-transparent border-t-[#cfcfcf]" />
+                  {/* the grey lever with its triangle pointing down, as on the photo: in the lever's own
+                      grey, only pressed in a little (dark along its top, light along its lower edges) */}
+                  <span className="h-0 w-0 border-x-[6px] border-t-[9px] border-x-transparent border-t-[#6a6b6f] drop-shadow-[0_1px_0_rgba(255,255,255,0.25)] [filter:drop-shadow(0_-1px_0_rgba(0,0,0,0.35))_drop-shadow(0_1px_0_rgba(255,255,255,0.2))]" />
                   {/* blue info icon - signals that hovering shows a tooltip */}
                   <Info
                     size={16}
@@ -605,33 +697,33 @@ export function DeviceFrame({
                   </span>
                 </button>
 
-                {/* Feed button and the error and power LEDs below the lever (the power LED lit blue) */}
-                <div className="absolute left-2.5 top-[186px] flex flex-col items-start gap-3">
-                  <div className="relative h-4 w-4 rounded-[3px] bg-gradient-to-b from-[#4e4e51] to-[#2c2c2e] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] ring-1 ring-black/60">
-                    <ArrowDownToLine
-                      size={9}
-                      strokeWidth={2.5}
-                      aria-hidden
-                      className="absolute left-full top-1/2 ml-1.5 -translate-y-1/2 text-zinc-400"
-                    />
+                {/* Below the lever, as on the 3D model: the housing's ribbed recess, then the black ledge
+                    standing out of it */}
+                <span
+                  className="pointer-events-none absolute -left-1.5 top-[144px] h-[12px] w-[38px]"
+                  style={{
+                    backgroundImage:
+                      "repeating-linear-gradient(90deg, #262628 0px, #262628 3px, #1a1a1c 3px, #1a1a1c 5px)",
+                  }}
+                />
+                <span className="pointer-events-none absolute -left-1.5 top-[156px] h-[15px] w-[40px] rounded-[2px] bg-gradient-to-b from-[#3c3c3f] to-[#18181a] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_3px_4px_rgba(0,0,0,0.55)] ring-1 ring-black/60" />
+
+                {/* Below the lever, as on the photo and the 3D model: the round feed button, the paper
+                    LED (an oblong), the error and the power LED (round; only the power LED lit, blue),
+                    each with its white symbol beside it */}
+                {PRINTER_CONTROLS.map(({ symbol, top, shape, iconSize, iconCentre }) => (
+                  <div key={symbol}>
+                    <span className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: 18, top }}>
+                      <span className={`block ${shape}`} />
+                    </span>
+                    <span
+                      className="absolute -translate-x-1/2 -translate-y-1/2 leading-none"
+                      style={{ left: iconCentre, top }}
+                    >
+                      <PrinterSymbolSvg symbol={symbol} size={iconSize} color="#ffffff" />
+                    </span>
                   </div>
-                  <div className="relative ml-1 h-2 w-1.5 rounded-[2px] bg-[#454548]">
-                    <AlertTriangle
-                      size={9}
-                      strokeWidth={2.5}
-                      aria-hidden
-                      className="absolute left-full top-1/2 ml-2.5 -translate-y-1/2 text-zinc-400"
-                    />
-                  </div>
-                  <div className="relative ml-1 h-2 w-1.5 rounded-[2px] bg-[#38bdf8] shadow-[0_0_7px_#38bdf8]">
-                    <Power
-                      size={9}
-                      strokeWidth={2.5}
-                      aria-hidden
-                      className="absolute left-full top-1/2 ml-2.5 -translate-y-1/2 text-zinc-400"
-                    />
-                  </div>
-                </div>
+                ))}
               </div>
 
               {/* Receipt emerging from the slot (only after something was printed) */}

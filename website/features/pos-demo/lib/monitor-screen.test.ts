@@ -5,19 +5,28 @@
  */
 import { describe, expect, it } from "vitest";
 import { SCREEN_ASPECT } from "./box-model";
-import { MONITOR_SCREEN, TASKBAR_HEIGHT, TASKBAR_ITEMS, WINDOW_IMAGE, screenLayout, trayIcons } from "./monitor-screen";
+import {
+  DISPLAY_SCALE,
+  MONITOR_SCREEN,
+  TASKBAR_HEIGHT,
+  TASKBAR_ITEMS,
+  MAXIMIZED_ASPECT,
+  screenLayout,
+  trayIcons,
+} from "./monitor-screen";
 
 describe("MONITOR_SCREEN", () => {
   it("has the shape of the monitor's visible area, so the screen is not distorted", () => {
     expect(MONITOR_SCREEN.w / MONITOR_SCREEN.h).toBeCloseTo(SCREEN_ASPECT, 2);
   });
 
-  it("uses the 60 px taskbar of Windows 11 at 125 % display scaling", () => {
-    expect(TASKBAR_HEIGHT).toBe(60);
+  it("uses the 72 px taskbar of Windows 11 at 150 % display scaling", () => {
+    expect(DISPLAY_SCALE).toBe(1.5);
+    expect(TASKBAR_HEIGHT).toBe(72);
   });
 
   it("fills the whole screen above the taskbar with the maximized app window", () => {
-    const { window } = screenLayout(MONITOR_SCREEN, WINDOW_IMAGE.w / WINDOW_IMAGE.h, TASKBAR_HEIGHT);
+    const { window } = screenLayout(MONITOR_SCREEN, MAXIMIZED_ASPECT, TASKBAR_HEIGHT);
     expect(window.x).toBeCloseTo(0);
     expect(window.y).toBeCloseTo(0);
     expect(window.w).toBeCloseTo(MONITOR_SCREEN.w);

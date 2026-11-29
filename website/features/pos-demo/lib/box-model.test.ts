@@ -27,6 +27,7 @@ import {
   type BoxPart,
   type CuboidPart,
   type ProfilePart,
+  type RoundedPlatePart,
 } from "./box-model";
 
 /**
@@ -581,8 +582,9 @@ describe("BOX_PARTS", () => {
     expect(drawer.max.z - drawer.min.z).toBeCloseTo(41.5);
   });
 
-  it("sets a raised inner panel with rounded corners into the drawer front frame (the part that slides out)", () => {
-    const frame = partBounds(part("drawer-front"));
+  it("sets an inner panel with rounded corners flush into the drawer front frame (the part that slides out)", () => {
+    const framePart = part("drawer-front");
+    const frame = partBounds(framePart);
     const face = part("drawer-face");
     const b = partBounds(face);
     expect(face.kind).toBe("roundedPlate");
@@ -591,8 +593,18 @@ describe("BOX_PARTS", () => {
     expect(b.max.x).toBeLessThan(frame.max.x);
     expect(b.min.y).toBeGreaterThan(frame.min.y);
     expect(b.max.y).toBeLessThan(frame.max.y);
-    expect(b.min.z).toBeCloseTo(frame.max.z);
-    expect(b.max.z).toBeLessThan(partBounds(part("side-left")).max.z);
+    // one flush front: the panel's face level with the frame's
+    expect(b.max.z).toBeCloseTo(frame.max.z, 5);
+    // the frame has an opening the panel sits in, as wide and high as the panel
+    if (framePart.kind !== "section") throw new Error("the frame is an outline with an opening");
+    const [hole] = framePart.holes ?? [];
+    expect(hole).toBeDefined();
+    const xs = hole.map((p) => p.x + framePart.position.x);
+    const ys = hole.map((p) => p.y + framePart.position.y);
+    expect(Math.min(...xs)).toBeCloseTo(b.min.x, 5);
+    expect(Math.max(...xs)).toBeCloseTo(b.max.x, 5);
+    expect(Math.min(...ys)).toBeCloseTo(b.min.y, 5);
+    expect(Math.max(...ys)).toBeCloseTo(b.max.y, 5);
   });
 
   it("lays out the drawer front like the Safescan: long slot left of centre, round lock and label on the right", () => {
@@ -601,6 +613,9 @@ describe("BOX_PARTS", () => {
     const lock = part("drawer-lock");
     const label = partBounds(part("drawer-label"));
     expect(lock.kind).toBe("cylinder");
+    // a silver lock: its ring and its core
+    expect(lock.material).toBe("chrome");
+    expect(part("drawer-lock-core").material).toBe("chrome");
     expect(slot.max.x - slot.min.x).toBeGreaterThan(15);
     expect((slot.min.x + slot.max.x) / 2).toBeLessThan(0);
     expect(lock.position.x).toBeGreaterThan(0);
@@ -720,10 +735,103 @@ describe("BOX_PARTS", () => {
     expect(distance).toBeCloseTo(-1);
   });
 
-  it("carries the monitor on its own stand: VESA plate, leg down to the drawer, base plate", () => {
-    for (const name of ["monitor-stand-plate", "monitor-stand-leg", "monitor-stand-base"]) part(name);
-    expect(partBounds(part("monitor-stand-base")).min.y).toBeCloseTo(partBounds(part("drawer")).max.y);
-    expect(partBounds(part("monitor-stand-leg")).min.y).toBeCloseTo(partBounds(part("monitor-stand-base")).max.y);
+  it("stands a SumUp Solo card terminal in its white cradle on the floor left of the box, its screen to the front", () => {
+    const cradle = partBounds(part("sumup-cradle"));
+    const device = part("sumup-device");
+    const screen = part("sumup-screen");
+    const box = partBounds(part("side-left"));
+    expect(part("sumup-cradle").material).toBe("sumupWhite");
+    expect(device.material).toBe("sumupWhite");
+    expect(screen.material).toBe("sumupScreen");
+    // on the floor, left of the box, beside it
+    expect(cradle.min.y).toBeCloseTo(0, 5);
+    const all = modelBounds(BOX_PARTS.filter((p) => p.name.startsWith("sumup-")));
+    expect(all.max.x).toBeLessThan(box.min.x);
+    expect(box.min.x - all.max.x).toBeLessThan(10);
+    // about the Solo's size, leaning back a little in the cradle, its screen on its front
+    const d = partBounds(device);
+    expect(d.max.x - d.min.x).toBeCloseTo(7.5, 1);
+    expect("tilt" in device ? (device.tilt ?? 0) : 0).toBeLessThan(0);
+    expect(d.min.y).toBeLessThan(cradle.max.y);
+    expect(d.min.y).toBeGreaterThan(cradle.min.y);
+    expect(screen.position.z).toBeGreaterThan(device.position.z);
+    expect(screen.position.y).toBeGreaterThan(device.position.y - 0.5);
+    // the cradle low at the front, rising towards the back behind the device
+    const outline =
+      "outline" in part("sumup-cradle")
+        ? (part("sumup-cradle") as { outline: { z: number; y: number }[] }).outline
+        : [];
+    const front = Math.max(...outline.map((p) => p.z));
+    const back = Math.min(...outline.map((p) => p.z));
+    const heightAt = (z: number) => Math.max(...outline.filter((p) => Math.abs(p.z - z) < 1).map((p) => p.y));
+    expect(heightAt(back)).toBeGreaterThan(heightAt(front) + 1.5);
+    // the device lies flat on the cradle's slope, parallel to it: its longest rising edge has the device's angle
+    const edges = outline
+      .map((p, i) => ({ from: p, to: outline[(i + 1) % outline.length] }))
+      .filter((e) => e.to.y > e.from.y && e.to.z < e.from.z);
+    const slope = edges.reduce((a, b) =>
+      Math.hypot(b.to.z - b.from.z, b.to.y - b.from.y) > Math.hypot(a.to.z - a.from.z, a.to.y - a.from.y) ? b : a,
+    );
+    const lean = "tilt" in device ? -(device.tilt ?? 0) : 0;
+    expect(Math.atan2(slope.to.y - slope.from.y, slope.from.z - slope.to.z)).toBeCloseTo(Math.PI / 2 - lean, 5);
+    expect(lean).toBeGreaterThan(Math.PI / 4);
+    // the SumUp logo on the cradle's front
+    const logo = part("sumup-logo");
+    expect(logo.material).toBe("sumupLogo");
+    expect(logo.position.z).toBeGreaterThan(cradle.max.z);
+    expect(logo.position.y).toBeLessThan(heightAt(front));
+  });
+
+  it("carries the monitor on its own black folding stand: base plate, hinge, arm, hinge, bracket and VESA plate", () => {
+    const names = [
+      "monitor-stand-base",
+      "monitor-stand-hinge-lower",
+      "monitor-stand-hinge-lower-pin",
+      "monitor-stand-leg",
+      "monitor-stand-hinge-upper",
+      "monitor-stand-bracket",
+      "monitor-stand-plate",
+    ];
+    for (const name of names) expect(part(name).material, name).toMatch(/^(black|charcoal)$/);
+    const base = partBounds(part("monitor-stand-base"));
+    const lower = part("monitor-stand-hinge-lower-pin");
+    const upper = part("monitor-stand-hinge-upper");
+    if (lower.kind !== "cylinder" || upper.kind !== "cylinder") throw new Error("the hinges turn on pins");
+    // the base lies on the drawer, the lower hinge stands on it
+    expect(base.min.y).toBeCloseTo(partBounds(part("drawer")).max.y, 5);
+    expect(partBounds(part("monitor-stand-hinge-lower")).min.y).toBeCloseTo(base.max.y, 5);
+    for (const pin of [lower, upper]) expect(pin.axis, pin.name).toBe("x");
+    expect(lower.position.z).toBeGreaterThan(base.min.z);
+    expect(lower.position.z).toBeLessThan(base.max.z);
+    // the arm runs from the lower hinge up to the upper one, which is lower than the plate, behind it
+    const leg = partBounds(part("monitor-stand-leg"));
+    expect(leg.min.y).toBeLessThan(lower.position.y);
+    expect(leg.max.y).toBeGreaterThan(upper.position.y);
+    expect(upper.position.y).toBeGreaterThan(lower.position.y);
+    const plate = partBounds(part("monitor-stand-plate"));
+    expect(upper.position.y).toBeLessThan(plate.min.y + 0.5);
+    // the bracket reaches from the plate down to the upper hinge
+    const bracket = partBounds(part("monitor-stand-bracket"));
+    expect(bracket.max.y).toBeGreaterThan(plate.min.y);
+    expect(bracket.min.y).toBeLessThan(upper.position.y + upper.radius);
+    // nothing of it runs into the monitor or the wood of the box
+    const solid = BOX_PARTS.filter(
+      (p) => p.name === "monitor" || p.name === "monitor-back" || p.name === "middle-board" || p.name === "inner-front",
+    ).map((p) => ({ name: p.name, b: partBounds(p) }));
+    for (const name of ["monitor-stand-hinge-lower", "monitor-stand-leg"]) {
+      const s = partBounds(part(name));
+      for (const { name: other, b } of solid) {
+        const overlap =
+          s.min.x < b.max.x &&
+          s.max.x > b.min.x &&
+          s.min.y < b.max.y &&
+          s.max.y > b.min.y &&
+          s.min.z < b.max.z &&
+          s.max.z > b.min.z;
+        if (other === "monitor" || other === "monitor-back") continue;
+        expect(overlap, `${name} / ${other}`).toBe(false);
+      }
+    }
   });
 
   it("builds the printer housing from strips across its width, so bumps only show where they really are", () => {
@@ -739,6 +847,27 @@ describe("BOX_PARTS", () => {
     expect(printerBounds().min.x).toBeGreaterThanOrEqual(partBounds(part("side-right")).max.x);
   });
 
+  it("prints EPSON on the printer's top, beside the NFC reader away from the box, towards the front", () => {
+    const label = part("printer-epson-label");
+    expect(label.material).toBe("epsonLabel");
+    expect(label.movesWithHolder).toBe(true);
+    // on the printer whether its cover is open or not
+    expect(label.printer).toBeUndefined();
+    const housing = housingBounds();
+    const reader = partBounds(part("nfc-reader"));
+    const l = partBounds(label);
+    // on top, standing just out of the housing's top (or it would not show)
+    expect(l.max.y).toBeGreaterThan(housing.max.y);
+    expect(l.max.y).toBeLessThan(housing.max.y + 0.1);
+    // away from the box, clear of the reader
+    expect(l.min.x).toBeGreaterThan(reader.max.x);
+    expect(l.max.x).toBeLessThan(housing.max.x);
+    // near the edge away from the box, towards the front, about 3.6 cm wide
+    expect(housing.max.x - l.max.x).toBeLessThan(0.5);
+    expect((l.min.z + l.max.z) / 2).toBeGreaterThan((housing.min.z + housing.max.z) / 2);
+    expect(l.max.x - l.min.x).toBeCloseTo(3.6, 1);
+  });
+
   it("keeps the Epson housing width of 140 mm", () => {
     const b = housingBounds();
     expect(b.max.x - b.min.x).toBeCloseTo(14);
@@ -746,7 +875,8 @@ describe("BOX_PARTS", () => {
 
   it("leans the printer forward so the shelf on top with the NFC reader is level", () => {
     expect(cuboid("printer-power-switch").tilt).toBeCloseTo(0);
-    expect(cuboid("printer-led-power").tilt).toBeGreaterThan(0);
+    // its feet (on its underside) lean with it
+    expect(cuboid("printer-foot-1").tilt).toBeGreaterThan(0);
   });
 
   it("hangs the printer on its wall bracket: base on the printer, keyhole plate on the board, flanges between", () => {
@@ -768,12 +898,14 @@ describe("BOX_PARTS", () => {
     expect(printerBounds().min.z).toBeCloseTo(partBounds(part("printer-board")).max.z);
   });
 
-  it("lets the holder boards reach just below the printer and up to the top of the NFC reader", () => {
+  it("lets the holder boards end just above the printer's lowest point and reach up to the top of the NFC reader", () => {
     const printer = housingBounds();
     const reader = partBounds(part("nfc-reader"));
     for (const name of ["printer-board", "printer-side-board"]) {
       const board = partBounds(part(name));
-      expect(printer.min.y - board.min.y, name).toBeCloseTo(0.5);
+      // the printer reaches a little lower than the wood
+      expect(board.min.y - printer.min.y, name).toBeGreaterThan(0);
+      expect(board.min.y - printer.min.y, name).toBeLessThan(0.2);
       expect(board.max.y, name).toBeCloseTo(reader.max.y);
     }
   });
@@ -871,6 +1003,14 @@ describe("BOX_PARTS", () => {
     expect(led.min.x).toBeGreaterThan(midX + 1);
     expect(led.max.x).toBeLessThan(reader.max.x - 0.5);
     expect(led.max.x - led.min.x).toBeGreaterThan(2 * (led.max.z - led.min.z));
+    // its outline runs round it in one direction, without crossing itself: no stretch jumps across it
+    const slot = part("nfc-led");
+    if (slot.kind !== "flat") throw new Error("the LED is a flat outline");
+    const depth = led.max.z - led.min.z;
+    slot.outline.forEach((p, i) => {
+      const q = slot.outline[(i + 1) % slot.outline.length];
+      expect(Math.abs(q.z - p.z), `stretch ${i}`).toBeLessThan(depth * 0.6);
+    });
   });
 
   it("leads the reader's cable out of its back end (no plug), round the corner and down behind the printer to its connectors", () => {
@@ -1143,7 +1283,9 @@ describe("BOX_PARTS", () => {
   it("leads the black cable sleeve from the printer's slant up into the box through the opening", () => {
     const sleeve = part("cable-sleeve");
     if (sleeve.kind !== "tube") throw new Error("cable-sleeve is not a tube");
-    expect(sleeve.material).toBe("black");
+    // a black braided sleeve (photo), the same whether the printer hangs on the box or is stowed
+    expect(sleeve.material).toBe("braid");
+    expect(part("stowed-cable-sleeve").material).toBe("braid");
     const first = sleeve.points[0];
     // Starts at the printer's connectors: at the far end (away from the box) of its hollow at the back,
     // close to the back board, and comes down out of it before running across towards the box
@@ -1307,7 +1449,17 @@ describe("BOX_PARTS", () => {
 describe("printer open and closed", () => {
   const names = (state: "open" | "closed"): Set<string> => new Set(partsFor(state).map((p) => p.name));
   const bounds = (pattern: RegExp): Bounds => modelBounds(BOX_PARTS.filter((p) => pattern.test(p.name)));
-  const COVER_CONTROLS = ["printer-led-power", "printer-led-error", "printer-feed-button"];
+  const COVER_CONTROLS = [
+    "printer-led-power",
+    "printer-led-error",
+    "printer-led-paper",
+    "printer-feed-button",
+    "printer-icon-feed",
+    "printer-icon-paper",
+    "printer-icon-error",
+    "printer-icon-power",
+    "printer-lever-mark",
+  ];
 
   it("shows the closed printer: the housing with its cover, lever and controls, no open parts", () => {
     const closed = names("closed");
@@ -1404,28 +1556,79 @@ describe("printer open and closed", () => {
       expect(p.y).toBeCloseTo(closedLever[i].y, 6);
       expect(p.z).toBeCloseTo(closedLever[i].z, 6);
     });
-    for (const name of ["printer-led-power", "printer-led-error", "printer-feed-button"]) {
-      const open = cuboid(`${name}-open`);
-      const closed = cuboid(name);
+    const tilt = (p: BoxPart): number => ("tilt" in p ? (p.tilt ?? 0) : 0);
+    for (const name of COVER_CONTROLS) {
+      const open = part(`${name}-open`);
+      const closed = part(name);
       const turned = back(open.position);
       expect(turned.y, name).toBeCloseTo(closed.position.y, 6);
       expect(turned.z, name).toBeCloseTo(closed.position.z, 6);
-      expect((open.tilt ?? 0) - (closed.tilt ?? 0), name).toBeCloseTo(COVER_OPEN_ANGLE, 6);
+      expect(tilt(open) - tilt(closed), name).toBeCloseTo(COVER_OPEN_ANGLE, 6);
     }
   });
 
   it("swings exactly the opened cover, its lever and its controls", () => {
     const swinging = BOX_PARTS.filter((p) => p.swingsWithCover).map((p) => p.name);
     const cover = BOX_PARTS.filter((p) => /^printer-cover-\d+$/.test(p.name)).map((p) => p.name);
-    expect(swinging.sort()).toEqual(
-      [
-        ...cover,
-        "printer-lever-open",
-        "printer-led-power-open",
-        "printer-led-error-open",
-        "printer-feed-button-open",
-      ].sort(),
-    );
+    expect(swinging.sort()).toEqual([...cover, "printer-lever-open", ...COVER_CONTROLS.map((n) => `${n}-open`)].sort());
+  });
+
+  it("draws the controls below the lever like the photo: round feed button, an oblong and two round LEDs, each with its symbol", () => {
+    const plate = (name: string): RoundedPlatePart => {
+      const p = part(name);
+      if (p.kind !== "roundedPlate") throw new Error(`${name} is not round`);
+      return p;
+    };
+    const feed = plate("printer-feed-button");
+    const paper = plate("printer-led-paper");
+    const error = plate("printer-led-error");
+    const power = plate("printer-led-power");
+    // they lie flush in the slanted cover, like the symbols printed beside them: all turned alike
+    const icon = part("printer-icon-power");
+    for (const p of [feed, paper, error, power]) {
+      expect(p.tilt, p.name).toBeCloseTo("tilt" in icon ? (icon.tilt ?? 0) : 0, 6);
+    }
+    // round: as wide as high, its corners half of it
+    for (const p of [feed, error, power]) {
+      expect(p.size.w, p.name).toBeCloseTo(p.size.h, 5);
+      expect(p.radius, p.name).toBeCloseTo(p.size.w / 2, 5);
+    }
+    // the paper LED an oblong across, round at its ends
+    expect(paper.size.w).toBeGreaterThan(2 * paper.size.h);
+    expect(paper.radius).toBeCloseTo(paper.size.h / 2, 5);
+    // one below the other in one column: feed button, paper, error, power
+    const ys = [feed, paper, error, power].map((p) => p.position.y);
+    for (let i = 1; i < ys.length; i++) expect(ys[i]).toBeLessThan(ys[i - 1]);
+    for (const p of [paper, error, power]) expect(p.position.x).toBeCloseTo(feed.position.x, 5);
+    // the LEDs: power blue; error and paper dark, the error one lit orange while the printer is open
+    expect(power.material).toBe("led");
+    expect(paper.material).toBe("charcoal");
+    expect(part("printer-led-paper-open").material).toBe("charcoal");
+    expect(error.material).toBe("charcoal");
+    expect(part("printer-led-error-open").material).toBe("ledOrange");
+    // each with its white symbol beside it, towards the printer's middle (away from the box)
+    for (const [icon, control, material] of [
+      ["printer-icon-feed", feed, "iconFeed"],
+      ["printer-icon-paper", paper, "iconPaper"],
+      ["printer-icon-error", error, "iconError"],
+      ["printer-icon-power", power, "iconPower"],
+    ] as const) {
+      const i = part(icon);
+      expect(i.material, icon).toBe(material);
+      expect(i.position.x, icon).toBeGreaterThan(partBounds(control).max.x);
+      expect(i.position.y, icon).toBeCloseTo(control.position.y, 1);
+    }
+    // the cover-open lever light grey, with its triangle on top
+    expect(part("printer-lever").material).toBe("leverGrey");
+    expect(part("printer-lever-open").material).toBe("leverGrey");
+    const mark = partBounds(part("printer-lever-mark"));
+    const lever = partBounds(part("printer-lever"));
+    expect(part("printer-lever-mark").material).toBe("leverMark");
+    expect(mark.min.x).toBeGreaterThan(lever.min.x);
+    expect(mark.max.x).toBeLessThan(lever.max.x);
+    expect(mark.min.y).toBeGreaterThan(lever.min.y);
+    expect(mark.max.y).toBeLessThan(lever.max.y);
+    expect(mark.max.z).toBeGreaterThan(lever.max.z - 0.1);
   });
 
   it("holds a 58 mm paper roll right-aligned in the 80 mm compartment, behind the paper width guide", () => {
@@ -1571,6 +1774,20 @@ describe("cash drawer open and closed", () => {
     const row = partBounds(part("drawer-tray-coin-row"));
     const coinFront = partBounds(part("drawer-face")).min.z;
     expect((row.min.z + row.max.z) / 2).toBeCloseTo((cross.max.z + coinFront) / 2, 0);
+  });
+
+  it("makes the coin insert 35.5 x 13 cm as measured, filling the tray from side wall to side wall", () => {
+    const cups = modelBounds(BOX_PARTS.filter((p) => /^drawer-tray-coin-cup-\d+$/.test(p.name)));
+    const cross = partBounds(part("drawer-tray-cross"));
+    const coinFront = partBounds(part("drawer-face")).min.z;
+    const left = partBounds(part("drawer-tray-side-left"));
+    const right = partBounds(part("drawer-tray-side-right"));
+    // across: between the tray's side walls, 35.5 cm (its cups with the thin walls between them)
+    expect(right.min.x - left.max.x).toBeCloseTo(35.5, 5);
+    expect(cups.max.x - cups.min.x).toBeGreaterThan(35.5 - 0.5);
+    expect(cups.max.x - cups.min.x).toBeLessThanOrEqual(35.5 + 1e-9);
+    // from front to back: 13 cm from the inner front to the back of the cross wall
+    expect(coinFront - cross.min.z).toBeCloseTo(13, 5);
   });
 
   it("shapes the 8 coin compartments as cups of the insert: straight down at the back, a quarter circle up to the front", () => {
@@ -1722,6 +1939,26 @@ describe("lid open and closed", () => {
     }
     // each hanging from the ring through a hole near its top: reaching up past the ring's bottom
     for (const p of [...tags, part("drawer-key-head")]) expect(partBounds(p).max.y, p.name).toBeGreaterThan(r.min.y);
+    // the key in detail: a flat head with the hole the ring runs through, a blade below it with
+    // its cuts along one edge, as thin as a key
+    const head = part("drawer-key-head");
+    const blade = part("drawer-key-blade");
+    if (head.kind !== "section" || blade.kind !== "section") throw new Error("the key is flat outlines");
+    expect(head.holes ?? []).toHaveLength(1);
+    const hole = (head.holes ?? [])[0];
+    const holeTop = Math.max(...hole.map((p) => p.y)) + head.position.y;
+    expect(holeTop).toBeGreaterThan(r.min.y);
+    expect(partBounds(blade).max.y).toBeCloseTo(partBounds(head).min.y, 5);
+    expect(blade.thickness).toBeLessThan(0.3);
+    // the cuts: the blade's outline goes in and out along its edge several times
+    const right = blade.outline.filter((p) => p.x > 0);
+    let turns = 0;
+    for (let i = 2; i < right.length; i++) {
+      const a = right[i - 1].x - right[i - 2].x;
+      const b = right[i].x - right[i - 1].x;
+      if (a * b < 0) turns++;
+    }
+    expect(turns).toBeGreaterThanOrEqual(4);
     // teardrops: round and wide at the bottom, narrow at the top where the ring goes through
     for (const t of tags) {
       if (t.kind !== "section") throw new Error("a tag is a flat outline");
@@ -1811,7 +2048,9 @@ describe("lid open and closed", () => {
     if (top.kind !== "cylinder") throw new Error("the top screw is not a cylinder");
     expect(top.swingsWithLid).toBe(true);
     expect(top.axis).toBe("y");
-    expect(partBounds(top).max.y).toBeCloseTo(lid.min.y, 5);
+    // its head clamps the bent end link: the link's wire between it and the lid
+    const wire = (part("lid-chain-link-1") as { radius: number }).radius;
+    expect(partBounds(top).max.y).toBeCloseTo(lid.min.y - 2 * wire, 5);
     expect(Math.abs(top.position.x)).toBeLessThan(2);
     expect(top.position.z - LID_HINGE.z).toBeGreaterThan(10);
     expect(top.position.z - LID_HINGE.z).toBeLessThan(14);
@@ -1820,22 +2059,29 @@ describe("lid open and closed", () => {
     if (bottom.kind !== "cylinder") throw new Error("the bottom screw is not a cylinder");
     expect(bottom.axis).toBe("z");
     expect(bottom.swingsWithLid).toBeUndefined();
-    expect(partBounds(bottom).max.z).toBeCloseTo(front.min.z, 5);
+    expect(partBounds(bottom).max.z).toBeCloseTo(front.min.z - 2 * wire, 5);
     expect(bottom.position.x).toBeCloseTo(top.position.x, 5);
     // 2 cm below the board's top edge
     expect(front.max.y - bottom.position.y).toBeCloseTo(2, 5);
-    // the top screw's place once the lid is open: turned about the hinge like the lid's group
+    // the loose links hang between the standing halves of the bent end links: from the top one's tip
+    // (turned about the hinge like the lid's group, the lid open) to the bottom one's tip
     const a = LID_OPEN_ANGLE;
-    const dz = top.position.z - LID_HINGE.z;
-    const dy = top.position.y - LID_HINGE.y;
+    const tip = (name: string, outward: (p: { x: number; y: number; z: number }) => number) => {
+      const end = part(name);
+      if (end.kind !== "tube") throw new Error(`${name} is a tube`);
+      return end.points.reduce((best, p) => (outward(p) > outward(best) ? p : best));
+    };
+    const topTip = tip("lid-chain-end-top", (p) => -p.y);
+    const dz = topTip.z - LID_HINGE.z;
+    const dy = topTip.y - LID_HINGE.y;
     const from = {
-      x: top.position.x,
+      x: topTip.x,
       y: LID_HINGE.y + dy * Math.cos(a) + dz * Math.sin(a),
       z: LID_HINGE.z - dy * Math.sin(a) + dz * Math.cos(a),
     };
-    const to = bottom.position;
+    const to = tip("lid-chain-end-bottom", (p) => -p.z);
     const length = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
-    // links of wire, metal, shown while the lid is open, in a straight (taut) line between the screws
+    // links of wire, metal, shown while the lid is open, in a straight (taut) line between the end links
     const links = BOX_PARTS.filter((p) => p.name.startsWith("lid-chain-link-"));
     expect(links.length).toBeGreaterThanOrEqual(8);
     const centres = links.map((link) => {
@@ -1858,7 +2104,8 @@ describe("lid open and closed", () => {
         c.y - (from.y + ((to.y - from.y) * s) / length),
         c.z - (from.z + ((to.z - from.z) * s) / length),
       );
-      expect(off).toBeLessThan(0.05);
+      // (the tip is a wire's eye beyond where the links hang, off to the side by up to that much)
+      expect(off).toBeLessThan(0.3);
     }
     const first = links[0];
     const last = links[links.length - 1];
@@ -1897,6 +2144,94 @@ describe("lid open and closed", () => {
           expect(inside, `${link.name} / ${other.name}`).toBe(false);
         }
       }
+    }
+  });
+
+  it("bends the end links just so far that the taut chain runs on straight out of them, without a kink", () => {
+    const a = LID_OPEN_ANGLE;
+    const turn = (p: { x: number; y: number; z: number }) => {
+      const dy = p.y - LID_HINGE.y;
+      const dz = p.z - LID_HINGE.z;
+      return {
+        x: p.x,
+        y: LID_HINGE.y + dy * Math.cos(a) + dz * Math.sin(a),
+        z: LID_HINGE.z - dy * Math.sin(a) + dz * Math.cos(a),
+      };
+    };
+    const links = BOX_PARTS.filter((p) => /^lid-chain-link-\d+$/.test(p.name));
+    const centre = (p: BoxPart) => {
+      if (p.kind !== "tube") throw new Error("a link is a tube");
+      const loop = p.points.slice(0, -1);
+      return loop.reduce(
+        (s, q) => ({ x: s.x + q.x / loop.length, y: s.y + q.y / loop.length, z: s.z + q.z / loop.length }),
+        {
+          x: 0,
+          y: 0,
+          z: 0,
+        },
+      );
+    };
+    const first = centre(links[0]);
+    const last = centre(links[links.length - 1]);
+    const d = { x: last.x - first.x, y: last.y - first.y, z: last.z - first.z };
+    const len = Math.hypot(d.x, d.y, d.z);
+    // how far a point lies off the line of the taut loose links
+    const off = (p: { x: number; y: number; z: number }): number => {
+      const s = ((p.x - first.x) * d.x + (p.y - first.y) * d.y + (p.z - first.z) * d.z) / len;
+      return Math.hypot(
+        p.x - first.x - (d.x * s) / len,
+        p.y - first.y - (d.y * s) / len,
+        p.z - first.z - (d.z * s) / len,
+      );
+    };
+    // the standing half of each end link lies on that line: its points no further off than the link is wide
+    for (const [name, open] of [
+      ["lid-chain-end-top", true],
+      ["lid-chain-end-bottom", false],
+    ] as const) {
+      const end = part(name);
+      if (end.kind !== "tube") throw new Error("a tube");
+      const screw = part(name.replace("end", "screw"));
+      const far = end.points
+        .map((p) => (open ? turn(p) : p))
+        .filter(
+          (p) =>
+            Math.hypot(
+              p.x - (open ? turn(screw.position) : screw.position).x,
+              p.y - (open ? turn(screw.position) : screw.position).y,
+              p.z - (open ? turn(screw.position) : screw.position).z,
+            ) > 1,
+        );
+      expect(far.length, name).toBeGreaterThan(3);
+      for (const p of far) expect(off(p), name).toBeLessThan(0.35);
+    }
+  });
+
+  it("screws each end of the chain on through its last link, bent in the middle", () => {
+    for (const [name, screwName, axis, sign] of [
+      ["lid-chain-end-top", "lid-chain-screw-top", "y", -1],
+      ["lid-chain-end-bottom", "lid-chain-screw-bottom", "z", -1],
+    ] as const) {
+      const end = part(name);
+      const screw = part(screwName);
+      if (end.kind !== "tube" || screw.kind !== "cylinder") throw new Error("a tube and a round head");
+      expect(end.material).toBe("metal");
+      expect(end.lid).toBe("open");
+      expect(end.swingsWithLid).toBe(screw.swingsWithLid);
+      // the surface it is screwed onto: where the head's wire meets it
+      const surface = screw.position[axis] - sign * (2 * end.radius + screw.length / 2);
+      const out = (p: { x: number; y: number; z: number }): number => sign * (p[axis] - surface);
+      // one half lies flat on the surface, the other rises off it (as steeply as the taut chain runs)
+      const flat = end.points.filter((p) => Math.abs(out(p) - end.radius) < 1e-6);
+      const standing = end.points.filter((p) => out(p) > end.radius + 0.1);
+      expect(flat.length).toBeGreaterThan(5);
+      expect(standing.length).toBeGreaterThan(5);
+      expect(Math.max(...end.points.map(out))).toBeGreaterThan(0.4);
+      // the screw goes through the flat half's eye: the head's middle inside the loop, its rim over the wire
+      const plane = (["x", "y", "z"] as const).filter((a) => a !== axis);
+      const nearest = Math.min(...flat.map((p) => Math.hypot(...plane.map((a) => p[a] - screw.position[a]))));
+      expect(nearest).toBeGreaterThan(0.1);
+      expect(nearest).toBeLessThan(screw.radius);
     }
   });
 
@@ -1953,8 +2288,9 @@ describe("lid open and closed", () => {
       expect(poses).toHaveLength(links.length);
       const from = topAt(a);
       // it hangs from the moving lid down to the board, every link in the chain's upright plane
-      expect(dist(poses[0].center, from), `${degrees}`).toBeLessThan(1.2);
-      expect(dist(poses[poses.length - 1].center, bottom), `${degrees}`).toBeLessThan(1.2);
+      // (from the bent end links' eyes, under two links' length from the screws)
+      expect(dist(poses[0].center, from), `${degrees}`).toBeLessThan(2.2);
+      expect(dist(poses[poses.length - 1].center, bottom), `${degrees}`).toBeLessThan(2.2);
       for (const p of poses) {
         // in the upright plane of its screws, or bent aside on the shelf: not past its end, not into the display
         expect(p.center.x).toBeLessThan(shelf.max.x);
@@ -2037,9 +2373,37 @@ describe("lid open and closed", () => {
         expect(partBounds(k).min.z, k.name).toBeLessThan(back.min.z);
       }
       expect(knuckles.filter((k) => k.swingsWithLid)).toHaveLength(1);
-      const screws = BOX_PARTS.filter((p) => p.name.startsWith(`lid-hinge-screw-${n}-`));
+      const screws = BOX_PARTS.filter(
+        (p) => /^lid-hinge-screw-\d+-\d+$/.test(p.name) && p.name.startsWith(`lid-hinge-screw-${n}-`),
+      );
       expect(screws).toHaveLength(4);
       expect(screws.filter((s) => s.swingsWithLid)).toHaveLength(2);
+    }
+  });
+
+  it("fastens the hinges and the chain with stainless Torx screws, their heads smaller than the box's", () => {
+    const heads = BOX_PARTS.filter((p) => /^(lid-hinge-screw-\d+-\d+|lid-chain-screw-(top|bottom))$/.test(p.name));
+    expect(heads.length).toBe(10);
+    const boxScrew = part("back-screw-1");
+    if (boxScrew.kind !== "cylinder") throw new Error("a screw head is round");
+    for (const head of heads) {
+      if (head.kind !== "cylinder") throw new Error("a screw head is round");
+      expect(head.material, head.name).toBe("stainless");
+      expect(head.radius, head.name).toBeLessThan(boxScrew.radius);
+      // its Torx recess on the head's outer face, smaller than the head, moving with it
+      const torx = part(`${head.name}-torx`);
+      expect(torx.material, torx.name).toBe("black");
+      expect(torx.swingsWithLid, torx.name).toBe(head.swingsWithLid);
+      const t = partBounds(torx);
+      const b = partBounds(head);
+      const axis = head.axis ?? "z";
+      const across = (["x", "y", "z"] as const).filter((a) => a !== axis);
+      for (const a of across) {
+        expect(t.max[a] - t.min[a], `${torx.name} ${a}`).toBeLessThan(2 * head.radius);
+        expect((t.min[a] + t.max[a]) / 2, `${torx.name} ${a}`).toBeCloseTo(head.position[a], 2);
+      }
+      // outside the head, on the face that shows
+      expect(t.max[axis] <= b.min[axis] + 1e-9 || t.min[axis] >= b.max[axis] - 1e-9, torx.name).toBe(true);
     }
   });
 
@@ -2147,10 +2511,86 @@ describe("lid open and closed", () => {
     expect(partBounds(part("inner-divider")).min.y).toBeCloseTo(drawerTop, 5);
   });
 
+  it("lets the mini PC's USB ports go into it: a hole with a metal rim and lining, the blue tongue inside", () => {
+    const pc = part("mini-pc");
+    if (pc.kind !== "flat") throw new Error("the PC is an outline with the ports' holes");
+    const body = partBounds(pc);
+    expect(pc.holes ?? []).toHaveLength(2);
+    for (const n of [1, 2]) {
+      const rim = partBounds(part(`mini-pc-usb-${n}`));
+      const floor = partBounds(part(`mini-pc-usb-floor-${n}`));
+      const tongue = partBounds(part(`mini-pc-usb-tongue-${n}`));
+      expect(part(`mini-pc-usb-${n}`).material).toBe("stainless");
+      expect(part(`mini-pc-usb-shell-${n}`).material).toBe("stainless");
+      // the thin metal starts a little down in the hole, not on the PC's top; the socket goes
+      // several millimeters down into it
+      expect(body.max.y - rim.max.y).toBeGreaterThan(0.03);
+      expect(body.max.y - rim.max.y).toBeLessThan(0.1);
+      const hole = (pc.holes ?? [])[n - 1];
+      const holeW = Math.max(...hole.map((p) => p.x)) - Math.min(...hole.map((p) => p.x));
+      expect(rim.max.x - rim.min.x).toBeLessThanOrEqual(holeW + 1e-9);
+      const shell = part(`mini-pc-usb-shell-${n}`);
+      if (shell.kind !== "flat") throw new Error("the shell is an outline with a hole");
+      const inner = shell.holes?.[0] ?? [];
+      const wall = (holeW - (Math.max(...inner.map((p) => p.x)) - Math.min(...inner.map((p) => p.x)))) / 2;
+      expect(wall).toBeLessThan(0.02);
+      expect(body.max.y - floor.max.y).toBeGreaterThan(0.6);
+      // the blue tongue stands on the socket's floor, inside it, below the top, along one side
+      expect(tongue.min.y).toBeCloseTo(floor.max.y, 5);
+      expect(tongue.max.y).toBeLessThan(body.max.y);
+      expect(tongue.max.y).toBeGreaterThan(body.max.y - 0.3);
+      const shellBounds = partBounds(shell);
+      expect(tongue.min.x).toBeGreaterThan(shellBounds.min.x);
+      expect(tongue.max.x).toBeLessThan(shellBounds.max.x);
+      expect(tongue.min.z).toBeGreaterThan(shellBounds.min.z);
+      expect(tongue.max.z).toBeLessThan(shellBounds.max.z);
+      expect(tongue.min.x - shellBounds.min.x).toBeGreaterThan(shellBounds.max.x - tongue.max.x);
+    }
+  });
+
+  it("locks the mini PC with a silver cylinder docked in the middle of its end, seen from above through the gap", () => {
+    const pc = partBounds(part("mini-pc"));
+    const front = innerFront();
+    const lock = part("mini-pc-lock");
+    if (lock.kind !== "cylinder") throw new Error("the lock is round");
+    expect(lock.material).toBe("chrome");
+    expect(lock.axis).toBe("z");
+    // only the cylinder: no cable, no key
+    expect(BOX_PARTS.filter((p) => p.name.startsWith("mini-pc-lock")).map((p) => p.name)).toEqual(["mini-pc-lock"]);
+    const b = partBounds(lock);
+    // on the PC's end towards the monitor, in the gap before the board there
+    expect(b.min.z).toBeCloseTo(pc.max.z, 5);
+    expect(b.max.z).toBeLessThan(front.min.z);
+    // in the middle of the PC's end across, a few centimeters below its top
+    expect(lock.position.x).toBeCloseTo((pc.min.x + pc.max.x) / 2, 5);
+    expect(pc.max.y - b.max.y).toBeGreaterThan(2);
+    expect(pc.max.y - b.max.y).toBeLessThan(4);
+    // nothing above it: the gap is open
+    const above = BOX_PARTS.filter(
+      (p) => !p.swingsWithLid && p.lid !== "open" && p.display !== "lid" && p.name !== "lid",
+    )
+      .map((p) => ({ name: p.name, b: partBounds(p) }))
+      .filter(({ b: o }) => o.min.y > b.max.y && o.min.x < lock.position.x && o.max.x > lock.position.x)
+      .filter(({ b: o }) => o.min.z < lock.position.z && o.max.z > lock.position.z);
+    expect(above.map((a) => a.name)).toEqual([]);
+  });
+
+  it("covers the mini PC's IR window with a black rubber cap standing a few millimeters proud", () => {
+    const ir = part("mini-pc-ir");
+    expect(ir.material).toBe("rubber");
+    const top = partBounds(part("mini-pc")).max.y;
+    const b = partBounds(ir);
+    expect(b.min.y).toBeCloseTo(top, 5);
+    expect(b.max.y - top).toBeGreaterThan(0.2);
+    expect(b.max.y - top).toBeLessThan(0.5);
+  });
+
   it("draws the mini PC as an Intel NUC 11 Essential standing on edge, its front with all ports facing up", () => {
-    const pc = cuboid("mini-pc");
+    const pc = part("mini-pc");
     // 135 x 115 x 36 mm, standing on its side: 36 mm across, 115 mm high, 135 mm long
-    expect(pc.size).toEqual({ w: 3.6, h: 11.5, d: 13.5 });
+    expect(extent("mini-pc").w).toBeCloseTo(3.6, 5);
+    expect(extent("mini-pc").h).toBeCloseTo(11.5, 5);
+    expect(extent("mini-pc").d).toBeCloseTo(13.5, 5);
     const body = partBounds(pc);
     const front = [
       "mini-pc-power",
