@@ -82,7 +82,25 @@ export type BoxMaterial =
   | "foam"
   | "bulb"
   | "pennantYellow"
-  | "lips";
+  | "lips"
+  | "tentWindow"
+  | "fridgeGlass"
+  | "tableWhite"
+  | "tarpGreen"
+  | "drapeGreen"
+  | "tableWood"
+  | "chickenBrown"
+  | "sausage"
+  | "fries"
+  | "signChicken"
+  | "signFood"
+  | "signRegister"
+  | "signDishes"
+  | "signDrinks"
+  | "signBeer"
+  | "signWood"
+  | "ledPanel"
+  | "gableClear";
 
 /** A point or size along the three axes. */
 export interface Vec3 {

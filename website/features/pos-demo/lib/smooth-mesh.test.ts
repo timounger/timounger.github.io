@@ -74,6 +74,27 @@ describe("smooth mesh", () => {
     for (const uses of edges.values()) expect(uses).toBe(2);
   });
 
+  it("keeps blended surfaces closed where their fillets bulge past the shapes' bounds", () => {
+    // a box and a ball side by side, flush with the box's side: the fillet bulges out sideways
+    const shapes: SmoothShape[] = [
+      { type: "box", centre: { x: 0, y: 0, z: 0 }, half: { x: 17, y: 7, z: 11 }, round: 5 },
+      { type: "cone", from: { x: -10, y: 1, z: 0 }, to: { x: -11, y: 1, z: -30 }, r: 7.6, rTo: 5.9 },
+    ];
+    for (const cell of [0.6, 0.7, 0.9]) {
+      const mesh = meshSmooth(shapes, 5, cell);
+      const edges = new Map<string, number>();
+      for (let t = 0; t < mesh.indices.length; t += 3) {
+        for (let e = 0; e < 3; e++) {
+          const a = mesh.indices[t + e];
+          const b = mesh.indices[t + ((e + 1) % 3)];
+          const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+          edges.set(key, (edges.get(key) ?? 0) + 1);
+        }
+      }
+      expect([...edges.values()].filter((uses) => uses !== 2)).toEqual([]);
+    }
+  });
+
   it("bounds the shapes", () => {
     const b = shapesBounds([
       SPHERE,

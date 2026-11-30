@@ -345,15 +345,18 @@ function sampleField(distance: (p: Point) => number, origin: Point, n: Point, ce
  */
 export function meshSmooth(shapes: readonly SmoothShape[], blend: number, cell: number): SmoothMesh {
   const bounds = shapesBounds(shapes);
+  // the fillets bulge up to a quarter of their width past the shapes, and the surface must
+  // stay off the grid's edge, or it is cut open there
+  const margin = Math.ceil((blend * FILLET) / cell) + PADDING;
   const origin = {
-    x: bounds.min.x - PADDING * cell,
-    y: bounds.min.y - PADDING * cell,
-    z: bounds.min.z - PADDING * cell,
+    x: bounds.min.x - margin * cell,
+    y: bounds.min.y - margin * cell,
+    z: bounds.min.z - margin * cell,
   };
   const n = {
-    x: Math.ceil((bounds.max.x - bounds.min.x) / cell) + 2 * PADDING + 1,
-    y: Math.ceil((bounds.max.y - bounds.min.y) / cell) + 2 * PADDING + 1,
-    z: Math.ceil((bounds.max.z - bounds.min.z) / cell) + 2 * PADDING + 1,
+    x: Math.ceil((bounds.max.x - bounds.min.x) / cell) + 2 * margin + 1,
+    y: Math.ceil((bounds.max.y - bounds.min.y) / cell) + 2 * margin + 1,
+    z: Math.ceil((bounds.max.z - bounds.min.z) / cell) + 2 * margin + 1,
   };
   const index = (i: number, j: number, k: number): number => i + n.x * (j + n.y * k);
   const distance = fastDistance(shapes, blend);

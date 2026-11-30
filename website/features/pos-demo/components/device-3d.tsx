@@ -50,8 +50,12 @@ import { meshSmooth, POINT_SIZE } from "../lib/smooth-mesh";
 import {
   FESTIVAL_CAMERA_REACH,
   FESTIVAL_FRAME_PARTS,
+  FESTIVAL_PAN,
   FESTIVAL_PARTS,
+  FESTIVAL_POWER_PARTS,
+  FESTIVAL_REPEATS,
   FESTIVAL_SHADOW_CASTERS,
+  holdCameraInTent,
 } from "../lib/festival-scene";
 import { type Lang } from "../types";
 
@@ -75,7 +79,8 @@ const BOX_ID_IMAGE = "/img/sign_box_id.webp";
 const CAMERA = {
   fov: 35,
   near: 0.5,
-  far: 2000,
+  // far enough to see the stage at the far end of the festival tent
+  far: 6000,
   direction: { x: 0.55, y: 0.35, z: 1 },
   // in the festival tent from the front right, past the person to the monitor
   festivalDirection: { x: 1, y: 0.55, z: 0.7 },
@@ -370,7 +375,11 @@ function withGrain(geometry: THREE.BufferGeometry, axis: Axis): THREE.BufferGeom
 function createGeometry(part: BoxPart): THREE.BufferGeometry {
   const geometry = createShape(part);
   // Wood shows its grain, along the way it runs
-  const wood = part.material === "wood" || part.material === "spruce" || part.material === "varnished";
+  const wood =
+    part.material === "wood" ||
+    part.material === "spruce" ||
+    part.material === "varnished" ||
+    part.material === "tableWood";
   const grained = wood ? withGrain(geometry, grainAxis(part)) : geometry;
   return part.material === "varnished" ? withVarnish(grained) : grained;
 }
@@ -530,6 +539,33 @@ const EPSON_LABEL: Lettering = {
   runs: [{ text: "EPSON", font: "bold 44px Arial, sans-serif" }],
   turned: true,
 };
+
+/** What the wooden signs over the food counter and the drinks bar say. */
+const HANGING_SIGNS = {
+  signChicken: "1/2 Hähnchen",
+  signFood: "Essen",
+  signRegister: "Kasse",
+  signDishes: "Geschirrrückgabe",
+  signDrinks: "Getränke",
+  signBeer: "Bier",
+} as const;
+
+/** One of the wooden signs over the counter and the bar. */
+type HangingSign = keyof typeof HANGING_SIGNS;
+
+/** Look of the wooden signs (canvas pixels): dark letters burnt into light wood. */
+const WOODEN_SIGN = { width: 512, height: 128, plate: "#c8955a", color: "#3a210f", font: "bold 72px Georgia, serif" };
+
+/**
+ * The lettering of a wooden sign.
+ *
+ * @param text - what it says
+ * @returns its lettering
+ */
+function woodenSign(text: string): Lettering {
+  const { width, height, plate, color, font } = WOODEN_SIGN;
+  return { width, height, plate, color, runs: [{ text, font }] };
+}
 
 /** The "Safescan" label on the drawer: silver plate, "Safe" bold and "scan" regular. */
 const SAFESCAN_LABEL: Lettering = {
@@ -1122,6 +1158,8 @@ function createSumupLogoTexture(): THREE.CanvasTexture {
 
 /** The textures the materials are made of. */
 interface Textures {
+  /** The wooden signs over the food counter and the drinks bar, by what they say. */
+  hangingSigns: Record<HangingSign, THREE.Texture>;
   /** Screen of the SumUp Solo. */
   sumupScreen: THREE.Texture;
   /** SumUp logo on the Solo's cradle. */
@@ -1254,6 +1292,46 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     // and out), its wooden floor, the beer in the mugs, the string lights' glowing bulbs, the bunting
     skin: new THREE.MeshStandardMaterial({ color: 0xe2b08e, roughness: 0.7 }),
     lips: new THREE.MeshStandardMaterial({ color: 0xa8585a, roughness: 0.6 }),
+    // the tent's windows: clear plastic with the daylight behind it
+    tentWindow: new THREE.MeshStandardMaterial({
+      color: 0xcfe0ee,
+      emissive: 0x9cc0dc,
+      emissiveIntensity: 0.35,
+      roughness: 0.15,
+    }),
+    fridgeGlass: new THREE.MeshStandardMaterial({
+      color: 0x9fc4dc,
+      emissive: 0x6f9fc0,
+      emissiveIntensity: 0.5,
+      roughness: 0.1,
+    }),
+    // the white folding tables behind the food counter
+    tableWhite: new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.5 }),
+    // the beer tables' boards: spruce, a little darker than the box's
+    tableWood: new THREE.MeshStandardMaterial({ map: textures.spruce, color: 0xb98a5a, roughness: 0.8 }),
+    chickenBrown: new THREE.MeshStandardMaterial({ color: 0xa8571c, roughness: 0.5 }),
+    sausage: new THREE.MeshStandardMaterial({ color: 0x8a3b1e, roughness: 0.45 }),
+    fries: new THREE.MeshStandardMaterial({ color: 0xf2c14e, roughness: 0.7 }),
+    signChicken: new THREE.MeshStandardMaterial({ map: textures.hangingSigns.signChicken, roughness: 0.8 }),
+    signFood: new THREE.MeshStandardMaterial({ map: textures.hangingSigns.signFood, roughness: 0.8 }),
+    signRegister: new THREE.MeshStandardMaterial({ map: textures.hangingSigns.signRegister, roughness: 0.8 }),
+    signDishes: new THREE.MeshStandardMaterial({ map: textures.hangingSigns.signDishes, roughness: 0.8 }),
+    signDrinks: new THREE.MeshStandardMaterial({ map: textures.hangingSigns.signDrinks, roughness: 0.8 }),
+    signBeer: new THREE.MeshStandardMaterial({ map: textures.hangingSigns.signBeer, roughness: 0.8 }),
+    // the signs' plain boards, the tent's folding LED lamps, the clear gable over the kitchen
+    signWood: new THREE.MeshStandardMaterial({ color: 0xc8955a, roughness: 0.8 }),
+    ledPanel: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6e0, emissiveIntensity: 2 }),
+    gableClear: new THREE.MeshStandardMaterial({
+      color: 0xeef6ff,
+      roughness: 0.1,
+      transparent: true,
+      opacity: 0.25,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+    // the green tarp over the food counter and the green cloth threaded along the tent's rafters
+    tarpGreen: new THREE.MeshStandardMaterial({ color: 0x2f6b3a, roughness: 0.8 }),
+    drapeGreen: new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.9 }),
     hair: new THREE.MeshStandardMaterial({ color: 0x4a3222, roughness: 0.9 }),
     shirt: new THREE.MeshStandardMaterial({ color: 0x3f6fa8, roughness: 0.85 }),
     trousers: new THREE.MeshStandardMaterial({ color: 0x2b3445, roughness: 0.85 }),
@@ -1310,8 +1388,12 @@ function setShadowExtent(key: THREE.DirectionalLight, extent: number): void {
   key.shadow.camera.updateProjectionMatrix();
 }
 
-/** The attributes merged geometries keep: all of them have these. */
-const MERGED_ATTRIBUTES = new Set(["position", "normal", "uv"]);
+/**
+ * The attributes merged geometries keep: all of them have position, normal and
+ * uv; the varnished boards also their tint as colors (all parts of one look
+ * have it or none).
+ */
+const MERGED_ATTRIBUTES = new Set(["position", "normal", "uv", "color"]);
 
 /**
  * A part's geometry moved and turned to where the part is, ready to be merged
@@ -1339,6 +1421,34 @@ function placedGeometry(part: BoxPart): THREE.BufferGeometry {
   return geometry;
 }
 
+/**
+ * Parts merged into one geometry per look (and per whether they cast shadows),
+ * so they take only a few draw calls.
+ *
+ * @param parts - the parts
+ * @param castsShadow - names of the parts that cast shadows
+ * @returns a geometry for each look
+ */
+function mergeByLook(
+  parts: readonly BoxPart[],
+  castsShadow: ReadonlySet<string>,
+): { material: BoxMaterial; castShadow: boolean; geometry: THREE.BufferGeometry }[] {
+  const batches = new Map<string, { material: BoxMaterial; castShadow: boolean; pieces: THREE.BufferGeometry[] }>();
+  for (const part of parts) {
+    const castShadow = castsShadow.has(part.name);
+    const key = `${part.material}:${castShadow}`;
+    const batch = batches.get(key) ?? { material: part.material, castShadow, pieces: [] };
+    batches.set(key, batch);
+    batch.pieces.push(placedGeometry(part));
+  }
+  return [...batches.values()].map(({ material, castShadow, pieces }) => {
+    const geometry = mergeGeometries(pieces);
+    for (const piece of pieces) piece.dispose();
+    if (!geometry) throw new Error(`festival parts in ${material} do not fit together`);
+    return { material, castShadow, geometry };
+  });
+}
+
 /** Where the camera looks and how far it may go: at the box alone, or in the festival tent. */
 interface Framing {
   /** The point it turns about at the start. */
@@ -1351,8 +1461,10 @@ interface Framing {
   panMin: THREE.Vector3;
   /** See {@link Framing.panMin}. */
   panMax: THREE.Vector3;
-  /** Farthest the camera may be from the target (inside the tent). */
+  /** Farthest the camera may be from the target. */
   reach: number;
+  /** Where the camera may be, for one it would move to (in the festival tent: inside it). */
+  hold: (p: Vec3) => Vec3;
 }
 
 /**
@@ -1361,9 +1473,19 @@ interface Framing {
  * @param parts - the parts to show
  * @param direction - from where to look at them
  * @param reach - farthest the camera may be from them
+ * @param hold - where the camera may be, for one it would move to
+ * @param pan - where the point turned about may be moved (otherwise a little past the parts)
+ * @param pan.min - its smallest corner
+ * @param pan.max - its largest corner
  * @returns the framing
  */
-function createFraming(parts: readonly BoxPart[], direction: Vec3, reach: number): Framing {
+function createFraming(
+  parts: readonly BoxPart[],
+  direction: Vec3,
+  reach: number,
+  hold: (p: Vec3) => Vec3 = (p) => p,
+  pan?: { min: Vec3; max: Vec3 },
+): Framing {
   const bounds = modelBounds(parts);
   const min = new THREE.Vector3(bounds.min.x, bounds.min.y, bounds.min.z);
   const max = new THREE.Vector3(bounds.max.x, bounds.max.y, bounds.max.z);
@@ -1374,9 +1496,10 @@ function createFraming(parts: readonly BoxPart[], direction: Vec3, reach: number
     target: new THREE.Vector3().addVectors(min, max).multiplyScalar(1 / 2),
     radius: size.length() / 2,
     direction: new THREE.Vector3(direction.x, direction.y, direction.z).normalize(),
-    panMin: min.clone().sub(margin),
-    panMax: max.clone().add(margin),
+    panMin: pan ? new THREE.Vector3(pan.min.x, pan.min.y, pan.min.z) : min.clone().sub(margin),
+    panMax: pan ? new THREE.Vector3(pan.max.x, pan.max.y, pan.max.z) : max.clone().add(margin),
     reach,
+    hold,
   };
 }
 
@@ -1566,11 +1689,21 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const braid = createBraidTexture();
     const sumupScreen = createSumupScreenTexture();
     const sumupLogo = createSumupLogoTexture();
+    const sign = (which: HangingSign): THREE.CanvasTexture => createLetteringTexture(woodenSign(HANGING_SIGNS[which]));
+    const hangingSigns: Record<HangingSign, THREE.Texture> = {
+      signChicken: sign("signChicken"),
+      signFood: sign("signFood"),
+      signRegister: sign("signRegister"),
+      signDishes: sign("signDishes"),
+      signDrinks: sign("signDrinks"),
+      signBeer: sign("signBeer"),
+    };
     const materials = createMaterials({
       felt,
       braid,
       sumupScreen,
       sumupLogo,
+      hangingSigns,
       screen,
       nfcMark,
       acsLogo,
@@ -1731,6 +1864,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       const inside = displayStandsInside(motions.lid.open > 0, motions.holder.open === 1);
       for (const { mesh, state } of displayMeshes) mesh.visible = state === (inside ? "inside" : "lid");
     };
+    // Whether the festival tent is shown, and there the register's cable to the power strip
+    let festivalOn = false;
+    let festivalPower: THREE.Group | null = null;
     const motions: Record<Openable, Motion> = {
       printer: {
         open: startAt("printer"),
@@ -1780,10 +1916,13 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           const way = moving ? powerCableAt(progress) : null;
           movingCable.show(way?.points ?? null);
           const plug = way?.plug ?? { x: 0, y: 0, z: 0 };
+          if (festivalPower) festivalPower.visible = festivalOn && progress === 0;
           for (const { mesh, state, at, isCable } of cableMeshes) {
             // on its way, the plug that lies out is carried along
             const carried = moving && state === "out" && !isCable;
-            mesh.visible = moving ? carried : state === (progress === 0 ? "out" : "stowed");
+            // in the festival tent the cable that lies out runs to the power strip under the table instead
+            const shown = moving ? carried : state === (progress === 0 ? "out" : "stowed");
+            mesh.visible = shown && !(festivalOn && state === "out" && !moving);
             if (carried) mesh.position.set(at.x + plug.x, at.y + plug.y, at.z + plug.z);
             else mesh.position.set(at.x, at.y, at.z);
           }
@@ -1841,32 +1980,47 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
 
     // The box alone, or in the festival tent (built the first time it is shown)
     const boxFraming = createFraming(BOX_PARTS, CAMERA.direction, Infinity);
-    const festivalFraming = createFraming(FESTIVAL_FRAME_PARTS, CAMERA.festivalDirection, FESTIVAL_CAMERA_REACH);
+    const festivalFraming = createFraming(
+      FESTIVAL_FRAME_PARTS,
+      CAMERA.festivalDirection,
+      FESTIVAL_CAMERA_REACH,
+      holdCameraInTent,
+      FESTIVAL_PAN,
+    );
     let framing = boxFraming;
     let festival: THREE.Group | null = null;
     const buildFestival = (): THREE.Group => {
       const group = new THREE.Group();
       // Its many parts merged by look, so they take only a few draw calls; only the parts near
       // the box cast shadows, so the tent's roof does not darken the scene
-      const batches = new Map<string, { material: BoxMaterial; castShadow: boolean; pieces: THREE.BufferGeometry[] }>();
-      for (const part of FESTIVAL_PARTS) {
-        const castShadow = FESTIVAL_SHADOW_CASTERS.has(part.name);
-        const key = `${part.material}:${castShadow}`;
-        const batch = batches.get(key) ?? { material: part.material, castShadow, pieces: [] };
-        batches.set(key, batch);
-        batch.pieces.push(placedGeometry(part));
-      }
-      for (const { material, castShadow, pieces } of batches.values()) {
-        const merged = mergeGeometries(pieces);
-        for (const piece of pieces) piece.dispose();
-        if (!merged) throw new Error(`festival parts in ${material} do not fit together`);
-        geometries.push(merged);
-        const mesh = new THREE.Mesh(merged, materials[material]);
+      for (const { material, castShadow, geometry } of mergeByLook(FESTIVAL_PARTS, FESTIVAL_SHADOW_CASTERS)) {
+        geometries.push(geometry);
+        const mesh = new THREE.Mesh(geometry, materials[material]);
         mesh.castShadow = castShadow;
         mesh.receiveShadow = true;
         group.add(mesh);
       }
+      // What stands many times alike (the beer table sets, the bar's tables, the registers) is drawn once
+      // and repeated where each copy stands
+      const at = new THREE.Matrix4();
+      for (const repeat of FESTIVAL_REPEATS) {
+        for (const { material, geometry } of mergeByLook(repeat.parts, new Set())) {
+          geometries.push(geometry);
+          const mesh = new THREE.InstancedMesh(geometry, materials[material], repeat.at.length);
+          repeat.at.forEach((p, i) => mesh.setMatrixAt(i, at.makeRotationY(p.turn ?? 0).setPosition(p.x, p.y, p.z)));
+          mesh.computeBoundingSphere();
+          mesh.receiveShadow = true;
+          group.add(mesh);
+        }
+      }
       scene.add(group);
+      // the register's cable plugged into the power strip under the table, shown only in the tent
+      festivalPower = new THREE.Group();
+      for (const { material, geometry } of mergeByLook(FESTIVAL_POWER_PARTS, new Set())) {
+        geometries.push(geometry);
+        festivalPower.add(new THREE.Mesh(geometry, materials[material]));
+      }
+      scene.add(festivalPower);
       return group;
     };
 
@@ -1904,7 +2058,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       camera.position.copy(framing.direction).multiplyScalar(distance).add(framing.target);
       controls.target.copy(framing.target);
       controls.minDistance = distance * ORBIT.minZoom;
-      controls.maxDistance = Math.min(distance * ORBIT.maxZoom, framing.reach);
+      // in the festival tent as far as the tent allows (the camera is held inside it)
+      controls.maxDistance = Number.isFinite(framing.reach) ? framing.reach : distance * ORBIT.maxZoom;
       controls.update();
     };
 
@@ -1916,6 +2071,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     showFestivalRef.current = (on) => {
       if (on && !festival) festival = buildFestival();
       if (festival) festival.visible = on;
+      festivalOn = on;
+      motions.cable.show();
       // the tent has its own floor; the box's shadow falls on the table
       floor.visible = !on;
       setShadowExtent(keyLight, on ? LIGHT.festivalShadowExtent : LIGHT.shadowExtent);
@@ -1962,6 +2119,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       }
       controls.target.clamp(framing.panMin, framing.panMax);
       controls.update();
+      // in the festival tent the camera stays inside it
+      const held = framing.hold(camera.position);
+      camera.position.set(held.x, held.y, held.z);
       renderer.render(scene, camera);
       // the first picture is there: the loading screen can go
       if (!firstDrawn) {
@@ -1999,6 +2159,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       braid.dispose();
       sumupScreen.dispose();
       sumupLogo.dispose();
+      for (const texture of Object.values(hangingSigns)) texture.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       resetRef.current = () => undefined;
