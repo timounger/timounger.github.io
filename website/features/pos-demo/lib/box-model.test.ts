@@ -73,7 +73,7 @@ const PRINTER_HOUSING = BOX_PARTS.filter((p) => p.name.startsWith("printer-skin-
 );
 
 /** Parts of the holder the printer is mounted on (not part of the printer itself). */
-const PRINTER_HOLDER = ["printer-side-board", "printer-board", "printer-sign"];
+const PRINTER_HOLDER = ["printer-side-board", "printer-board", "printer-sign", "printer-laminate"];
 
 /**
  * Bounds of the whole printer: housing, feet and controls, without its holder.
@@ -328,6 +328,26 @@ function innerFront(): ReturnType<typeof partBounds> {
   return modelBounds(BOX_PARTS.filter((p) => p.name === "inner-front" || p.name.startsWith("inner-front-top-")));
 }
 
+/**
+ * Checks that a sign lies on a clear laminate (named `name`) like the Box ID
+ * card's: a narrow margin all round, the sign right on its face.
+ *
+ * @param sign - the sign's bounds
+ * @param name - the laminate's part
+ */
+function expectLaminated(sign: Bounds, name: string): void {
+  const laminate = part(name);
+  expect(laminate.material, name).toBe("laminate");
+  const l = partBounds(laminate);
+  const card = partBounds(part("box-id-laminate"));
+  expect(l.max.z - l.min.z, name).toBeCloseTo(card.max.y - card.min.y, 5);
+  expect(sign.max.z, name).toBeCloseTo(l.min.z, 5);
+  const margin = partBounds(part("box-id-laminate")).max.x - partBounds(part("box-id-sign")).max.x;
+  for (const m of [sign.min.x - l.min.x, l.max.x - sign.max.x, sign.min.y - l.min.y, l.max.y - sign.max.y]) {
+    expect(m, name).toBeCloseTo(margin, 5);
+  }
+}
+
 describe("BOX_PARTS", () => {
   it("has unique part names", () => {
     const names = BOX_PARTS.map((p) => p.name);
@@ -354,7 +374,7 @@ describe("BOX_PARTS", () => {
     expect(profile("side-right").thickness).toBeCloseTo(1.8);
     expect(cuboid("lid").size.h).toBeCloseTo(1.8);
     expect(cuboid("back-wall").size.d).toBeCloseTo(1.8);
-    expect(cuboid("middle-board").size.h).toBeCloseTo(1.8);
+    expect(extent("middle-board").h).toBeCloseTo(1.8);
     expect(extent("foot-front").h).toBeCloseTo(1.8);
     expect(cuboid("printer-board").size.d).toBeCloseTo(1.8);
     expect(profile("printer-side-board").thickness).toBeCloseTo(1.8);
@@ -644,6 +664,28 @@ describe("BOX_PARTS", () => {
     }
   });
 
+  it("lays the two blocks half over the notch, reaching back over it, so the monitor stand's foot cannot lift out", () => {
+    const board = part("middle-board");
+    if (board.kind !== "flat") throw new Error("the narrow board is no flat part");
+    const foot = partBounds(part("monitor-stand-base"));
+    const b = partBounds(board);
+    // the notch across, where it meets the board's back face
+    const back = board.outline.filter((q) => Math.abs(q.z + board.position.z - b.min.z) < 0.01 && Math.abs(q.x) < 15);
+    const notch = Math.max(...back.map((q) => Math.abs(q.x)));
+    for (const name of ["monitor-block-left", "monitor-block-right"]) {
+      const block = partBounds(part(name));
+      const w = block.max.x - block.min.x;
+      // half of it over the notch
+      const over = Math.min(block.max.x, notch) - Math.max(block.min.x, -notch);
+      expect(over, name).toBeCloseTo(w / 2, 1);
+      // reaching back over the notch and a little past the board's back face, above the foot
+      expect(block.min.z, name).toBeLessThan(b.min.z);
+      expect(b.min.z - block.min.z, name).toBeLessThan(1.5);
+      expect(block.max.z, name).toBeGreaterThan(foot.max.z);
+      expect(block.min.y, name).toBeGreaterThan(foot.max.y);
+    }
+  });
+
   it("keeps the monitor behind the front edge of the side walls", () => {
     expect(partBounds(part("monitor")).max.z).toBeLessThanOrEqual(partBounds(part("side-left")).max.z);
   });
@@ -698,7 +740,7 @@ describe("BOX_PARTS", () => {
   it("tells the framed app view the sizes of the box seen from the front, as the parts have them", () => {
     expect(FRONT_VIEW.board).toBeCloseTo(extent("foot-front").h, 5);
     expect(FRONT_VIEW.board).toBeCloseTo(cuboid("lid").size.h, 5);
-    expect(FRONT_VIEW.board).toBeCloseTo(cuboid("middle-board").size.h, 5);
+    expect(FRONT_VIEW.board).toBeCloseTo(extent("middle-board").h, 5);
     expect(FRONT_VIEW.board).toBeCloseTo(profile("side-left").thickness, 5);
     const left = partBounds(part("side-left"));
     const right = partBounds(part("side-right"));
@@ -780,6 +822,197 @@ describe("BOX_PARTS", () => {
     expect(logo.material).toBe("sumupLogo");
     expect(logo.position.z).toBeGreaterThan(cradle.max.z);
     expect(logo.position.y).toBeLessThan(heightAt(front));
+  });
+
+  it("gives the monitor stand a trapezoid foot reaching into notches in the narrow board in front and the board behind", () => {
+    const foot = part("monitor-stand-base");
+    if (foot.kind !== "flat") throw new Error("the foot is no flat part");
+    const b = partBounds(foot);
+    // 1.5 cm high, 20.5 cm deep, 16.5 cm wide in front, 21.5 cm behind
+    expect(b.max.y - b.min.y).toBeCloseTo(1.5, 5);
+    expect(b.max.z - b.min.z).toBeCloseTo(20.5, 5);
+    const widthAt = (z: number): number => {
+      const xs = foot.outline.filter((p) => Math.abs(p.z + foot.position.z - z) < 0.01).map((p) => p.x);
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    expect(widthAt(b.max.z)).toBeCloseTo(16.5, 5);
+    expect(widthAt(b.min.z)).toBeCloseTo(21.5, 5);
+    // about as far into the board behind as into the narrow board in front
+    const behind = partBounds(part("inner-front"));
+    const front = partBounds(part("middle-board"));
+    const intoBehind = behind.max.z - b.min.z;
+    const intoFront = b.max.z - front.min.z;
+    expect(intoBehind).toBeGreaterThan(0.3);
+    expect(intoFront).toBeGreaterThan(0.3);
+    expect(Math.abs(intoBehind - intoFront)).toBeLessThan(0.2);
+    // the stand's lower hinge stands on the foot
+    const hinge = partBounds(part("monitor-stand-hinge-lower"));
+    expect(hinge.min.z).toBeGreaterThan(b.min.z);
+    expect(hinge.max.z).toBeLessThan(b.max.z);
+    expect(hinge.min.y).toBeCloseTo(b.max.y, 5);
+    // the narrow board in front: a notch from top to bottom, only as deep as the foot reaches in, its
+    // sides slanting with the foot's (seen from above a long, flat trapezoid)
+    const board = part("middle-board");
+    if (board.kind !== "flat") throw new Error("the narrow board is no flat part");
+    expect(front.max.y - front.min.y).toBeCloseTo(1.8, 5);
+    const inPlan = (x: number, z: number): boolean => {
+      const px = x - board.position.x;
+      const pz = z - board.position.z;
+      let hit = false;
+      const o = board.outline;
+      for (let i = 0, j = o.length - 1; i < o.length; j = i++) {
+        const crosses = o[i].z > pz !== o[j].z > pz;
+        if (crosses && px < ((o[j].x - o[i].x) * (pz - o[i].z)) / (o[j].z - o[i].z) + o[i].x) hit = !hit;
+      }
+      return hit;
+    };
+    // no wood where the foot reaches in, wood right in front of its tip and beside it
+    const tip = b.max.z;
+    const mid = (front.min.z + tip) / 2;
+    const halfAt = (z: number): number =>
+      widthAt(b.min.z) / 2 + ((widthAt(b.max.z) - widthAt(b.min.z)) / 2) * ((z - b.min.z) / (b.max.z - b.min.z));
+    for (const x of [-halfAt(mid) + 0.05, 0, halfAt(mid) - 0.05]) expect(inPlan(x, mid)).toBe(false);
+    expect(inPlan(0, tip + 0.2)).toBe(true);
+    expect(inPlan(-halfAt(mid) - 0.5, mid)).toBe(true);
+    expect(inPlan(halfAt(mid) + 0.5, mid)).toBe(true);
+    // the notch's depth is just the foot's reach
+    const deepest = Math.max(...board.outline.filter((q) => Math.abs(q.x) < 9).map((q) => q.z + board.position.z));
+    expect(deepest).toBeCloseTo(tip, 1);
+  });
+
+  it("notches the board between monitor and room for the monitor stand's foot, a half circle for the power cable, the rolls on the foot", () => {
+    const board = part("inner-front");
+    if (board.kind !== "section") throw new Error("the board towards the monitor is no section");
+    const base = partBounds(part("monitor-stand-base"));
+    const b = partBounds(board);
+    // the foot reaches back under the rolls into the board, not through it
+    expect(base.min.z).toBeLessThan(b.max.z - 0.5);
+    expect(base.min.z).toBeGreaterThan(b.min.z);
+    // whether a point across (x) and up (y) lies in the board's outline
+    const inside = (x: number, y: number): boolean => {
+      const px = x - board.position.x;
+      const py = y - board.position.y;
+      let hit = false;
+      const o = board.outline;
+      for (let i = 0, j = o.length - 1; i < o.length; j = i++) {
+        const crosses = o[i].y > py !== o[j].y > py;
+        if (crosses && px < ((o[j].x - o[i].x) * (py - o[i].y)) / (o[j].y - o[i].y) + o[i].x) hit = !hit;
+      }
+      return hit;
+    };
+    // no wood where the foot is, wood beside the notch and above it
+    for (const x of [base.min.x + 0.1, 0, base.max.x - 0.1]) {
+      for (const y of [base.min.y + 0.05, base.max.y - 0.05]) expect(inside(x, y)).toBe(false);
+    }
+    expect(inside(base.min.x - 1, base.min.y + 0.1)).toBe(true);
+    expect(inside(base.max.x + 1, base.min.y + 0.1)).toBe(true);
+    expect(inside(0, base.max.y + 3)).toBe(true);
+    // the half circle up from the notch's middle for the power cable
+    // a good bit larger: about 3 cm across
+    const above = base.max.y + 0.3;
+    expect(inside(0, above)).toBe(false);
+    expect(inside(0, base.max.y + 1.2)).toBe(false);
+    expect(inside(-1.2, above)).toBe(false);
+    expect(inside(-2.2, above)).toBe(true);
+    expect(inside(2.2, above)).toBe(true);
+    // the spare rolls lie on the foot, raised by the mains cable running under them
+    const rolls = BOX_PARTS.filter((p) => /^paper-roll-\d+$/.test(p.name)).map(partBounds);
+    const lowest = Math.min(...rolls.map((r) => r.min.y));
+    const cable = part("mains-inside");
+    if (cable.kind !== "tube") throw new Error("the mains cable inside is no tube");
+    expect(lowest).toBeCloseTo(base.max.y + 2 * cable.radius, 5);
+  });
+
+  it("leads the mains cable from the side hole under the rolls through the half circle to a power strip with three sockets", () => {
+    const cable = part("mains-inside");
+    const outside = part("power-cable");
+    if (cable.kind !== "tube" || outside.kind !== "tube") throw new Error("the cables are tubes");
+    const r = cable.radius;
+    expect(r).toBe(outside.radius);
+    // it starts where the cable outside comes in through the side wall
+    expect(cable.points[0]).toEqual(outside.points[0]);
+    // under the spare rolls: wherever it runs below them, it stays below their bottom
+    const rolls = BOX_PARTS.filter((p) => /^paper-roll-\d+$/.test(p.name)).map(partBounds);
+    const rollsBottom = Math.min(...rolls.map((b) => b.min.y));
+    const gap = { min: partBounds(part("inner-front")).max.z, max: Math.max(...rolls.map((b) => b.max.z)) };
+    const underRolls = cable.points.filter((q) => q.z > gap.min && q.z < gap.max);
+    expect(underRolls.length).toBeGreaterThan(2);
+    for (const q of underRolls) expect(q.y + r).toBeLessThanOrEqual(rollsBottom + 0.01);
+    // through the half circle: where it crosses the board, in the middle, above the foot
+    const board = partBounds(part("inner-front"));
+    const foot = partBounds(part("monitor-stand-base"));
+    const crossing = cable.points.filter((q) => q.z < board.max.z && q.z > board.min.z);
+    expect(crossing.length).toBeGreaterThan(0);
+    for (const q of crossing) {
+      expect(Math.abs(q.x) + r).toBeLessThan(1.5);
+      expect(q.y - r).toBeGreaterThanOrEqual(foot.max.y - 0.01);
+      expect(q.y + r).toBeLessThan(foot.max.y + 1.5);
+    }
+    // into the power strip lying in the left part of the room, between the mini PC and the divider
+    const strip = partBounds(part("mains-strip"));
+    const divider = partBounds(part("inner-divider"));
+    const pc = partBounds(part("mini-pc-stand"));
+    expect(strip.min.y).toBeCloseTo(partBounds(part("drawer")).max.y, 5);
+    // lying right against the board towards the monitor, its left end against the mini PC's block
+    expect(strip.max.z).toBeCloseTo(board.min.z, 5);
+    expect(strip.min.x).toBeCloseTo(pc.max.x, 5);
+    expect(strip.max.z).toBeGreaterThan(pc.max.z);
+    expect(strip.min.z).toBeLessThan(pc.max.z);
+    expect(strip.max.x).toBeLessThan(divider.min.x);
+    const end = cable.points[cable.points.length - 1];
+    // into its end through the strain relief
+    const relief = partBounds(part("mains-strip-relief"));
+    expect(relief.min.x).toBeCloseTo(strip.max.x, 5);
+    expect(end.x).toBeCloseTo(relief.max.x, 5);
+    expect(end.z).toBeGreaterThan(strip.min.z);
+    expect(end.z).toBeLessThan(strip.max.z);
+    // black, with three German (Schuko) sockets: each a round recess in its top with two pin holes
+    // across the strip's length and two earthing clips on its walls
+    const body = part("mains-strip");
+    expect(body.material).toBe("black");
+    if (body.kind !== "flat") throw new Error("the strip is no flat part");
+    expect(body.holes?.length).toBe(3);
+    const sockets = BOX_PARTS.filter((p) => /^mains-strip-socket-\d$/.test(p.name));
+    expect(sockets.length).toBe(3);
+    for (const [i, socket] of sockets.entries()) {
+      const s = partBounds(socket);
+      const name = `mains-strip-socket-${i + 1}`;
+      // the recess: its floor below the strip's top, about 3.9 cm across
+      expect(strip.max.y - s.max.y, name).toBeGreaterThan(1);
+      expect(s.max.x - s.min.x, name).toBeCloseTo(3.9, 1);
+      expect(s.min.x).toBeGreaterThanOrEqual(strip.min.x);
+      expect(s.max.x).toBeLessThanOrEqual(strip.max.x);
+      const pins = BOX_PARTS.filter((p) => p.name.startsWith(`${name}-pin-`)).map(partBounds);
+      expect(pins.length, name).toBe(2);
+      const apart = Math.abs((pins[0].min.x + pins[0].max.x) / 2 - (pins[1].min.x + pins[1].max.x) / 2);
+      expect(apart, name).toBeCloseTo(1.9, 1);
+      for (const pin of pins) expect(pin.max.y).toBeCloseTo(s.max.y, 1);
+      const clips = BOX_PARTS.filter((p) => p.name.startsWith(`${name}-earth-`));
+      expect(clips.length, name).toBe(2);
+      for (const clip of clips) expect(clip.material).toBe("stainless");
+    }
+  });
+
+  it("stands the stand's arm straight up from a lower hinge further back, right in front of the spare rolls", () => {
+    const leg = part("monitor-stand-leg");
+    if (leg.kind !== "profile") throw new Error("the arm is no profile");
+    // straight: every point of the outline lies on one of its two straight edges
+    const o = leg.outline;
+    const half = o.length / 2;
+    for (const edge of [o.slice(0, half), o.slice(half)]) {
+      const a0 = edge[0];
+      const a1 = edge[edge.length - 1];
+      for (const q of edge) {
+        const cross = (a1.z - a0.z) * (q.y - a0.y) - (a1.y - a0.y) * (q.z - a0.z);
+        expect(Math.abs(cross) / Math.hypot(a1.z - a0.z, a1.y - a0.y)).toBeLessThan(0.001);
+      }
+    }
+    // the lower hinge right in front of the rolls, not touching them
+    const hinge = partBounds(part("monitor-stand-hinge-lower"));
+    const rolls = BOX_PARTS.filter((p) => /^paper-roll-\d+$/.test(p.name)).map(partBounds);
+    const rollsFront = Math.max(...rolls.map((b) => b.max.z));
+    expect(hinge.min.z).toBeGreaterThan(rollsFront);
+    expect(hinge.min.z - rollsFront).toBeLessThan(1);
   });
 
   it("carries the monitor on its own black folding stand: base plate, hinge, arm, hinge, bracket and VESA plate", () => {
@@ -1400,7 +1633,9 @@ describe("BOX_PARTS", () => {
     expect(sign.size.h).toBeCloseTo(21);
     const bounds = partBounds(sign);
     const wall = partBounds(part("back-wall"));
-    expect(bounds.max.z).toBeCloseTo(wall.min.z);
+    // laminated like the Box ID card: on a clear laminate with a narrow margin all round, against the wall
+    expectLaminated(bounds, "back-laminate");
+    expect(partBounds(part("back-laminate")).max.z).toBeCloseTo(wall.min.z);
     expect(sign.position.x).toBeCloseTo((wall.min.x + wall.max.x) / 2);
     expect(wall.max.y - bounds.max.y).toBeCloseTo(2);
   });
@@ -1411,7 +1646,12 @@ describe("BOX_PARTS", () => {
     expect(sign.size.w / sign.size.h).toBeCloseTo(830 / 1147);
     const bounds = partBounds(sign);
     const board = partBounds(part("printer-board"));
-    expect(bounds.max.z).toBeCloseTo(board.min.z);
+    // laminated, the laminate against the board
+    expectLaminated(bounds, "printer-laminate");
+    const laminate = partBounds(part("printer-laminate"));
+    expect(laminate.max.z).toBeCloseTo(board.min.z);
+    expect(laminate.min.x).toBeGreaterThanOrEqual(board.min.x);
+    expect(laminate.max.x).toBeLessThanOrEqual(board.max.x);
     expect(bounds.min.x).toBeGreaterThan(board.min.x);
     expect(bounds.max.x).toBeLessThan(board.max.x);
     expect(bounds.min.y).toBeGreaterThan(board.min.y);
@@ -3397,7 +3637,11 @@ describe("spare paper rolls", () => {
     const rolls = BOX_PARTS.filter((p) => /^paper-roll-\d+$/.test(p.name));
     expect(rolls).toHaveLength(8);
     const front = innerFront();
-    const floor = partBounds(part("drawer")).max.y;
+    // the lower row lies on the monitor stand's foot, which reaches back under the rolls, raised by
+    // the mains cable running under them
+    const mains = part("mains-inside");
+    if (mains.kind !== "tube") throw new Error("the mains cable inside is no tube");
+    const floor = partBounds(part("monitor-stand-base")).max.y + 2 * mains.radius;
     const left = partBounds(part("side-left")).max.x;
     const right = partBounds(part("side-right")).min.x;
     for (const roll of rolls) {

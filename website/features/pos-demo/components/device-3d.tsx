@@ -40,9 +40,11 @@ import {
 } from "../lib/box-model";
 import { MAXIMIZED_ASPECT } from "../lib/monitor-screen";
 import { ALL_CLOSED, displayStandsInside, nextOpen } from "../lib/open-state";
+import { fitScale } from "../lib/lettering";
 import { type Axis, cutAcrossGrain, grainAxis, varnished } from "../lib/wood-grain";
 import { createMonitorScreen } from "./monitor-screen-texture";
 import { drawSymbol, PRINTER_SYMBOLS, SYMBOL_LINE } from "../lib/printer-symbols";
+import { drawGravel, drawPlanks } from "./floor-canvas";
 import { drawGrain, GLAZED_SPRUCE, type Grain, SPRUCE } from "./wood-grain-canvas";
 import { CUSTOMER_DISPLAY_COLUMNS, CUSTOMER_DISPLAY_TOTAL, customerDisplayLines } from "../lib/customer-display";
 import { CARD_TERMINAL_AMOUNT } from "../lib/card-terminal";
@@ -55,8 +57,25 @@ import {
   FESTIVAL_POWER_PARTS,
   FESTIVAL_REPEATS,
   FESTIVAL_SHADOW_CASTERS,
+  FESTIVAL_SPIN,
+  FESTIVAL_SPITS,
+  FESTIVAL_FRYER_BASKET,
+  FESTIVAL_GRILL_SAUSAGE,
+  FESTIVAL_CAROUSEL,
+  FESTIVAL_CAROUSEL_SPIN,
+  FESTIVAL_OUTSIDE_PARTS,
   holdCameraInTent,
 } from "../lib/festival-scene";
+import {
+  FESTIVAL_PEOPLE_REPEATS,
+  FESTIVAL_WALKERS,
+  WALK,
+  WORKER_ROUTES,
+  basketLift,
+  sausageTurn,
+  waiterAt,
+  type Round,
+} from "../lib/festival-people";
 import { type Lang } from "../types";
 
 /** Props for the {@link Device3D} component. */
@@ -92,6 +111,9 @@ const CAMERA = {
  * point turned about may be moved past the model's bounds (a share of its size).
  */
 const ORBIT = { damping: 0.08, autoRotateSpeed: 1.2, minZoom: 0.2, maxZoom: 2.2, panMargin: 0.1 };
+
+/** Milliseconds in a second (the frames' times are in milliseconds, the spits' speed in turns per second). */
+const MS_PER_SECOND = 1000;
 /** Light colors, intensities and positions (centimeters, like the model). */
 const LIGHT = {
   sky: 0xffffff,
@@ -374,12 +396,14 @@ function withGrain(geometry: THREE.BufferGeometry, axis: Axis): THREE.BufferGeom
  */
 function createGeometry(part: BoxPart): THREE.BufferGeometry {
   const geometry = createShape(part);
-  // Wood shows its grain, along the way it runs
+  // Wood shows its grain, along the way it runs; the tent's floors (boards, gravel) theirs in centimeters too
   const wood =
     part.material === "wood" ||
     part.material === "spruce" ||
     part.material === "varnished" ||
-    part.material === "tableWood";
+    part.material === "tableWood" ||
+    part.material === "floorBoards" ||
+    part.material === "gravel";
   const grained = wood ? withGrain(geometry, grainAxis(part)) : geometry;
   return part.material === "varnished" ? withVarnish(grained) : grained;
 }
@@ -525,6 +549,8 @@ interface Lettering {
   runs: { text: string; font: string }[];
   /** Drawn upside down (it reads from the other side). */
   turned?: boolean;
+  /** Share of the canvas width the text may take: longer text is drawn smaller to fit. */
+  fit?: number;
 }
 
 /**
@@ -554,7 +580,14 @@ const HANGING_SIGNS = {
 type HangingSign = keyof typeof HANGING_SIGNS;
 
 /** Look of the wooden signs (canvas pixels): dark letters burnt into light wood. */
-const WOODEN_SIGN = { width: 512, height: 128, plate: "#c8955a", color: "#3a210f", font: "bold 72px Georgia, serif" };
+const WOODEN_SIGN = {
+  width: 512,
+  height: 128,
+  plate: "#c8955a",
+  color: "#3a210f",
+  font: "bold 72px Georgia, serif",
+  fit: 0.88,
+};
 
 /**
  * The lettering of a wooden sign.
@@ -563,8 +596,89 @@ const WOODEN_SIGN = { width: 512, height: 128, plate: "#c8955a", color: "#3a210f
  * @returns its lettering
  */
 function woodenSign(text: string): Lettering {
-  const { width, height, plate, color, font } = WOODEN_SIGN;
-  return { width, height, plate, color, runs: [{ text, font }] };
+  const { width, height, plate, color, font, fit } = WOODEN_SIGN;
+  return { width, height, plate, color, runs: [{ text, font }], fit };
+}
+
+/** "BAR" in big dark letters on the wooden bar's boards, nothing round them (the wood shows). */
+const BAR_SIGN: Lettering = {
+  width: 512,
+  height: 170,
+  plate: "rgba(0, 0, 0, 0)",
+  color: "#2b1a0e",
+  runs: [{ text: "BAR", font: "bold 150px Georgia, serif" }],
+};
+
+/**
+ * The emergency exit sign's face (canvas pixels, `width` × `height`): green,
+ * a white figure running (`head` round, lines `line` wide) out through a
+ * white door, an arrow pointing the way.
+ */
+const EXIT_SIGN_FACE = {
+  width: 256,
+  height: 128,
+  green: "#0a8a3a",
+  white: "#ffffff",
+  line: 9,
+  head: 9,
+  door: { x: 150, y: 22, w: 56, h: 86 },
+  // the figure's strokes: body, legs, arms (from x0/y0 to x1/y1)
+  figure: [
+    { x0: 92, y0: 52, x1: 110, y1: 74 },
+    { x0: 110, y0: 74, x1: 98, y1: 98 },
+    { x0: 98, y0: 98, x1: 112, y1: 110 },
+    { x0: 110, y0: 74, x1: 128, y1: 92 },
+    { x0: 128, y0: 92, x1: 140, y1: 104 },
+    { x0: 92, y0: 52, x1: 76, y1: 70 },
+    { x0: 92, y0: 52, x1: 114, y1: 54 },
+  ],
+  headAt: { x: 102, y: 36 },
+  arrow: { from: 18, to: 62, y: 64, tip: 14 },
+};
+
+/**
+ * Draws the emergency exit sign's face: green, a figure running out through a
+ * door, an arrow.
+ *
+ * @returns the texture
+ */
+function createExitSignTexture(): THREE.CanvasTexture {
+  const { width, height, green, white, line, head, door, figure, headAt, arrow } = EXIT_SIGN_FACE;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = green;
+    context.fillRect(0, 0, width, height);
+    context.fillStyle = white;
+    context.strokeStyle = white;
+    context.lineWidth = line;
+    context.lineCap = "round";
+    // the door, open: its frame
+    context.strokeRect(door.x, door.y, door.w, door.h);
+    // the figure running towards it
+    context.beginPath();
+    context.arc(headAt.x, headAt.y, head, 0, 2 * Math.PI);
+    context.fill();
+    for (const { x0, y0, x1, y1 } of figure) {
+      context.beginPath();
+      context.moveTo(x0, y0);
+      context.lineTo(x1, y1);
+      context.stroke();
+    }
+    // the arrow
+    context.beginPath();
+    context.moveTo(arrow.to, arrow.y);
+    context.lineTo(arrow.from, arrow.y);
+    context.moveTo(arrow.from + arrow.tip, arrow.y - arrow.tip);
+    context.lineTo(arrow.from, arrow.y);
+    context.lineTo(arrow.from + arrow.tip, arrow.y + arrow.tip);
+    context.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
 /** The "Safescan" label on the drawer: silver plate, "Safe" bold and "scan" regular. */
@@ -612,10 +726,15 @@ function createLetteringTexture(lettering: Lettering): THREE.CanvasTexture {
       context.font = run.font;
       return context.measureText(run.text).width;
     });
-    let x = (lettering.width - widths.reduce((sum, w) => sum + w, 0)) / 2;
+    const total = widths.reduce((sum, w) => sum + w, 0);
+    // too long for the plate: drawn smaller (keeping its shape) round the middle
+    const scale = lettering.fit === undefined ? 1 : fitScale(total, lettering.width * lettering.fit);
+    context.translate(lettering.width / 2, lettering.height / 2);
+    context.scale(scale, scale);
+    let x = -total / 2;
     lettering.runs.forEach((run, i) => {
       context.font = run.font;
-      context.fillText(run.text, x, lettering.height / 2);
+      context.fillText(run.text, x, 0);
       x += widths[i];
     });
   }
@@ -721,12 +840,23 @@ function createNfcMarkTexture(): THREE.CanvasTexture {
  * @returns the texture
  */
 function createGrainTexture(grain: Grain): THREE.CanvasTexture {
-  const canvas = drawGrain(grain, true);
-  const texture = new THREE.CanvasTexture(canvas);
+  return repeatingTexture({ canvas: drawGrain(grain, true), cm: grain.cm });
+}
+
+/**
+ * Makes a repeating texture of a drawn canvas whose coordinates are centimeters.
+ *
+ * @param drawn - the canvas and the centimeters it stands for
+ * @param drawn.canvas - the canvas
+ * @param drawn.cm - the centimeters it stands for
+ * @returns the texture
+ */
+function repeatingTexture(drawn: { canvas: HTMLCanvasElement; cm: number }): THREE.CanvasTexture {
+  const texture = new THREE.CanvasTexture(drawn.canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(1 / grain.cm, 1 / grain.cm);
+  texture.repeat.set(1 / drawn.cm, 1 / drawn.cm);
   return texture;
 }
 
@@ -1194,6 +1324,14 @@ interface Textures {
   cashSign: THREE.Texture;
   /** Rental advert on the back of the printer holder. */
   rentalSign: THREE.Texture;
+  /** The festival tent's floor boards. */
+  floorBoards: THREE.Texture;
+  /** "BAR" painted on the wooden bar. */
+  barSign: THREE.Texture;
+  /** The emergency exit signs' face. */
+  exitSign: THREE.Texture;
+  /** The festival tent's gravel. */
+  gravel: THREE.Texture;
   /** Box ID card under the lid. */
   boxIdSign: THREE.Texture;
 }
@@ -1336,9 +1474,54 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     shirt: new THREE.MeshStandardMaterial({ color: 0x3f6fa8, roughness: 0.85 }),
     trousers: new THREE.MeshStandardMaterial({ color: 0x2b3445, roughness: 0.85 }),
     beechWood: new THREE.MeshStandardMaterial({ color: 0xb98552, roughness: 0.7 }),
+    // the little linden trees at the stage's corners: bark and leaves
+    barkBrown: new THREE.MeshStandardMaterial({ color: 0x6b4a2e, roughness: 0.95 }),
+    lindenLeaves: new THREE.MeshStandardMaterial({ color: 0x5f9a3a, roughness: 0.85 }),
+    // the drum kit's cymbals
+    brass: new THREE.MeshStandardMaterial({ color: 0xc8a040, metalness: 0.7, roughness: 0.35 }),
+    // the people in the tent: the band's grey jackets and red vests, the guests' shirts, Lederhosen, hair
+    uniform: new THREE.MeshStandardMaterial({ color: 0x7b7e82, roughness: 0.8 }),
+    vestRed: new THREE.MeshStandardMaterial({ color: 0xa82828, roughness: 0.75 }),
+    // outside the tent: the grass, the road's and the car park's asphalt, the site trailer's paint
+    grass: new THREE.MeshStandardMaterial({ color: 0x5f8f3a, roughness: 1 }),
+    asphalt: new THREE.MeshStandardMaterial({ color: 0x4a4a4d, roughness: 0.95 }),
+    wagonBrown: new THREE.MeshStandardMaterial({ color: 0x3f2a1c, roughness: 0.8 }),
+    // the lit emergency exit signs: glowing by themselves
+    exitSign: new THREE.MeshStandardMaterial({
+      map: textures.exitSign,
+      emissive: 0xffffff,
+      emissiveMap: textures.exitSign,
+      emissiveIntensity: 0.9,
+    }),
+    // "BAR" painted on the wooden bar: the letters only, the wood showing round them
+    signBar: new THREE.MeshStandardMaterial({
+      map: textures.barSign,
+      transparent: true,
+      alphaTest: 0.3,
+      roughness: 0.8,
+    }),
+    shirtRed: new THREE.MeshStandardMaterial({ color: 0xb5473a, roughness: 0.85 }),
+    shirtGreen: new THREE.MeshStandardMaterial({ color: 0x5c8a45, roughness: 0.85 }),
+    lederhose: new THREE.MeshStandardMaterial({ color: 0x5a3b22, roughness: 0.8 }),
+    hairBlond: new THREE.MeshStandardMaterial({ color: 0xc9a35a, roughness: 0.9 }),
+    hairGrey: new THREE.MeshStandardMaterial({ color: 0x8c8c8c, roughness: 0.9 }),
+    // the drinks in the glasses: cola, spezi (cola with orange lemonade), cloudy apple spritzer
+    cola: new THREE.MeshStandardMaterial({ color: 0x2b130a, roughness: 0.15 }),
+    spezi: new THREE.MeshStandardMaterial({ color: 0x6e3413, roughness: 0.15 }),
+    appleSpritzer: new THREE.MeshStandardMaterial({ color: 0xd9b25c, roughness: 0.3 }),
     tentCanvas: new THREE.MeshStandardMaterial({ color: 0xf7f5ee, roughness: 0.95, side: THREE.DoubleSide }),
-    floorBoards: new THREE.MeshStandardMaterial({ color: 0x9c7249, roughness: 0.9 }),
+    floorBoards: new THREE.MeshStandardMaterial({ map: textures.floorBoards, roughness: 0.9 }),
+    gravel: new THREE.MeshStandardMaterial({ map: textures.gravel, roughness: 1 }),
     beer: new THREE.MeshStandardMaterial({ color: 0xe7a321, roughness: 0.15, metalness: 0.1 }),
+    // the beer mugs' thick glass: clear, faintly greenish, the beer showing through it
+    mugGlass: new THREE.MeshStandardMaterial({
+      color: 0xeef6ee,
+      roughness: 0.05,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.35,
+      depthWrite: false,
+    }),
     foam: new THREE.MeshStandardMaterial({ color: 0xfffdf4, roughness: 0.9 }),
     bulb: new THREE.MeshStandardMaterial({ color: 0xfff1c4, emissive: 0xffd27a, emissiveIntensity: 1.6 }),
     pennantYellow: new THREE.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.6 }),
@@ -1681,6 +1864,10 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     };
     const spruce = createGrainTexture(SPRUCE);
     const glazedSpruce = createGrainTexture(GLAZED_SPRUCE);
+    const floorBoards = repeatingTexture(drawPlanks());
+    const barSign = createLetteringTexture(BAR_SIGN);
+    const exitSign = createExitSignTexture();
+    const gravel = repeatingTexture(drawGravel());
     const safescanLabel = createLetteringTexture(SAFESCAN_LABEL);
     const bixolonLabel = createLetteringTexture(BIXOLON_LABEL);
     const epsonLabel = createLetteringTexture(EPSON_LABEL);
@@ -1718,6 +1905,10 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       cashSign,
       rentalSign,
       boxIdSign,
+      floorBoards,
+      barSign,
+      exitSign,
+      gravel,
     });
     const geometries: THREE.BufferGeometry[] = [];
     // Parts of the open and of the closed printer are both built; only one set is visible
@@ -1867,6 +2058,23 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     // Whether the festival tent is shown, and there the register's cable to the power strip
     let festivalOn = false;
     let festivalPower: THREE.Group | null = null;
+    // the chicken grill's spits, each turning about its axis
+    const spits: THREE.Group[] = [];
+    // the waiters and the cooks walking their rounds: each moved, turned, its legs swung, its arms in their
+    // pose and what it carries shown
+    const walkers: {
+      route: Round;
+      body: THREE.Group;
+      legs: THREE.Group[];
+      arms: Map<string, THREE.Group>;
+      carry: Map<string, THREE.Group>;
+    }[] = [];
+    // the sausage the grill's cook turns and the basket the fryer's cook shakes; the carousel outside
+    let turnedSausage: THREE.Group | null = null;
+    let carousel: THREE.Group | null = null;
+    let shakenBasket: THREE.Group | null = null;
+    // seconds the people have been at it (only while the tent is shown)
+    let festivalSeconds = 0;
     const motions: Record<Openable, Motion> = {
       printer: {
         open: startAt("printer"),
@@ -2003,7 +2211,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       // What stands many times alike (the beer table sets, the bar's tables, the registers) is drawn once
       // and repeated where each copy stands
       const at = new THREE.Matrix4();
-      for (const repeat of FESTIVAL_REPEATS) {
+      // (and the people sitting and standing in it)
+      for (const repeat of [...FESTIVAL_REPEATS, ...FESTIVAL_PEOPLE_REPEATS]) {
+        if (repeat.at.length === 0) continue;
         for (const { material, geometry } of mergeByLook(repeat.parts, new Set())) {
           geometries.push(geometry);
           const mesh = new THREE.InstancedMesh(geometry, materials[material], repeat.at.length);
@@ -2012,6 +2222,60 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           mesh.receiveShadow = true;
           group.add(mesh);
         }
+      }
+      /**
+       * A group of parts merged by look, moved so `pivot` is its origin (it then turns about it).
+       *
+       * @param parts - the parts
+       * @param pivot - the point it turns about
+       * @returns the group, placed at the pivot
+       */
+      const pivoted = (parts: readonly BoxPart[], pivot: Vec3): THREE.Group => {
+        const g = new THREE.Group();
+        g.position.set(pivot.x, pivot.y, pivot.z);
+        for (const { material, geometry } of mergeByLook(parts, new Set())) {
+          geometry.translate(-pivot.x, -pivot.y, -pivot.z);
+          geometries.push(geometry);
+          g.add(new THREE.Mesh(geometry, materials[material]));
+        }
+        return g;
+      };
+      const origin = { x: 0, y: 0, z: 0 };
+      for (const walker of FESTIVAL_WALKERS) {
+        const body = pivoted(walker.body, origin);
+        const legs = walker.legs.map((leg) => pivoted(leg.parts, leg.hip));
+        // the arms in each pose and what it carries: only one pose shown at a time
+        const arms = new Map(
+          Object.entries(walker.arms).flatMap(([pose, parts]) =>
+            parts ? [[pose, pivoted(parts, origin)] as const] : [],
+          ),
+        );
+        const carry = new Map(Object.entries(walker.carry).map(([what, parts]) => [what, pivoted(parts, origin)]));
+        body.add(...legs, ...arms.values(), ...carry.values());
+        walkers.push({ route: walker.route, body, legs, arms, carry });
+        group.add(body);
+      }
+      // what is outside, seen through the open entrances, and the carousel turning there
+      for (const { material, geometry } of mergeByLook(FESTIVAL_OUTSIDE_PARTS, new Set())) {
+        geometries.push(geometry);
+        group.add(new THREE.Mesh(geometry, materials[material]));
+      }
+      carousel = pivoted(FESTIVAL_CAROUSEL.parts, FESTIVAL_CAROUSEL.axis);
+      group.add(carousel);
+      turnedSausage = pivoted(FESTIVAL_GRILL_SAUSAGE.parts, FESTIVAL_GRILL_SAUSAGE.axis);
+      shakenBasket = pivoted(FESTIVAL_FRYER_BASKET, origin);
+      group.add(turnedSausage, shakenBasket);
+      // the chicken grill's spits with their chickens: each in its own group round its axis, so it can turn
+      for (const spit of FESTIVAL_SPITS) {
+        const turning = new THREE.Group();
+        turning.position.set(spit.axis.x, spit.axis.y, spit.axis.z);
+        for (const { material, geometry } of mergeByLook(spit.parts, new Set())) {
+          geometry.translate(-spit.axis.x, -spit.axis.y, -spit.axis.z);
+          geometries.push(geometry);
+          turning.add(new THREE.Mesh(geometry, materials[material]));
+        }
+        spits.push(turning);
+        group.add(turning);
       }
       scene.add(group);
       // the register's cable plugged into the power strip under the table, shown only in the tent
@@ -2117,6 +2381,26 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         else motion.open = Math.max(motion.target, motion.open - step);
         motion.show();
       }
+      // the chickens turn slowly on their spits and the waiters walk their rounds (not for visitors who prefer
+      // reduced motion: the waiters then stand at their first stop)
+      if (!reducedMotion && festival?.visible) {
+        for (const spit of spits) spit.rotation.z += (elapsed / MS_PER_SECOND) * FESTIVAL_SPIN * 2 * Math.PI;
+        if (carousel) carousel.rotation.y += (elapsed / MS_PER_SECOND) * FESTIVAL_CAROUSEL_SPIN * 2 * Math.PI;
+        festivalSeconds += elapsed / MS_PER_SECOND;
+      }
+      if (festival?.visible) {
+        for (const walker of walkers) {
+          const state = waiterAt(walker.route, festivalSeconds + walker.route.offset);
+          walker.body.position.set(state.x, 0, state.z);
+          walker.body.rotation.y = state.heading;
+          const swing = state.walking ? WALK.swing * Math.sin((2 * Math.PI * state.walked) / WALK.stride) : 0;
+          walker.legs.forEach((leg, k) => (leg.rotation.x = k === 0 ? swing : -swing));
+          for (const [pose, arms] of walker.arms) arms.visible = pose === state.pose;
+          for (const [what, carried] of walker.carry) carried.visible = state.carry.some((c) => c === what);
+        }
+        if (turnedSausage) turnedSausage.rotation.z = sausageTurn(WORKER_ROUTES.grill, festivalSeconds);
+        if (shakenBasket) shakenBasket.position.y = basketLift(WORKER_ROUTES.fryer, festivalSeconds);
+      }
       controls.target.clamp(framing.panMin, framing.panMax);
       controls.update();
       // in the festival tent the camera stays inside it
@@ -2155,6 +2439,10 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       cashSign.dispose();
       rentalSign.dispose();
       boxIdSign.dispose();
+      floorBoards.dispose();
+      barSign.dispose();
+      exitSign.dispose();
+      gravel.dispose();
       felt.dispose();
       braid.dispose();
       sumupScreen.dispose();

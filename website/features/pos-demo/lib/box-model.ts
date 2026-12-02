@@ -78,6 +78,7 @@ export type BoxMaterial =
   | "beechWood"
   | "tentCanvas"
   | "floorBoards"
+  | "gravel"
   | "beer"
   | "foam"
   | "bulb"
@@ -100,7 +101,26 @@ export type BoxMaterial =
   | "signBeer"
   | "signWood"
   | "ledPanel"
-  | "gableClear";
+  | "gableClear"
+  | "mugGlass"
+  | "barkBrown"
+  | "lindenLeaves"
+  | "brass"
+  | "uniform"
+  | "vestRed"
+  | "grass"
+  | "asphalt"
+  | "wagonBrown"
+  | "signBar"
+  | "exitSign"
+  | "shirtRed"
+  | "shirtGreen"
+  | "lederhose"
+  | "hairBlond"
+  | "hairGrey"
+  | "cola"
+  | "spezi"
+  | "appleSpritzer";
 
 /** A point or size along the three axes. */
 export interface Vec3 {
@@ -567,14 +587,63 @@ const DRAWER_FRONT = {
   lock: { x: 0.76, fromTop: 0.72, ring: 0.85, core: 0.55, out: 0.35, keyway: { w: 0.14, h: 0.6 } },
   label: { from: 0.84, to: 0.95, fromTop: 0.28, h: 1.05, d: 0.06 },
 };
-/** Two small blocks (12 mm, thinner than the other wood) on the middle board that carry the monitor. */
-const MONITOR_BLOCK = { w: 4, h: 1.2, d: 3, x: 12, inset: 2 };
+/**
+ * Two small blocks (12 mm, thinner than the other wood) on the middle board
+ * that carry the monitor: each half over the notch the monitor stand's foot
+ * reaches into, reaching `over` past the board's back face, so the foot
+ * cannot lift out.
+ */
+const MONITOR_BLOCK = { w: 4, h: 1.2, d: 3, over: 0.5 };
 /** Thickness of thin faces (labels, signs, paper) laid onto a surface. */
 const FACE_DEPTH = 0.1;
+/** The clear laminate the paper signs are sealed in (like the Box ID card): `thick`, a `margin` round the paper. */
+const LAMINATE = { thick: 0.04, margin: 0.5 };
+/** How far a laminated sign stands out from the board it is stuck to: the laminate and the print on it. */
+const LAMINATED_DEPTH = LAMINATE.thick + FACE_DEPTH;
 /** The "KASSE" sign on the back of the box: an A4 sheet in landscape, its top this far below the wall top (cm). */
 const CASH_SIGN = { w: 29.7, h: 21, top: 2 };
 /** Top of the middle board lying on the drawer. */
 const MIDDLE_TOP = WALL_BOTTOM + DRAWER.h + BOARD;
+/**
+ * Half the width of the notch in the narrow board on the drawer where it meets
+ * the board's back face: the monitor stand's foot there, with its clearance.
+ *
+ * @returns the half width
+ */
+function middleNotchHalf(): number {
+  const { d, front, back } = MONITOR_STAND.base;
+  const entering = back + (front - back) * ((MIDDLE_FRONT - MIDDLE_DEPTH - (MONITOR_FOOT_Z - d / 2)) / d);
+  return entering / 2 + INNER_FRONT_NOTCH.clearance;
+}
+
+/**
+ * Outline of the narrow board on the drawer seen from above (across and along
+ * from its middle): the notch through it from top to bottom that the monitor
+ * stand's foot reaches into from behind, only as deep as the foot reaches in,
+ * its sides slanting with the foot's (a long, flat trapezoid), `clearance`
+ * wider than the foot on each side (see {@link INNER_FRONT_NOTCH}).
+ *
+ * @returns the outline
+ */
+function middleBoardOutline(): { x: number; z: number }[] {
+  const { clearance } = INNER_FRONT_NOTCH;
+  const { d, front } = MONITOR_STAND.base;
+  const middle = MIDDLE_FRONT - MIDDLE_DEPTH / 2;
+  const boardBack = -MIDDLE_DEPTH / 2;
+  const tip = MONITOR_FOOT_Z + d / 2 - middle;
+  const entering = middleNotchHalf();
+  return [
+    { x: -INNER_WIDTH / 2, z: boardBack },
+    { x: -entering, z: boardBack },
+    { x: -front / 2 - clearance, z: tip },
+    { x: front / 2 + clearance, z: tip },
+    { x: entering, z: boardBack },
+    { x: INNER_WIDTH / 2, z: boardBack },
+    { x: INNER_WIDTH / 2, z: MIDDLE_DEPTH / 2 },
+    { x: -INNER_WIDTH / 2, z: MIDDLE_DEPTH / 2 },
+  ];
+}
+
 /**
  * Raised inner front of the drawer (the part that slides out when it opens):
  * a rounded rectangle set into the frame, carrying slot, lock and label.
@@ -896,6 +965,8 @@ function drawerTray(): BoxPart[] {
 
 /** Top of the blocks the monitor rests on. */
 const MONITOR_BLOCK_TOP = MIDDLE_TOP + MONITOR_BLOCK.h;
+/** Middle of the blocks along the box: reaching `over` past the middle board's back face. */
+const MONITOR_BLOCK_Z = MIDDLE_FRONT - MIDDLE_DEPTH - MONITOR_BLOCK.over + MONITOR_BLOCK.d / 2;
 /** The side walls slope at 45Â°. */
 const SLOPE_DEGREES = 45;
 /** Degrees in half a turn (Ï€ radians). */
@@ -939,19 +1010,22 @@ export const MONITOR_BORDER = {
  * The monitor's folding stand (photo of the stand, in black; cm): the VESA
  * `plate` on the monitor's back, `sheet` thick, a `bracket` below it on its
  * back reaching down to the upper hinge; the arm (`leg`: `w` across, `thick`,
- * bowed out by `bow`) between the upper and the lower hinge (pins `pin`
- * round, the lower one in a block `block` on the base plate, `back` behind the
- * upper one); the base plate (`base`, rounded corners) lying on the drawer.
+ * straight) between the upper and the lower hinge (pins `pin` round, the
+ * lower one in a block `block` on the foot, `gap` in front of the spare rolls);
+ * the foot (`base`) lying on the drawer.
  */
 const MONITOR_STAND = {
   plate: 10.5,
   sheet: 0.4,
   bracket: { w: 4.6, below: 1.2, over: 1, out: 0.6 },
-  leg: { w: 4.2, thick: 1.4, bow: 0.3, steps: 8 },
+  leg: { w: 4.2, thick: 1.4 },
   pin: { radius: 0.7, w: 4.8 },
   block: { w: 5.4, d: 2.6 },
-  back: 2.2,
-  base: { w: 16, d: 10, h: 0.8, corner: 1, rounding: 0.15, arcSteps: 4 },
+  // the lower hinge right in front of the spare rolls, `gap` off them
+  gap: 0.3,
+  // the foot (measured): a trapezoid 1.5 cm high and 20.5 cm deep, 16.5 cm wide in front and 21.5 cm
+  // behind, reaching from the board towards the room (under the spare rolls) into the narrow board in front
+  base: { h: 1.5, d: 20.5, front: 16.5, back: 21.5, rounding: 0.15 },
 };
 /** Gap between a housing and the face laid onto it, so both do not flicker. */
 const FACE_GAP = 0.06;
@@ -1867,7 +1941,7 @@ function sumupSolo(): BoxPart[] {
  * @returns the parts
  */
 function monitorStand(): BoxPart[] {
-  const { plate, sheet, bracket, leg, pin, block, back, base } = MONITOR_STAND;
+  const { plate, sheet, bracket, leg, pin, block, gap, base } = MONITOR_STAND;
   const t = MONITOR.tilt;
   // the plate's directions: up along it, and out of its back
   const up = { y: Math.cos(t), z: Math.sin(t) };
@@ -1878,17 +1952,14 @@ function monitorStand(): BoxPart[] {
   });
   const upper = at(-(plate / 2 + bracket.below - pin.radius), sheet / 2 + bracket.out);
   const baseTop = DRAWER_TOP + base.h;
-  const lower = { y: baseTop + pin.radius + sheet, z: upper.z - back };
+  const rollsFront = INNER_FRONT_WALL + BOARD + INTERIOR.rolls / 2 + SPARE_ROLLS.length / 2;
+  const lower = { y: baseTop + pin.radius + sheet, z: rollsFront + gap + block.d / 2 };
   const bracketMid = at(-(plate / 2 + (bracket.below - bracket.over) / 2), sheet);
-  // the arm: a slightly bowed strip from the lower pin to the upper one
+  // the arm: a straight strip from the lower pin to the upper one
   const d = { y: upper.y - lower.y, z: upper.z - lower.z };
   const len = Math.hypot(d.y, d.z);
   const side = { y: d.z / len, z: -d.y / len };
-  const line = Array.from({ length: leg.steps + 1 }, (_, i) => {
-    const s = i / leg.steps;
-    const bow = leg.bow * Math.sin(Math.PI * s);
-    return { y: lower.y + d.y * s + side.y * bow, z: lower.z + d.z * s + side.z * bow };
-  });
+  const line = [lower, { y: upper.y, z: upper.z }];
   const half = leg.thick / 2;
   const outline = [
     ...line.map((p) => ({ z: p.z + side.z * half, y: p.y + side.y * half })),
@@ -1900,9 +1971,14 @@ function monitorStand(): BoxPart[] {
       name: "monitor-stand-base",
       material: "black",
       thickness: base.h,
-      outline: roundedRectangle(base.w, base.d, base.corner, base.arcSteps),
+      outline: [
+        { x: -base.back / 2, z: -base.d / 2 },
+        { x: base.back / 2, z: -base.d / 2 },
+        { x: base.front / 2, z: base.d / 2 },
+        { x: -base.front / 2, z: base.d / 2 },
+      ],
       rounding: base.rounding,
-      position: { x: 0, y: DRAWER_TOP + base.h / 2, z: lower.z - back / 2 },
+      position: { x: 0, y: DRAWER_TOP + base.h / 2, z: MONITOR_FOOT_Z },
     },
     {
       name: "monitor-stand-hinge-lower",
@@ -2327,7 +2403,7 @@ function stowedCableLoops(run: number, turns: number): Vec3[] {
   const left = middleX - run / 2;
   const right = middleX + run / 2;
   const loop = 2 * run + 2 * Math.PI * bend;
-  const onRolls = INNER_FLOOR_TOP + 2 * radius + r;
+  const onRolls = ROLLS_FLOOR + 2 * radius + r;
   const count = Math.ceil(turns * STOWED_CABLE.loopSamples);
   return Array.from({ length: count + 1 }, (_, i) => {
     const s = (turns * loop * i) / count;
@@ -2357,7 +2433,7 @@ function stowedCableLoops(run: number, turns: number): Vec3[] {
  */
 function plugOnCable(x: number, z: number, cable: Vec3[]): Vec3 {
   const r = POWER_CABLE.radius;
-  const rollsTop = INNER_FLOOR_TOP + 2 * SPARE_ROLLS.radius;
+  const rollsTop = ROLLS_FLOOR + 2 * SPARE_ROLLS.radius;
   // each part's lowest point relative to the plug's axis, and the cable under it
   const y = powerPlug({ x, y: 0, z }).reduce((high, part) => {
     const b = partBounds(part);
@@ -2378,7 +2454,7 @@ function stowedCable(): { points: Vec3[]; plug: Vec3 } {
   const { radius, exit, relief, pin } = POWER_CABLE.plug;
   const reach = exit.v + relief.length;
   // as many turns as let the plug on top end just below the top edge of the wood
-  const onRolls = INNER_FLOOR_TOP + 2 * SPARE_ROLLS.radius + r;
+  const onRolls = ROLLS_FLOOR + 2 * SPARE_ROLLS.radius + r;
   const highest = (WALL_TOP - topGap - 2 * radius - r - onRolls) / (2 * r);
   const faceZ = INNER_FRONT_WALL + BOARD + pin.length + pinsOff;
   const lead = { aside: 1.2, in: 0.5 };
@@ -2534,8 +2610,56 @@ const MONITOR_REAR_Z =
   MONITOR_CENTER.z - (Math.abs(Math.sin(MONITOR.tilt)) * MONITOR.h + Math.abs(Math.cos(MONITOR.tilt)) * MONITOR.d) / 2;
 /** Front of the room inside: the back face of the board towards the monitor (measured from the back wall). */
 const INNER_FRONT_WALL = INNER_BACK + INTERIOR.roomDepth;
+/**
+ * Middle of the monitor stand's foot along the box: halfway between the board
+ * towards the room and the narrow board in front, so it reaches about as far
+ * into both.
+ */
+const MONITOR_FOOT_Z = (INNER_BACK + INTERIOR.roomDepth + BOARD + MIDDLE_FRONT - MIDDLE_DEPTH) / 2;
+/**
+ * Where the spare rolls lie: on the monitor stand's foot, which reaches back
+ * under them, raised by the mains cable running under them to the power strip.
+ */
+const ROLLS_FLOOR = INNER_FLOOR_TOP + MONITOR_STAND.base.h + 2 * POWER_CABLE.radius;
+/**
+ * The notch in the underside of the board towards the monitor, which the
+ * monitor stand's foot reaches into (`clearance` wider than the foot on each
+ * side, `gap` higher), and the half circle up from the notch's middle the
+ * power cable runs through (`cable` round, drawn with `steps` points).
+ */
+const INNER_FRONT_NOTCH = { clearance: 0.25, gap: 0.1, cable: 1.5, steps: 12 };
+
 /** Top of the shelf board in the left part, on which the display stands. */
 const INNER_SHELF_TOP = INNER_FLOOR_TOP + INTERIOR.shelf.above;
+
+/**
+ * Cross-section of the board towards the monitor (across and up from its
+ * bottom middle): the notch in its underside for the monitor stand's foot,
+ * the half circle up from the notch's middle for the power cable.
+ *
+ * @param h - its height
+ * @returns the outline
+ */
+function innerFrontOutline(h: number): { x: number; y: number }[] {
+  const { clearance, gap, cable, steps } = INNER_FRONT_NOTCH;
+  const half = MONITOR_STAND.base.back / 2 + clearance;
+  const notch = MONITOR_STAND.base.h + gap;
+  const arc = Array.from({ length: steps + 1 }, (_, i) => {
+    const angle = Math.PI - (i / steps) * Math.PI;
+    return { x: cable * Math.cos(angle), y: notch + cable * Math.sin(angle) };
+  });
+  return [
+    { x: -INNER_WIDTH / 2, y: 0 },
+    { x: -half, y: 0 },
+    { x: -half, y: notch },
+    ...arc,
+    { x: half, y: notch },
+    { x: half, y: 0 },
+    { x: INNER_WIDTH / 2, y: 0 },
+    { x: INNER_WIDTH / 2, y: h },
+    { x: -INNER_WIDTH / 2, y: h },
+  ];
+}
 
 /**
  * How the printer's holder is stowed in the room on the right (for transport):
@@ -2547,9 +2671,9 @@ const INNER_SHELF_TOP = INNER_FLOOR_TOP + INTERIOR.shelf.above;
  */
 export const HOLDER_STOW = {
   turn: Math.PI / 2,
-  // past the gap for the sleeve and the rental sign on the back board's back (a face's depth)
+  // past the gap for the sleeve and the laminated rental sign on the back board's back
   offset: {
-    x: INTERIOR.divider.x + BOARD / 2 + STOW_SLEEVE_GAP + FACE_DEPTH - HOLDER_BACK,
+    x: INTERIOR.divider.x + BOARD / 2 + STOW_SLEEVE_GAP + LAMINATED_DEPTH - HOLDER_BACK,
     y: 0,
     z: INNER_FRONT_WALL + RIGHT_OUTSIDE,
   },
@@ -2714,7 +2838,7 @@ function pcLock(middle: number, top: number, end: number): BoxPart {
  * @param clockwise - wound the other way (for a hole in an outline)
  * @returns the corners
  */
-function rectangle(w: number, d: number, clockwise = false): { x: number; z: number }[] {
+export function rectangle(w: number, d: number, clockwise = false): { x: number; z: number }[] {
   const corners = [
     { x: -w / 2, z: -d / 2 },
     { x: w / 2, z: -d / 2 },
@@ -2977,14 +3101,17 @@ function innerFrontBoard(): BoxPart[] {
   const left = -INNER_WIDTH / 2;
   const right = INNER_WIDTH / 2;
   // where the stowed holder's brackets hang: along from its back end, past the sleeve's gap and the rental sign
-  const divider = INTERIOR.divider.x + BOARD / 2 + STOW_SLEEVE_GAP + FACE_DEPTH;
+  const divider = INTERIOR.divider.x + BOARD / 2 + STOW_SLEEVE_GAP + LAMINATED_DEPTH;
   const edges = [left, ...Object.values(start).flatMap((from) => [divider + from, divider + from + w]), right];
   return [
     {
+      kind: "section",
       name: "inner-front",
       material: "wood",
-      size: { w: INNER_WIDTH, h: below - INNER_FLOOR_TOP, d: BOARD },
-      position: { x: 0, y: (below + INNER_FLOOR_TOP) / 2, z },
+      grain: "y",
+      thickness: BOARD,
+      outline: innerFrontOutline(below - INNER_FLOOR_TOP),
+      position: { x: 0, y: INNER_FLOOR_TOP, z },
     },
     // every other pair of edges bounds a piece; the pairs between them are the notches
     ...Array.from({ length: edges.length / 2 }, (_, i) => 2 * i).map((k, i): BoxPart => ({
@@ -3154,7 +3281,7 @@ function spareRolls(): BoxPart[] {
   return slots.flatMap(({ row, place }, i): BoxPart[] => {
     const centre = {
       x: (place - (places - 1) / 2) * spacing,
-      y: INNER_FLOOR_TOP + radius + row * 2 * radius,
+      y: ROLLS_FLOOR + radius + row * 2 * radius,
       z,
     };
     return [
@@ -3169,6 +3296,166 @@ function spareRolls(): BoxPart[] {
       },
     ];
   });
+}
+
+/**
+ * The mains cable inside the box and the power strip it feeds: from the hole
+ * in the right wall down onto the drawer, under the spare rolls to the
+ * monitor stand's foot, over it and through the half circle in the board
+ * towards the room (`x` across), behind it down into the end of the power
+ * strip lying on the drawer in the room's left part, right against the board
+ * and with its left end against the mini PC's block (`strip`: black, `w` ×
+ * `d`, `h` high, a strain relief `relief` long at the cable's end, which the
+ * cable turns into from `turn` beside it), three German sockets in its top
+ * (`socket`, the first `from` its left end, `every` apart). `in`:
+ * how far in front of the board the cable runs under the rolls, `drop` /
+ * `climb`: how far from the foot's edge it runs down and up.
+ */
+export const MAINS = {
+  x: -0.6,
+  in: 0.6,
+  drop: 0.6,
+  climb: 0.8,
+  out: 0.8,
+  strip: { w: 14.6, d: 5, h: 4, relief: 1.2, turn: 0.3 },
+  // German (Schuko) sockets: a round recess `r` round and `depth` deep, its floor `floor` thick
+  // with two pin holes (`pin`: `r` round, `apart` across the strip's length), earthing clips on
+  // its walls (`clip`: `w` wide, `t` thick, `below` the strip's top, `gap` off the wall)
+  socket: {
+    r: 1.95,
+    depth: 1.6,
+    floor: 0.1,
+    from: 2.6,
+    every: 4.6,
+    count: 3,
+    steps: 24,
+    pin: { r: 0.25, apart: 1.9, print: 0.02 },
+    clip: { w: 0.8, t: 0.15, below: 0.3, gap: 0.08 },
+  },
+};
+
+/**
+ * A black power strip with three German (Schuko) sockets (see {@link MAINS}):
+ * its body with the sockets' recesses in its top, and in each recess its
+ * floor with two pin holes and the two earthing clips on its walls.
+ *
+ * @param name - its name (the sockets are `${name}-socket-1` …)
+ * @param at - the middle of its underside
+ * @returns its parts, and the middle of each socket's floor
+ */
+export function powerStrip(name: string, at: Vec3): { parts: BoxPart[]; sockets: Vec3[] } {
+  const { strip, socket } = MAINS;
+  const { pin, clip } = socket;
+  const top = at.y + strip.h;
+  const floor = top - socket.depth;
+  const left = at.x - strip.w / 2;
+  const socketsX = Array.from({ length: socket.count }, (_, i) => left + socket.from + i * socket.every);
+  const parts: BoxPart[] = [
+    {
+      kind: "flat",
+      name,
+      material: "black",
+      thickness: strip.h,
+      outline: rectangle(strip.w, strip.d),
+      // the sockets' recesses in its top
+      holes: socketsX.map((sx) =>
+        Array.from({ length: socket.steps }, (_, i) => {
+          const angle = -(i / socket.steps) * 2 * Math.PI;
+          return { x: sx - at.x + socket.r * Math.cos(angle), z: socket.r * Math.sin(angle) };
+        }),
+      ),
+      position: { x: at.x, y: at.y + strip.h / 2, z: at.z },
+    },
+    ...socketsX.flatMap((sx, i): BoxPart[] => {
+      const socketName = `${name}-socket-${i + 1}`;
+      return [
+        // the recess's floor
+        {
+          kind: "cylinder",
+          name: socketName,
+          material: "charcoal",
+          axis: "y",
+          radius: socket.r,
+          length: socket.floor,
+          position: { x: sx, y: floor - socket.floor / 2, z: at.z },
+        },
+        ...[-1, 1].map((s, k): BoxPart => ({
+          kind: "cylinder",
+          name: `${socketName}-pin-${k + 1}`,
+          material: "black",
+          axis: "y",
+          radius: pin.r,
+          length: pin.print,
+          position: { x: sx + (s * pin.apart) / 2, y: floor + pin.print / 2, z: at.z },
+        })),
+        // the earthing clips on its walls, across from the pin holes
+        ...[-1, 1].map((s, k): BoxPart => ({
+          name: `${socketName}-earth-${k + 1}`,
+          material: "stainless",
+          size: { w: clip.w, h: socket.depth - clip.below, d: clip.t },
+          position: {
+            x: sx,
+            y: floor + (socket.depth - clip.below) / 2,
+            z: at.z + s * (socket.r - clip.t / 2 - clip.gap),
+          },
+        })),
+      ];
+    }),
+  ];
+  return { parts, sockets: socketsX.map((sx) => ({ x: sx, y: floor, z: at.z })) };
+}
+
+/**
+ * The mains cable inside the box and its power strip (see {@link MAINS}).
+ *
+ * @returns their parts
+ */
+function mainsInside(): BoxPart[] {
+  const { x, in: inset, drop, climb, out, strip } = MAINS;
+  const { base } = MONITOR_STAND;
+  const r = POWER_CABLE.radius;
+  const start = POWER_CABLE_PATH[0];
+  const floor = INNER_FLOOR_TOP + r;
+  const onFoot = INNER_FLOOR_TOP + base.h + r;
+  const z = INNER_FRONT_WALL + BOARD + inset;
+  // the foot's edge where the cable meets it (the foot narrows towards the front)
+  const footBack = MONITOR_FOOT_Z - base.d / 2;
+  const edge = (base.back + (base.front - base.back) * ((z - footBack) / base.d)) / 2;
+  // right against the board towards the monitor, its left end against the mini PC's block
+  const stripZ = INNER_FRONT_WALL - strip.d / 2;
+  const stripLeft = -SIDE_X + BOARD / 2 + INTERIOR.pc.gap + INTERIOR.pc.w;
+  const stripRight = stripLeft + strip.w;
+  const middleY = INNER_FLOOR_TOP + strip.h / 2;
+  return [
+    {
+      kind: "tube",
+      name: "mains-inside",
+      material: "black",
+      radius: r,
+      points: [
+        start,
+        { x: start.x - drop - climb, y: floor, z: (start.z + z) / 2 },
+        { x: edge + drop, y: floor, z },
+        { x: edge - climb, y: onFoot, z },
+        { x: x + climb + drop, y: onFoot, z },
+        { x, y: onFoot, z: INNER_FRONT_WALL + BOARD / 2 },
+        { x, y: onFoot, z: INNER_FRONT_WALL - out },
+        { x: stripRight + strip.relief + strip.turn, y: middleY, z: stripZ + out },
+        { x: stripRight + strip.relief, y: middleY, z: stripZ },
+      ],
+      position: { x: 0, y: 0, z: 0 },
+    },
+    ...powerStrip("mains-strip", { x: stripLeft + strip.w / 2, y: INNER_FLOOR_TOP, z: stripZ }).parts,
+    {
+      kind: "cylinder",
+      name: "mains-strip-relief",
+      material: "black",
+      axis: "x",
+      radius: r + r / 2,
+      length: strip.relief,
+      position: { x: stripRight + strip.relief / 2, y: middleY, z: stripZ },
+    },
+  ];
 }
 
 /**
@@ -3734,10 +4021,10 @@ const BOX_ID_IMAGE = { w: 636, h: 445 };
  */
 const BOX_ID_CARD = {
   w: 11,
-  margin: 0.5,
+  margin: LAMINATE.margin,
   fromRight: 2.3,
   fromFront: 2.3,
-  laminate: 0.04,
+  laminate: LAMINATE.thick,
 };
 
 /**
@@ -4012,8 +4299,8 @@ export const COVER_HINGE: SidePoint = printerPoint(PRINTER_HINGE.at);
 
 /** Names of the printer holder's parts: the printer, its holder's boards, brackets and screws, the NFC reader. */
 const HOLDER_PART = /^(printer-|nfc-|holder-bracket|holder-screw)/;
-/** The holder's wooden boards and sign: clicking them (with the lid open) stows the holder or takes it out. */
-const HOLDER_HANDLE = /^printer-(side-board|board|sign)$/;
+/** The holder's wooden boards and laminated sign: clicking them (with the lid open) stows the holder or takes it out. */
+const HOLDER_HANDLE = /^printer-(side-board|board|sign|laminate)$/;
 
 /**
  * Marks the parts of the printer's holder: they move with it when it is
@@ -4334,11 +4621,18 @@ const PARTS: BoxPart[] = [
     size: { w: INNER_WIDTH, h: BACK_WALL_HEIGHT, d: BOARD },
     position: { x: 0, y: WALL_TOP - BACK_WALL_HEIGHT / 2, z: BACK + BOARD / 2 },
   },
+  // laminated like the Box ID card: the clear laminate against the wall, the sign on it
+  {
+    name: "back-laminate",
+    material: "laminate",
+    size: { w: CASH_SIGN.w + 2 * LAMINATE.margin, h: CASH_SIGN.h + 2 * LAMINATE.margin, d: LAMINATE.thick },
+    position: { x: 0, y: WALL_TOP - CASH_SIGN.top - CASH_SIGN.h / 2, z: BACK - LAMINATE.thick / 2 },
+  },
   {
     name: "back-sign",
     material: "cashSign",
     size: { w: CASH_SIGN.w, h: CASH_SIGN.h, d: FACE_DEPTH },
-    position: { x: 0, y: WALL_TOP - CASH_SIGN.top - CASH_SIGN.h / 2, z: BACK - FACE_DEPTH / 2 },
+    position: { x: 0, y: WALL_TOP - CASH_SIGN.top - CASH_SIGN.h / 2, z: BACK - LAMINATE.thick - FACE_DEPTH / 2 },
   },
   {
     name: "lid",
@@ -4355,10 +4649,14 @@ const PARTS: BoxPart[] = [
   ...keyHook(),
   ...boxInterior(),
   ...spareRolls(),
+  // the mains cable inside: from the side hole under the rolls through the half circle to the power strip
+  ...mainsInside(),
   {
+    kind: "flat",
     name: "middle-board",
     material: "wood",
-    size: { w: INNER_WIDTH, h: BOARD, d: MIDDLE_DEPTH },
+    thickness: BOARD,
+    outline: middleBoardOutline(),
     position: { x: 0, y: MIDDLE_TOP - BOARD / 2, z: MIDDLE_FRONT - MIDDLE_DEPTH / 2 },
   },
 
@@ -4474,13 +4772,13 @@ const PARTS: BoxPart[] = [
     name: "monitor-block-left",
     material: "wood",
     size: { w: MONITOR_BLOCK.w, h: MONITOR_BLOCK.h, d: MONITOR_BLOCK.d },
-    position: { x: -MONITOR_BLOCK.x, y: MIDDLE_TOP + MONITOR_BLOCK.h / 2, z: MIDDLE_FRONT - MONITOR_BLOCK.inset },
+    position: { x: -middleNotchHalf(), y: MIDDLE_TOP + MONITOR_BLOCK.h / 2, z: MONITOR_BLOCK_Z },
   },
   {
     name: "monitor-block-right",
     material: "wood",
     size: { w: MONITOR_BLOCK.w, h: MONITOR_BLOCK.h, d: MONITOR_BLOCK.d },
-    position: { x: MONITOR_BLOCK.x, y: MIDDLE_TOP + MONITOR_BLOCK.h / 2, z: MIDDLE_FRONT - MONITOR_BLOCK.inset },
+    position: { x: middleNotchHalf(), y: MIDDLE_TOP + MONITOR_BLOCK.h / 2, z: MONITOR_BLOCK_Z },
   },
   {
     name: "monitor",
@@ -4534,6 +4832,17 @@ const PARTS: BoxPart[] = [
   },
   ...holderBrackets(),
   ...holderScrews(),
+  // laminated like the Box ID card: the clear laminate against the board, the sign on it
+  {
+    name: "printer-laminate",
+    material: "laminate",
+    size: { w: HOLDER.signW + 2 * LAMINATE.margin, h: RENTAL_SIGN_HEIGHT + 2 * LAMINATE.margin, d: LAMINATE.thick },
+    position: {
+      x: HOLDER_X,
+      y: HOLDER_BOARD_TOP - HOLDER.signTop - RENTAL_SIGN_HEIGHT / 2,
+      z: HOLDER_BACK - LAMINATE.thick / 2,
+    },
+  },
   {
     name: "printer-sign",
     material: "rentalSign",
@@ -4541,7 +4850,7 @@ const PARTS: BoxPart[] = [
     position: {
       x: HOLDER_X,
       y: HOLDER_BOARD_TOP - HOLDER.signTop - RENTAL_SIGN_HEIGHT / 2,
-      z: HOLDER_BACK - FACE_DEPTH / 2,
+      z: HOLDER_BACK - LAMINATE.thick - FACE_DEPTH / 2,
     },
   },
 

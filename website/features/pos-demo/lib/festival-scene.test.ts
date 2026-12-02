@@ -13,89 +13,73 @@ import {
   FESTIVAL_FRAME_PARTS,
   FESTIVAL_PARTS,
   FESTIVAL_REPEATS,
+  FESTIVAL_SPIN,
+  FESTIVAL_SPITS,
+  FESTIVAL_CAROUSEL,
+  FESTIVAL_CAROUSEL_SPIN,
+  FESTIVAL_OUTSIDE_PARTS,
+  drink,
   holdCameraInTent,
+  mug,
 } from "./festival-scene";
-
-/**
- * A part of the scene by name.
- *
- * @param name - the part's name
- * @returns the part
- */
-function part(name: string): BoxPart {
-  const found = FESTIVAL_PARTS.find((p) => p.name === name);
-  if (!found) throw new Error(`missing part ${name}`);
-  return found;
-}
+import { copies, group, overlap, part, repeat } from "./festival-test-helpers";
+import { FESTIVAL_PEOPLE_REPEATS } from "./festival-people";
 
 const box = modelBounds(BOX_PARTS);
 /** Length of a beer table (the drawing). */
 const BEER_TABLE_LENGTH = 180;
 
 /**
- * Parts set up many times by name (their parts and where each copy stands).
+ * Expects a joint where two tables or benches stand end to end: a thin gap
+ * that shows where one ends and the next begins.
  *
- * @param name - the repeat's name
- * @returns the repeat
+ * @param gap - the room between their tops
  */
-function repeat(name: string): (typeof FESTIVAL_REPEATS)[number] {
-  const found = FESTIVAL_REPEATS.find((r) => r.name === name);
-  if (!found) throw new Error(`missing repeat ${name}`);
-  return found;
+function expectJoint(gap: number): void {
+  expect(gap).toBeGreaterThan(0.2);
+  expect(gap).toBeLessThan(1);
 }
 
 /**
- * Bounds of every copy of a repeat, each moved to where it stands.
+ * Points along the smooth curve the 3D view draws a cable through its points
+ * (a centripetal Catmull-Rom curve, like three.js's, its ends extended
+ * straight).
  *
- * @param name - the repeat's name
- * @returns the bounds of each copy
+ * @param points - the cable's points
+ * @param steps - samples between two points
+ * @returns the samples
  */
-function copies(name: string): Bounds[] {
-  const r = repeat(name);
-  const b = modelBounds(r.parts);
-  return r.at.map((at) => {
-    // turned round the upright axis: x' = x cos + z sin, z' = -x sin + z cos
-    const turn = at.turn ?? 0;
-    const corners = [b.min.x, b.max.x].flatMap((x) =>
-      [b.min.z, b.max.z].map((z) => ({
-        x: x * Math.cos(turn) + z * Math.sin(turn),
-        z: -x * Math.sin(turn) + z * Math.cos(turn),
-      })),
-    );
-    const xs = corners.map((c) => c.x + at.x);
-    const zs = corners.map((c) => c.z + at.z);
-    return {
-      min: { x: Math.min(...xs), y: b.min.y + at.y, z: Math.min(...zs) },
-      max: { x: Math.max(...xs), y: b.max.y + at.y, z: Math.max(...zs) },
-    };
-  });
-}
-
-/**
- * Whether two boxes overlap (seen from above).
- *
- * @param a - one box
- * @param b - the other
- * @returns true if they overlap
- */
-function overlap(a: Bounds, b: Bounds): boolean {
-  // things that only touch (tables joined end to end) do not overlap
-  const touch = 0.01;
-  return (
-    a.min.x < b.max.x - touch && b.min.x < a.max.x - touch && a.min.z < b.max.z - touch && b.min.z < a.max.z - touch
-  );
-}
-
-/**
- * Bounds of the parts whose names start with a prefix.
- *
- * @param prefix - the start of their names
- * @returns their bounds
- */
-function group(prefix: string): Bounds {
-  const parts = FESTIVAL_PARTS.filter((p) => p.name.startsWith(prefix));
-  if (parts.length === 0) throw new Error(`no parts ${prefix}`);
-  return modelBounds(parts);
+function curveThrough(points: readonly Vec3[], steps = 20): Vec3[] {
+  const sub = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+  const add = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
+  const scale = (a: Vec3, k: number): Vec3 => ({ x: a.x * k, y: a.y * k, z: a.z * k });
+  const mix = (a: Vec3, b: Vec3, ta: number, tb: number, t: number): Vec3 =>
+    add(scale(a, (tb - t) / (tb - ta)), scale(b, (t - ta) / (tb - ta)));
+  const gap = (a: Vec3, b: Vec3): number => {
+    const d = Math.sqrt(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z));
+    return d < 1e-4 ? 1 : d;
+  };
+  const out: Vec3[] = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p0 = i > 0 ? points[i - 1] : add(p1, sub(p1, p2));
+    const p3 = i + 2 < points.length ? points[i + 2] : add(p2, sub(p2, p1));
+    const t0 = 0;
+    const t1 = t0 + gap(p0, p1);
+    const t2 = t1 + gap(p1, p2);
+    const t3 = t2 + gap(p2, p3);
+    for (let k = 0; k <= steps; k++) {
+      const t = t1 + ((t2 - t1) * k) / steps;
+      const a1 = mix(p0, p1, t0, t1, t);
+      const a2 = mix(p1, p2, t1, t2, t);
+      const a3 = mix(p2, p3, t2, t3, t);
+      const b1 = mix(a1, a2, t0, t2, t);
+      const b2 = mix(a2, a3, t1, t3, t);
+      out.push(mix(b1, b2, t1, t2, t));
+    }
+  }
+  return out;
 }
 
 /**
@@ -108,10 +92,38 @@ function centre(b: Bounds): Vec3 {
   return { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2 };
 }
 
+/**
+ * Bounds of the outside's parts whose names start with a prefix.
+ *
+ * @param prefix - the start of their names
+ * @returns their bounds
+ */
+function outside(prefix: string): Bounds {
+  const parts = FESTIVAL_OUTSIDE_PARTS.filter((p) => p.name.startsWith(prefix));
+  if (parts.length === 0) throw new Error(`no outside parts ${prefix}`);
+  return modelBounds(parts);
+}
+
 describe("festival scene", () => {
   it("has unique part names", () => {
     const names = FESTIVAL_PARTS.map((p) => p.name);
     expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("puts a wooden chair at the second register too, nobody on it", () => {
+    const mine = partBounds(part("chair-seat"));
+    const other = partBounds(part("second-chair-seat"));
+    expect(part("second-chair-seat").material).toBe("beechWood");
+    // like mine, behind the second register
+    expect(other.min.z).toBeCloseTo(mine.min.z, 5);
+    expect(other.min.y).toBeCloseTo(mine.min.y, 5);
+    const second = copies("register").find((b) => b.min.x > box.max.x && b.min.z > -100);
+    if (!second) throw new Error("no second register");
+    expect((other.min.x + other.max.x) / 2).toBeGreaterThan(second.min.x);
+    expect((other.min.x + other.max.x) / 2).toBeLessThan(second.max.x);
+    expect(FESTIVAL_PARTS.filter((p) => p.name.startsWith("second-chair-")).length).toBe(
+      FESTIVAL_PARTS.filter((p) => p.name.startsWith("chair-")).length,
+    );
   });
 
   it("stands the box on a beer table, its top at the box's floor, its legs on the tent floor", () => {
@@ -127,15 +139,16 @@ describe("festival scene", () => {
     for (const foot of feet) expect(partBounds(foot).min.y).toBeCloseTo(FESTIVAL_FLOOR, 1);
   });
 
-  it("builds the beer table sets like the drawing: table 180 × 60 cm, 76 cm high, its top in two halves; benches 180 × 25 cm, 46 cm high; on folding U frames with braces", () => {
+  it("builds the beer table sets like the drawing: table 180 × 60 cm, 76 cm high, its top one board; benches 180 × 25 cm, 46 cm high; on folding frames with braces", () => {
     const set = repeat("beer-set").parts;
     const inSet = (name: string): BoxPart => {
       const found = set.find((p) => p.name === name);
       if (!found) throw new Error(`missing ${name}`);
       return found;
     };
+    // one board from end to end: tables joined end to end meet where one ends and the next begins
     const tops = set.filter((p) => p.name.startsWith("beer-set-table-top-"));
-    expect(tops.length).toBe(2);
+    expect(tops.length).toBe(1);
     const top = modelBounds(tops);
     expect(top.max.x - top.min.x).toBeCloseTo(180, 0);
     expect(top.max.z - top.min.z).toBeCloseTo(60, 0);
@@ -249,6 +262,14 @@ describe("festival scene", () => {
     for (const name of ["person-belt", "person-buckle"]) expect(part(name)).toBeDefined();
   });
 
+  it("dresses the person at my register like the staff: a white T-shirt and black trousers", () => {
+    const helper = repeat("helper", FESTIVAL_PEOPLE_REPEATS).parts;
+    expect(part("person-shirt").material).toBe("sumupWhite");
+    expect(part("person-trousers").material).toBe("black");
+    expect(helper.find((p) => p.name === "helper-torso")?.material).toBe(part("person-shirt").material);
+    expect(helper.find((p) => p.name === "helper-pelvis")?.material).toBe(part("person-trousers").material);
+  });
+
   it("models the body as smooth surfaces, the limbs flowing into each other without seams", () => {
     // skin (neck, arms, hands), shirt (torso, shoulders, sleeves, collar), trousers (hips, legs)
     for (const name of ["person-skin", "person-shirt", "person-trousers"]) {
@@ -324,40 +345,164 @@ describe("festival scene", () => {
     expect(holdCameraInTent({ x: 100, y: 50, z: -300 })).toEqual({ x: 100, y: 50, z: -300 });
   });
 
-  it("builds the tent like the data sheet: 20 m wide, 45 m long, 3 m sides, the ridge at 6.40 m", () => {
+  it("shows what is outside through the open entrances: a site trailer on the left, a road, a car park and a carousel on the right", () => {
+    const tent = partBounds(part("tent-floor"));
+    // the entrances by the counter: the tent's second field
+    const field = { near: tent.max.z - 500, far: tent.max.z - 1000 };
+    const overField = (b: Bounds): boolean => b.min.z < field.near && b.max.z > field.far;
+    // grass all round, below the tent's floor
+    const grass = partBounds(part("outside-grass", FESTIVAL_OUTSIDE_PARTS));
+    expect(part("outside-grass", FESTIVAL_OUTSIDE_PARTS).material).toBe("grass");
+    expect(grass.max.y).toBeLessThan(tent.max.y);
+    expect(grass.min.x).toBeLessThan(tent.min.x - 1000);
+    expect(grass.max.x).toBeGreaterThan(tent.max.x + 2000);
+    // before the left entrance, outside, a site trailer on wheels, with its door, windows and stovepipe
+    const trailer = outside("outside-site-trailer-");
+    expect(trailer.max.x).toBeLessThan(tent.min.x - 100);
+    expect(tent.min.x - trailer.max.x).toBeLessThan(500);
+    expect(overField(trailer)).toBe(true);
+    expect(FESTIVAL_OUTSIDE_PARTS.filter((p) => p.name.startsWith("outside-site-trailer-wheel-")).length).toBe(4);
+    for (const name of ["door", "window-1", "window-2", "stovepipe"]) {
+      expect(
+        FESTIVAL_OUTSIDE_PARTS.some((p) => p.name.startsWith(`outside-site-trailer-${name}`)),
+        name,
+      ).toBe(true);
+    }
+    expect(trailer.min.y).toBeCloseTo(grass.max.y, 1);
+    // dark brown, its door at the end towards the dish trailer
+    expect(part("outside-site-trailer-body", FESTIVAL_OUTSIDE_PARTS).material).toBe("wagonBrown");
+    const door = partBounds(part("outside-site-trailer-door", FESTIVAL_OUTSIDE_PARTS));
+    const dishTrailer = group("dish-trailer-");
+    expect((door.min.z + door.max.z) / 2).toBeGreaterThan((trailer.min.z + trailer.max.z) / 2);
+    expect(dishTrailer.min.z).toBeGreaterThan((trailer.min.z + trailer.max.z) / 2);
+    // on the right, a road along the tent, a dashed line down its middle
+    const road = partBounds(part("outside-road", FESTIVAL_OUTSIDE_PARTS));
+    expect(part("outside-road", FESTIVAL_OUTSIDE_PARTS).material).toBe("asphalt");
+    expect(road.min.x).toBeGreaterThan(tent.max.x);
+    expect(road.max.z - road.min.z).toBeGreaterThan(tent.max.z - tent.min.z);
+    expect(road.max.x - road.min.x).toBeGreaterThan(500);
+    expect(FESTIVAL_OUTSIDE_PARTS.filter((p) => p.name.startsWith("outside-road-dash-")).length).toBeGreaterThanOrEqual(
+      8,
+    );
+    // behind it the car park, with its lines, and a carousel on it, in line with the right entrance
+    const park = partBounds(part("outside-car-park", FESTIVAL_OUTSIDE_PARTS));
+    expect(park.min.x).toBeGreaterThanOrEqual(road.max.x);
+    expect(
+      FESTIVAL_OUTSIDE_PARTS.filter((p) => p.name.startsWith("outside-car-park-line-")).length,
+    ).toBeGreaterThanOrEqual(6);
+    const carousel = modelBounds(FESTIVAL_CAROUSEL.parts);
+    expect(carousel.min.x).toBeGreaterThan(park.min.x);
+    expect(carousel.max.x).toBeLessThan(park.max.x);
+    expect(carousel.min.y).toBeCloseTo(park.max.y, 1);
+    expect(FESTIVAL_CAROUSEL.axis.z).toBeLessThan(field.near);
+    expect(FESTIVAL_CAROUSEL.axis.z).toBeGreaterThan(field.far);
+    for (const name of ["platform", "roof", "column"]) {
+      expect(
+        FESTIVAL_CAROUSEL.parts.some((p) => p.name.startsWith(`outside-carousel-${name}`)),
+        name,
+      ).toBe(true);
+    }
+    expect(
+      FESTIVAL_CAROUSEL.parts.filter((p) => /^outside-carousel-seat-\d+$/.test(p.name)).length,
+    ).toBeGreaterThanOrEqual(8);
+    // the lines clear of the carousel
+    for (const line of FESTIVAL_OUTSIDE_PARTS.filter((p) => p.name.startsWith("outside-car-park-line-"))) {
+      expect(overlap(partBounds(line), carousel)).toBe(false);
+    }
+    // turning slowly
+    expect(FESTIVAL_CAROUSEL_SPIN).toBeGreaterThan(0.03);
+    expect(FESTIVAL_CAROUSEL_SPIN).toBeLessThan(0.3);
+  });
+
+  it("builds the tent like the data sheet: 20 m wide, 40 m long, 3 m sides, the ridge at 6.40 m", () => {
     const floor = partBounds(part("tent-floor"));
     expect(floor.max.x - floor.min.x).toBeCloseTo(2000, 0);
-    expect(floor.max.z - floor.min.z).toBeCloseTo(4500, 0);
+    expect(floor.max.z - floor.min.z).toBeCloseTo(4000, 0);
     const roof = group("tent-roof-");
     expect(roof.max.y - FESTIVAL_FLOOR).toBeGreaterThanOrEqual(640);
     expect(roof.max.y - FESTIVAL_FLOOR).toBeLessThan(650);
     expect(partBounds(part("tent-wall-left-0")).max.y - FESTIVAL_FLOOR).toBeCloseTo(300, 0);
-    // a binder every 5 m: 10 for 45 m, each two posts of the 202 × 122 mm profile and two rafters
+    // a binder every 5 m: 9 for 40 m, each two posts of the 202 × 122 mm profile and two rafters
     const posts = FESTIVAL_PARTS.filter((p) => /^tent-binder-\d+-post-/.test(p.name));
-    expect(posts.length).toBe(20);
+    expect(posts.length).toBe(18);
     const post = partBounds(posts[0]);
     expect(post.max.x - post.min.x).toBeCloseTo(20.2, 1);
     expect(post.max.z - post.min.z).toBeCloseTo(12.2, 1);
-    expect(FESTIVAL_PARTS.filter((p) => /^tent-binder-\d+-rafter-/.test(p.name)).length).toBe(20);
+    expect(FESTIVAL_PARTS.filter((p) => /^tent-binder-\d+-rafter-/.test(p.name)).length).toBe(18);
     const zs = [...new Set(posts.map((p) => Math.round(p.position.z)))].sort((a, b) => a - b);
     for (let i = 1; i < zs.length; i++) expect(zs[i] - zs[i - 1]).toBeCloseTo(500, 0);
     // three gable posts at each end, wind bracing in the end fields, arched windows in the side walls
     expect(FESTIVAL_PARTS.filter((p) => p.name.startsWith("tent-gable-post-")).length).toBe(6);
     expect(FESTIVAL_PARTS.filter((p) => p.name.startsWith("tent-bracing-")).length).toBeGreaterThanOrEqual(4);
+    // the end fields' bracing in the side walls too: crossed steel cables from the floor up to the eaves
+    const wallBraces = FESTIVAL_PARTS.filter((p) => p.name.startsWith("tent-bracing-wall-")).map(partBounds);
+    expect(wallBraces.length).toBe(8);
+    for (const b of wallBraces) {
+      const inWall = Math.min(Math.abs(b.min.x - floor.min.x), Math.abs(b.max.x - floor.max.x));
+      expect(inWall).toBeLessThan(5);
+      expect(b.min.y - FESTIVAL_FLOOR).toBeLessThan(30);
+      expect(b.max.y - FESTIVAL_FLOOR).toBeGreaterThan(300 - 40);
+      expect(b.max.z - b.min.z).toBeCloseTo(500, -1);
+      const endField = b.max.z > floor.max.z - 600 || b.min.z < floor.min.z + 600;
+      expect(endField).toBe(true);
+    }
+    // on each roof slope three purlins between the eaves' and the ridge's, evenly, just under the canvas
+    const ridgePurlin = partBounds(part("tent-purlin-ridge"));
+    for (const side of ["left", "right"]) {
+      const eave = partBounds(part(`tent-purlin-${side}`));
+      const xs = [1, 2, 3].map((k) => {
+        const b = partBounds(part(`tent-purlin-${side}-${k}`));
+        expect(b.max.z - b.min.z).toBeCloseTo(floor.max.z - floor.min.z, 0);
+        // as far under the roof as the ridge's
+        const x = (b.min.x + b.max.x) / 2;
+        const t =
+          (x - (eave.min.x + eave.max.x) / 2) /
+          ((ridgePurlin.min.x + ridgePurlin.max.x) / 2 - (eave.min.x + eave.max.x) / 2);
+        expect(t).toBeGreaterThan(0);
+        expect(t).toBeLessThan(1);
+        return x;
+      });
+      // thinner than the eaves' and the ridge's
+      for (const k of [1, 2, 3]) {
+        const b = partBounds(part(`tent-purlin-${side}-${k}`));
+        expect(b.max.y - b.min.y).toBeLessThan(eave.max.y - eave.min.y);
+      }
+      const middleOf = (b: Bounds): number => (b.min.x + b.max.x) / 2;
+      const all = [middleOf(eave), ...xs, middleOf(ridgePurlin)];
+      for (let k = 1; k < all.length; k++) expect(all[k] - all[k - 1]).toBeCloseTo(all[1] - all[0], 5);
+    }
     expect(FESTIVAL_PARTS.filter((p) => /^tent-window-\d+-(left|right)$/.test(p.name)).length).toBeGreaterThanOrEqual(
-      10,
+      8,
     );
+    // no windows where the side walls are braced: in the first and the last field
+    const fieldCount = zs.length - 1;
+    for (const side of ["left", "right"]) {
+      for (const k of [0, fieldCount - 1]) {
+        expect(
+          FESTIVAL_PARTS.some((p) => p.name === `tent-window-${k}-${side}`),
+          `${k} ${side}`,
+        ).toBe(false);
+      }
+    }
   });
 
   it("lays the tent out like the sketch: food counter with the registers, dish trailer, drinks bar, stage", () => {
     const tent = partBounds(part("tent-floor"));
-    // the food counter: tables joined without gaps from the box's table to the side wall
-    const counter = FESTIVAL_PARTS.filter((p) => /^counter-\d+-top-left$/.test(p.name));
+    // the food counter: tables joined from the box's table on, a joint where two meet; by the chicken
+    // grill only the last two, an aisle before them, up to the side wall
+    const counter = FESTIVAL_PARTS.filter((p) => /^counter-\d+-top-board$/.test(p.name));
     expect(counter.length).toBeGreaterThanOrEqual(4);
     const tables = [modelBounds(FESTIVAL_PARTS.filter((p) => p.name.startsWith("table-top-")))].concat(
       counter.map((_, k) => modelBounds(FESTIVAL_PARTS.filter((p) => p.name.startsWith(`counter-${k + 1}-top-`)))),
     );
-    for (let k = 1; k < tables.length; k++) expect(tables[k].min.x).toBeCloseTo(tables[k - 1].max.x, 5);
+    const aisleAt = tables.length - 2;
+    for (let k = 1; k < tables.length; k++) {
+      const gap = tables[k].min.x - tables[k - 1].max.x;
+      if (k === aisleAt) {
+        expect(gap).toBeGreaterThan(80);
+        expect(gap).toBeLessThan(BEER_TABLE_LENGTH);
+      } else expectJoint(gap);
+    }
     expect(tent.max.x - tables[tables.length - 1].max.x).toBeLessThan(BEER_TABLE_LENGTH);
     // its front (the customers' side) flush with a binder's post
     const front = tables[0].min.z;
@@ -369,13 +514,36 @@ describe("festival scene", () => {
     expect(tarp.max.z).toBeLessThanOrEqual(front);
     expect(tarp.min.y - FESTIVAL_FLOOR).toBeLessThan(10);
     expect(tarp.min.x).toBeLessThanOrEqual(tables[0].min.x);
-    expect(tarp.max.x).toBeGreaterThanOrEqual(tables[tables.length - 1].max.x);
-    // a second register (without a person) on the table right of the box, food on the others
-    const registers = copies("register");
-    const second = registers.find((b) => b.min.x > box.max.x && b.max.x < tables[1].max.x);
+    expect(tarp.max.x).toBeGreaterThanOrEqual(tables[aisleAt - 1].max.x);
+    expect(tarp.max.x).toBeLessThan(tables[aisleAt].min.x);
+    // the two by the chicken grill under a tarp of their own
+    const chickenTarp = partBounds(part("counter-tarp-chicken-front"));
+    expect(chickenTarp.min.x).toBeLessThanOrEqual(tables[aisleAt].min.x);
+    expect(chickenTarp.min.x).toBeGreaterThan(tarp.max.x);
+    expect(chickenTarp.max.x).toBeGreaterThanOrEqual(tables[tables.length - 1].max.x);
+    // a second register (without a person) right beside the box on the same table, food on the others
+    const registers = [...copies("register"), ...copies("waiter-register")];
+    // the waiters' registers with their customer displays stowed inside, the second register's mounted
+    const waiterParts = repeat("waiter-register").parts;
+    expect(waiterParts.some((p) => p.display === "lid")).toBe(false);
+    expect(waiterParts.some((p) => p.display === "inside")).toBe(true);
+    expect(repeat("register").parts.some((p) => p.display === "lid")).toBe(true);
+    // my register without its cable lying out (in the tent it runs to the power strip under the table)
+    const mine = modelBounds(BOX_PARTS.filter((p) => p.cable === undefined && !p.name.startsWith("sumup-")));
+    const second = registers.find((b) => b.min.x > mine.max.x && b.max.x <= tables[0].max.x);
     expect(second).toBeDefined();
+    if (!second) throw new Error("no second register");
+    // a little room between them
+    expect(second.min.x - mine.max.x).toBeGreaterThan(6);
+    expect(second.min.x - mine.max.x).toBeLessThan(15);
+    expect(box.min.x).toBeGreaterThanOrEqual(tables[0].min.x);
     expect(FESTIVAL_PARTS.filter((p) => p.name.startsWith("food-")).length).toBeGreaterThan(4);
-    expect(FESTIVAL_PARTS.some((p) => p.name.startsWith("food-1-"))).toBe(false);
+    const onFirst = FESTIVAL_PARTS.filter((p) => p.name.startsWith("food-")).map(partBounds);
+    for (const f of onFirst) expect(f.min.x).toBeGreaterThan(tables[0].max.x - 0.01);
+    // the registers stand without their cables lying out (they run to the power strip under the table)
+    expect(repeat("register").parts.some((p) => p.name === "power-cable" || p.name.startsWith("power-plug"))).toBe(
+      false,
+    );
     expect(repeat("register").parts.some((p) => p.name.startsWith("sumup-"))).toBe(false);
     // the kitchen behind the counter, against the end wall
     expect(group("kitchen-").min.z).toBeGreaterThan(partBounds(part("chair-seat")).max.z);
@@ -397,7 +565,7 @@ describe("festival scene", () => {
       expect(t.max.z - t.min.z).toBeCloseTo(BEER_TABLE_LENGTH, 0);
       expect(t.max.x - tent.min.x).toBeLessThan(450);
     }
-    for (let k = 1; k < barTables.length; k++) expect(barTables[k].max.z).toBeCloseTo(barTables[k - 1].min.z, 5);
+    for (let k = 1; k < barTables.length; k++) expectJoint(barTables[k - 1].min.z - barTables[k].max.z);
     const nearest = barTables[0];
     const ends = [1, 2].map((k) => modelBounds(FESTIVAL_PARTS.filter((p) => p.name.startsWith(`bar-end-${k}-top-`))));
     for (const end of ends) {
@@ -408,6 +576,20 @@ describe("festival scene", () => {
       expect(end.min.x).toBeGreaterThanOrEqual(tent.min.x);
       expect(end.max.x).toBeLessThanOrEqual(nearest.max.x + 0.01);
     }
+    // the waiters' tables begin at the binder's posts 5 m from the counter (like the beer sets)
+    const leftPosts = FESTIVAL_PARTS.filter((p) => /^tent-binder-\d+-post-left$/.test(p.name))
+      .map(partBounds)
+      .sort((a, b) => b.min.z - a.min.z);
+    const fivePost = leftPosts[2];
+    const closingTop = Math.max(...ends.map((end) => end.max.z));
+    expect(fivePost.min.z - closingTop).toBeGreaterThanOrEqual(-0.01);
+    expect(fivePost.min.z - closingTop).toBeLessThan(5);
+    // the serving two fields long (to the fourth binder), then the wooden bar two fields long
+    const fourth = leftPosts[4];
+    const servingEnd = Math.min(...barTables.map((t) => t.min.z));
+    expect(Math.abs(servingEnd - fourth.min.z)).toBeLessThan(BEER_TABLE_LENGTH);
+    const woodenBar = group("bar-lounge-");
+    expect(woodenBar.max.z - woodenBar.min.z).toBeCloseTo(1000, 0);
     const waiterBoxes = registers.filter((b) => b.max.x < tables[0].min.x);
     expect(waiterBoxes.length).toBe(2);
     const closing = modelBounds(
@@ -440,6 +622,17 @@ describe("festival scene", () => {
     expect(fronts.length).toBe(2);
     expect(fronts[0].min.z - fronts[1].max.z).toBeGreaterThanOrEqual(90);
     expect(fronts[0].min.x).toBeGreaterThan(lounge.min.x + 100);
+    // "BAR" in big letters on the boards beside its entrance, facing the hall
+    const sign = partBounds(part("bar-lounge-sign"));
+    expect(part("bar-lounge-sign").material).toBe("signBar");
+    const nearFront = partBounds(part("bar-lounge-front-1"));
+    expect(sign.min.x).toBeGreaterThanOrEqual(nearFront.max.x - 0.01);
+    expect(sign.max.x - nearFront.max.x).toBeLessThan(1);
+    expect(sign.min.z).toBeGreaterThanOrEqual(nearFront.min.z);
+    expect(sign.max.z).toBeLessThanOrEqual(nearFront.max.z);
+    expect(sign.max.z - sign.min.z).toBeGreaterThan(120);
+    expect(sign.max.y - sign.min.y).toBeGreaterThan(40);
+    expect((sign.min.y + sign.max.y) / 2 - FESTIVAL_FLOOR).toBeGreaterThan(120);
     for (const p of FESTIVAL_PARTS.filter((q) => /^bar-tap-\d/.test(q.name))) {
       const b = partBounds(p);
       expect(b.min.y).toBeGreaterThanOrEqual(tapCounter.max.y - 0.01);
@@ -450,6 +643,164 @@ describe("festival scene", () => {
     expect(stage.min.z - tent.min.z).toBeLessThan(100);
     expect(partBounds(part("stage-deck")).max.y - FESTIVAL_FLOOR).toBeCloseTo(100, 0);
     expect(stage.max.x - stage.min.x).toBeGreaterThan(800);
+    // 10 m deep
+    const deck = partBounds(part("stage-deck"));
+    expect(deck.max.z - deck.min.z).toBeCloseTo(1000, 0);
+    // up to it a wide stair at each of its sides, towards the back where the tent's side is open
+    expect(FESTIVAL_PARTS.some((p) => /^stage-step-\d+$/.test(p.name))).toBe(false);
+    const open = { near: 476.1 - 6 * 500, far: 476.1 - 7 * 500 };
+    for (const side of ["left", "right"]) {
+      const stair = group(`stage-stair-${side}-`);
+      expect(stair.max.z - stair.min.z).toBeGreaterThanOrEqual(180);
+      expect(stair.max.y).toBeCloseTo(deck.max.y, 1);
+      if (side === "left") expect(stair.max.x).toBeLessThanOrEqual(deck.min.x + 0.01);
+      else expect(stair.min.x).toBeGreaterThanOrEqual(deck.max.x - 0.01);
+      const middle = (stair.min.z + stair.max.z) / 2;
+      expect(middle).toBeLessThan(open.near);
+      expect(middle).toBeGreaterThan(open.far);
+      expect(stair.min.x).toBeGreaterThan(tent.min.x);
+      expect(stair.max.x).toBeLessThan(tent.max.x);
+    }
+    // many chairs for an orchestra: in arcs round the conductor's podium at the front, each facing it
+    const chairs = copies("stage-chair");
+    const places = repeat("stage-chair").at;
+    expect(chairs.length).toBeGreaterThanOrEqual(40);
+    const podium = partBounds(part("stage-podium"));
+    const centre = { x: (podium.min.x + podium.max.x) / 2, z: (podium.min.z + podium.max.z) / 2 };
+    const radii = new Set<number>();
+    for (const [i, chair] of chairs.entries()) {
+      expect(chair.min.y).toBeCloseTo(deck.max.y, 1);
+      expect(chair.min.x).toBeGreaterThan(deck.min.x);
+      expect(chair.max.x).toBeLessThan(deck.max.x);
+      expect(chair.min.z).toBeGreaterThan(deck.min.z);
+      expect(chair.max.z).toBeLessThan(podium.min.z);
+      const at = places[i];
+      radii.add(Math.round(Math.hypot(at.x - centre.x, at.z - centre.z) / 10));
+      // turned to face the podium: its front (+z when not turned) points at it
+      const turn = at.turn ?? 0;
+      const facing = { x: Math.sin(turn), z: Math.cos(turn) };
+      const towards = { x: centre.x - at.x, z: centre.z - at.z };
+      const length = Math.hypot(towards.x, towards.z);
+      expect((facing.x * towards.x + facing.z * towards.z) / length).toBeGreaterThan(0.99);
+      for (const other of [partBounds(part("stage-speaker-1")), partBounds(part("stage-speaker-2")), podium]) {
+        expect(overlap(chair, other)).toBe(false);
+      }
+    }
+    expect(radii.size).toBeGreaterThanOrEqual(3);
+    // wooden chairs
+    for (const p of repeat("stage-chair").parts) expect(p.material, p.name).toBe("beechWood");
+    // at the front edge a flower bed on the left and one on the right: a wooden box, soil, leaves, flowers
+    const stageMiddle = (deck.min.x + deck.max.x) / 2;
+    const keepFree = [
+      partBounds(part("stage-speaker-1")),
+      partBounds(part("stage-speaker-2")),
+      podium,
+      ...[1, 2, 3, 4].map((k) => partBounds(part(`stage-linden-${k}-trunk`))),
+    ];
+    for (const side of ["left", "right"]) {
+      const bed = group(`stage-flowers-${side}-`);
+      const box = partBounds(part(`stage-flowers-${side}-box`));
+      expect(part(`stage-flowers-${side}-box`).material).toBe("tableWood");
+      expect(box.min.y).toBeCloseTo(deck.max.y, 1);
+      expect(deck.max.z - box.max.z).toBeLessThan(10);
+      expect(box.max.z).toBeLessThanOrEqual(deck.max.z);
+      if (side === "left") expect(box.max.x).toBeLessThan(stageMiddle);
+      else expect(box.min.x).toBeGreaterThan(stageMiddle);
+      const flowers = FESTIVAL_PARTS.filter((p) => p.name.startsWith(`stage-flowers-${side}-flower-`));
+      expect(flowers.length).toBeGreaterThanOrEqual(6);
+      expect(new Set(flowers.map((f) => f.material)).size).toBeGreaterThanOrEqual(2);
+      expect(FESTIVAL_PARTS.some((p) => p.name.startsWith(`stage-flowers-${side}-leaves-`))).toBe(true);
+      for (const f of flowers) expect(partBounds(f).min.y).toBeGreaterThanOrEqual(box.max.y - 5);
+      for (const other of keepFree) expect(overlap(bed, other)).toBe(false);
+    }
+    // at the back a drum kit: bass drum, snare, toms, floor tom, hi-hat, cymbals and the drummer's stool
+    const drums = group("stage-drums-");
+    expect(drums.min.y).toBeCloseTo(deck.max.y, 1);
+    expect(drums.min.z - deck.min.z).toBeLessThan(150);
+    expect(Math.abs((drums.min.x + drums.max.x) / 2 - stageMiddle)).toBeLessThan(150);
+    for (const name of ["bass", "snare", "floor-tom", "hi-hat", "throne"]) {
+      expect(
+        FESTIVAL_PARTS.some((p) => p.name.startsWith(`stage-drums-${name}`)),
+        name,
+      ).toBe(true);
+    }
+    expect(FESTIVAL_PARTS.filter((p) => /^stage-drums-tom-\d+$/.test(p.name)).length).toBeGreaterThanOrEqual(2);
+    expect(FESTIVAL_PARTS.filter((p) => /^stage-drums-cymbal-\d+$/.test(p.name)).length).toBeGreaterThanOrEqual(2);
+    expect(part("stage-drums-cymbal-1").material).toBe("brass");
+    // the bass drum lying on its side, facing the hall
+    const bass = part("stage-drums-bass");
+    if (bass.kind !== "cylinder") throw new Error("the bass drum is no cylinder");
+    expect(bass.axis).toBe("z");
+    for (const chair of chairs) expect(overlap(drums, chair)).toBe(false);
+    // apart from each other however they are turned: further than a chair's diagonal
+    const seatPart = repeat("stage-chair").parts.find((p) => p.name === "stage-chair-seat");
+    if (!seatPart) throw new Error("no chair seat");
+    const seat = partBounds(seatPart);
+    const diagonal = Math.hypot(seat.max.x - seat.min.x, seat.max.z - seat.min.z);
+    for (let i = 0; i < places.length; i++) {
+      for (let j = i + 1; j < places.length; j++) {
+        expect(Math.hypot(places[i].x - places[j].x, places[i].z - places[j].z)).toBeGreaterThan(diagonal);
+      }
+    }
+    // a little linden tree standing at each of its corners: a trunk, branches and leaves above the deck
+    const corners = [deck.min.x, deck.max.x].flatMap((x) => [deck.min.z, deck.max.z].map((z) => ({ x, z })));
+    for (const [k, corner] of corners.entries()) {
+      const trunk = partBounds(part(`stage-linden-${k + 1}-trunk`));
+      expect(part(`stage-linden-${k + 1}-trunk`).material).toBe("barkBrown");
+      expect(
+        Math.hypot((trunk.min.x + trunk.max.x) / 2 - corner.x, (trunk.min.z + trunk.max.z) / 2 - corner.z),
+      ).toBeLessThan(100);
+      expect(trunk.min.y).toBeCloseTo(deck.max.y, 1);
+      const tree = group(`stage-linden-${k + 1}-`);
+      expect(tree.max.y - deck.max.y).toBeGreaterThan(180);
+      expect(tree.max.y - deck.max.y).toBeLessThan(320);
+      expect(
+        FESTIVAL_PARTS.filter((p) => p.name.startsWith(`stage-linden-${k + 1}-branch-`)).length,
+      ).toBeGreaterThanOrEqual(3);
+      // leafy fronds: many single leaves along the branches, turned every way, no round balls
+      const leaves = FESTIVAL_PARTS.filter((p) => p.name.startsWith(`stage-linden-${k + 1}-leaf-`));
+      expect(leaves.length).toBeGreaterThanOrEqual(60);
+      for (const leaf of leaves) {
+        expect(leaf.material).toBe("lindenLeaves");
+        expect(leaf.kind === "flat" || leaf.kind === "section" || leaf.kind === "profile").toBe(true);
+        const b = partBounds(leaf);
+        expect(Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z)).toBeLessThan(12);
+      }
+      expect(new Set(leaves.map((leaf) => leaf.kind)).size).toBe(3);
+      expect(FESTIVAL_PARTS.some((p) => p.name.startsWith(`stage-linden-${k + 1}-leaves-`))).toBe(false);
+      // on the deck, inside the tent
+      expect(tree.min.x).toBeGreaterThan(tent.min.x);
+      expect(tree.max.x).toBeLessThan(tent.max.x);
+      expect(tree.min.z).toBeGreaterThan(tent.min.z);
+    }
+  });
+
+  it("hangs a lit emergency exit sign over both exits by the counter, from the roof's first purlin up from the wall", () => {
+    const tent = partBounds(part("tent-floor"));
+    // the exits by the counter: the tent's second field
+    const field = { near: tent.max.z - 500, far: tent.max.z - 1000 };
+    const middleX = (tent.min.x + tent.max.x) / 2;
+    for (const side of ["left", "right"]) {
+      const sign = partBounds(part(`exit-sign-${side}`));
+      const face = part(`exit-sign-${side}-face`);
+      const purlin = partBounds(part(`tent-purlin-${side}-1`));
+      expect(face.material).toBe("exitSign");
+      // under the purlin, hanging from it on two wires
+      expect(sign.max.y).toBeLessThan(purlin.min.y);
+      expect(purlin.min.y - sign.max.y).toBeLessThan(40);
+      expect((sign.min.x + sign.max.x) / 2).toBeCloseTo((purlin.min.x + purlin.max.x) / 2, 0);
+      expect(FESTIVAL_PARTS.filter((p) => p.name.startsWith(`exit-sign-${side}-wire-`)).length).toBe(2);
+      // over the exit's field, across it
+      const z = (sign.min.z + sign.max.z) / 2;
+      expect(z).toBeLessThan(field.near);
+      expect(z).toBeGreaterThan(field.far);
+      expect(sign.max.z - sign.min.z).toBeGreaterThan(sign.max.x - sign.min.x);
+      // its lit face towards the tent's middle
+      const f = partBounds(face);
+      const inward = side === "left" ? f.min.x >= sign.max.x - 0.01 : f.max.x <= sign.min.x + 0.01;
+      expect(inward).toBe(true);
+      expect(Math.sign(middleX - (f.min.x + f.max.x) / 2)).toBe(side === "left" ? 1 : -1);
+    }
   });
 
   it("hangs steel cables with wooden signs over the food counter and the drinks bar", () => {
@@ -526,19 +877,93 @@ describe("festival scene", () => {
     // turned along the side wall right of the chicken, in front of its window
     expect(tent.max.x - chicken.max.x).toBeLessThan(40);
     expect(chicken.max.z - chicken.min.z).toBeGreaterThan(chicken.max.x - chicken.min.x);
-    const window = partBounds(part("tent-window-0-right"));
-    expect(Math.abs((chicken.min.z + chicken.max.z) / 2 - (window.min.z + window.max.z) / 2)).toBeLessThan(60);
-    for (const spit of FESTIVAL_PARTS.filter((p) => p.name.startsWith("kitchen-chicken-grill-spit-"))) {
-      if (spit.kind !== "cylinder") throw new Error("a spit is no cylinder");
-      expect(spit.axis).toBe("z");
-    }
+    // in the first field (by the end wall)
+    expect(Math.abs((chicken.min.z + chicken.max.z) / 2 - (tent.max.z - 250))).toBeLessThan(60);
     expect(sign("chicken")).toBeLessThan(chicken.min.x);
-    expect(Math.abs((grill.min.x + grill.max.x) / 2 - sign("food"))).toBeLessThan(250);
-    expect(Math.abs((fryer.min.x + fryer.max.x) / 2 - sign("food"))).toBeLessThan(250);
-    // chickens turning on spits in the grill, sausages on the grate, fries in the fryer's baskets
-    expect(FESTIVAL_PARTS.filter((p) => p.name.startsWith("kitchen-chicken-grill-chicken-")).length).toBeGreaterThan(5);
+    // the grill and the fryer behind the counter, between the registers and the chicken grill (their places in
+    // the white tables' E: see there)
+    for (const b of [grill, fryer]) {
+      expect((b.min.x + b.max.x) / 2).toBeGreaterThan(sign("register"));
+      expect(b.max.x).toBeLessThan(chicken.min.x);
+    }
+    // the chicken grill in detail: a cabinet with doors and gas knobs on castors, glass at its ends, a drip
+    // tray under the spits and the motor turning them at one end
+    for (const name of ["door-", "knob-", "castor-", "glass-", "drip-tray", "motor", "hood"]) {
+      expect(
+        FESTIVAL_PARTS.some((p) => p.name.startsWith(`kitchen-chicken-grill-${name}`)),
+        name,
+      ).toBe(true);
+    }
+    // chickens on spits along it that turn slowly (drawn apart from the rest, so they can turn)
+    expect(FESTIVAL_SPITS.length).toBeGreaterThanOrEqual(3);
+    for (const spit of FESTIVAL_SPITS) {
+      const rod = spit.parts.find((q) => q.name.endsWith("-rod"));
+      if (rod?.kind !== "cylinder") throw new Error("a spit without its rod");
+      expect(rod.axis).toBe("z");
+      expect(rod.position.x).toBeCloseTo(spit.axis.x, 5);
+      expect(rod.position.y).toBeCloseTo(spit.axis.y, 5);
+      const chickens = spit.parts.filter((q) => q.name.includes("-chicken-"));
+      expect(chickens.length).toBeGreaterThanOrEqual(3 * 4);
+      // inside the grill, between its ends
+      const b = modelBounds(spit.parts);
+      expect(b.min.z).toBeGreaterThan(chicken.min.z);
+      expect(b.max.z).toBeLessThan(chicken.max.z);
+      expect(b.min.x).toBeGreaterThan(chicken.min.x);
+      expect(b.max.x).toBeLessThan(chicken.max.x);
+      // legs and wings on one side, so the turning shows
+      const middleX = (b.min.x + b.max.x) / 2;
+      expect(Math.abs(middleX - spit.axis.x) + Math.abs((b.min.y + b.max.y) / 2 - spit.axis.y)).toBeGreaterThan(0.3);
+    }
+    // slowly: one turn in a few seconds
+    expect(FESTIVAL_SPIN).toBeGreaterThan(0.05);
+    expect(FESTIVAL_SPIN).toBeLessThan(0.3);
+    // two big gas bottles beside it, joined at a changeover valve, one hose from it to the grill's back
+    const bottles = [1, 2].map((k) => partBounds(part(`kitchen-gas-bottle-${k}`)));
+    for (const b of bottles) {
+      expect(b.max.y - b.min.y).toBeGreaterThan(110);
+      expect(b.max.y - b.min.y).toBeLessThan(150);
+      expect(b.max.x - b.min.x).toBeGreaterThan(28);
+      expect(b.min.y).toBeCloseTo(FESTIVAL_FLOOR, 1);
+      expect(overlap(b, chicken)).toBe(false);
+      expect(Math.min(Math.abs(b.min.z - chicken.max.z), Math.abs(chicken.min.z - b.max.z))).toBeLessThan(80);
+    }
+    const hose = (name: string): readonly Vec3[] => {
+      const found = part(name);
+      if (found.kind !== "tube") throw new Error(`${name} is no tube`);
+      return found.points;
+    };
+    const changeover = partBounds(part("kitchen-gas-changeover"));
+    const near = (q: Vec3, b: Bounds): boolean =>
+      q.x > b.min.x - 3 &&
+      q.x < b.max.x + 3 &&
+      q.y > b.min.y - 3 &&
+      q.y < b.max.y + 3 &&
+      q.z > b.min.z - 3 &&
+      q.z < b.max.z + 3;
+    for (const k of [1, 2]) {
+      const points = hose(`kitchen-gas-hose-${k}`);
+      expect(near(points[0], partBounds(part(`kitchen-gas-bottle-${k}-valve`)))).toBe(true);
+      expect(near(points[points.length - 1], changeover)).toBe(true);
+    }
+    const toGrill = hose("kitchen-gas-hose-grill");
+    expect(near(toGrill[0], changeover)).toBe(true);
+    const end = toGrill[toGrill.length - 1];
+    // at its back, towards the wall
+    expect(end.x).toBeGreaterThan((chicken.min.x + chicken.max.x) / 2);
+    expect(end.z).toBeGreaterThan(chicken.min.z);
+    expect(end.z).toBeLessThan(chicken.max.z);
+    // two fridges for the food against the tent's end wall
+    for (const k of [1, 2]) {
+      const fridge = partBounds(part(`kitchen-fridge-${k}`));
+      expect(tent.max.z - fridge.max.z).toBeLessThan(15);
+      expect(fridge.min.y).toBeCloseTo(FESTIVAL_FLOOR, 1);
+      expect(fridge.max.y - fridge.min.y).toBeGreaterThan(170);
+      expect(FESTIVAL_PARTS.some((q) => q.name === `kitchen-fridge-${k}-door`)).toBe(true);
+    }
+    // sausages on the grate, fries in the fryer's baskets
     expect(FESTIVAL_PARTS.filter((p) => p.name.startsWith("kitchen-grill-sausage-")).length).toBeGreaterThan(3);
-    expect(FESTIVAL_PARTS.filter((p) => p.name.startsWith("kitchen-fryer-basket-")).length).toBe(2);
+    // (one basket apart: it is shaken now and then)
+    expect(FESTIVAL_PARTS.filter((p) => p.name.startsWith("kitchen-fryer-basket-")).length).toBe(1);
   });
 
   it("serves the dishes on the counter on plates and in fries trays, not in chafing dishes", () => {
@@ -587,6 +1012,31 @@ describe("festival scene", () => {
     expect(FESTIVAL_PARTS.some((p) => p.name.startsWith("dish-trailer-sign"))).toBe(false);
     const washers = FESTIVAL_PARTS.filter((p) => /^dish-trailer-dishwasher-\d+$/.test(p.name)).map(partBounds);
     expect(washers.length).toBe(2);
+    // front loaders facing the open side: a control panel with buttons on top, a door folding down (the
+    // first one open, its rack with plates inside, the second closed)
+    for (const k of [1, 2]) {
+      const shell = group(`dish-trailer-dishwasher-${k}-`);
+      const panel = partBounds(part(`dish-trailer-dishwasher-${k}-panel`));
+      const buttons = FESTIVAL_PARTS.filter((p) => p.name.startsWith(`dish-trailer-dishwasher-${k}-button-`));
+      expect(buttons.length).toBeGreaterThanOrEqual(3);
+      for (const button of buttons) expect(partBounds(button).min.y).toBeCloseTo(panel.max.y, 5);
+      expect(FESTIVAL_PARTS.some((p) => p.name === `dish-trailer-dishwasher-${k}-display`)).toBe(true);
+      const door = partBounds(part(`dish-trailer-dishwasher-${k}-door`));
+      const front = partBounds(part(`dish-trailer-dishwasher-${k}-side-1`)).max.x;
+      if (k === 1) {
+        // folded down: flat, reaching out of the front at the bottom
+        expect(door.max.y - door.min.y).toBeLessThan(5);
+        expect(door.max.x - front).toBeGreaterThan(50);
+        expect(
+          FESTIVAL_PARTS.filter((p) => p.name.startsWith("dish-trailer-dishwasher-1-plate-")).length,
+        ).toBeGreaterThan(3);
+      } else {
+        expect(door.max.y - door.min.y).toBeGreaterThan(50);
+        expect(door.min.x).toBeCloseTo(front, 5);
+      }
+      expect(shell.max.y - FESTIVAL_FLOOR).toBeLessThan(165);
+      expect(FESTIVAL_PARTS.some((p) => p.name === `dish-trailer-dishwasher-${k}-hood`)).toBe(false);
+    }
     for (const w of washers) {
       expect(group("dish-trailer-dishwasher-").max.y - FESTIVAL_FLOOR).toBeLessThan(165);
       expect(w.min.x).toBeGreaterThanOrEqual(body.min.x);
@@ -617,6 +1067,22 @@ describe("festival scene", () => {
     const closing = modelBounds(FESTIVAL_PARTS.filter((p) => p.name.startsWith("bar-end-")));
     expect(top.max.z).toBeLessThanOrEqual(closing.min.z + 0.01);
     expect(part("bar-tarp-top").material).toBe("tarpGreen");
+    // drinks ready on the bar's tables: Maß and bottles of cola, spezi and apple spritzer, as many of each
+    const drinks = FESTIVAL_PARTS.filter((p) => /^bar-drink-\d+-\d+-(beer|drink)$/.test(p.name));
+    expect(drinks.length).toBeGreaterThanOrEqual(20);
+    for (const look of ["beer", "cola", "spezi", "appleSpritzer"]) {
+      const share = drinks.filter((p) => p.material === look).length / drinks.length;
+      expect(share, look).toBeGreaterThan(0.2);
+      expect(share, look).toBeLessThan(0.3);
+    }
+    const glasses = FESTIVAL_PARTS.filter((p) => /^bar-drink-\d+-\d+-(glass|bottle)$/.test(p.name)).map(partBounds);
+    for (const g of glasses) {
+      expect(g.min.y).toBeCloseTo(top.max.y, 5);
+      expect(g.min.x).toBeGreaterThan(Math.min(...tables.map((t) => t.min.x)));
+      expect(g.max.x).toBeLessThan(Math.max(...tables.map((t) => t.max.x)));
+      expect(g.min.z).toBeGreaterThan(Math.min(...tables.map((t) => t.min.z)));
+      expect(g.max.z).toBeLessThan(Math.max(...tables.map((t) => t.max.z)));
+    }
     // the glass washer beside the tap counter
     const washer = partBounds(part("bar-glass-washer"));
     const taps = partBounds(part("bar-tap-counter"));
@@ -650,9 +1116,9 @@ describe("festival scene", () => {
   it("opens the second and the last but one side panel at both ends as entrances, their canvas drawn aside", () => {
     for (const side of ["left", "right"]) {
       const panels = FESTIVAL_PARTS.filter((p) => new RegExp(`^tent-wall-${side}-\\d+$`).test(p.name));
-      expect(panels.length).toBe(9 - 2);
+      expect(panels.length).toBe(8 - 2);
       // no window in an open field, its canvas drawn aside and gathered at both its edges
-      for (const k of [1, 7]) {
+      for (const k of [1, 6]) {
         expect(FESTIVAL_PARTS.some((p) => p.name === `tent-window-${k}-${side}`)).toBe(false);
         const gathered = FESTIVAL_PARTS.filter((p) => p.name.startsWith(`tent-gathered-${side}-${k}-`)).map(partBounds);
         expect(gathered.length).toBe(2);
@@ -680,67 +1146,306 @@ describe("festival scene", () => {
     expect(partBounds(part("tent-wall-back")).max.y - FESTIVAL_FLOOR).toBeCloseTo(640, 0);
   });
 
-  it("sets a second row of white tables behind the food counter, one of them askew behind the chicken", () => {
-    const sign = (name: string): Bounds => partBounds(part(`sign-${name}`));
+  it("sets white tables behind the food counter as an E, the grill and the fryer in its two bays", () => {
+    // beer tables with a white wooden board laid on their brown top
+    const parts = repeat("white-table").parts;
+    const top = parts.find((p) => p.name === "white-table-top-board");
+    const cover = parts.find((p) => p.name === "white-table-cover");
+    expect(top?.material).toBe("tableWood");
+    expect(cover?.material).toBe("tableWhite");
+    if (!top || !cover) throw new Error("no top or cover");
+    expect(partBounds(cover).min.y).toBeCloseTo(partBounds(top).max.y, 5);
+    expect(partBounds(cover).max.x - partBounds(cover).min.x).toBeGreaterThanOrEqual(BEER_TABLE_LENGTH - 1);
+    // the E: three arms turned across (from the one by the chicken grill on), joined by two straight ones
     const tables = copies("white-table");
     const placed = repeat("white-table").at;
-    expect(
-      repeat("white-table")
-        .parts.filter((p) => p.name.includes("-top-"))
-        .every((p) => p.material === "tableWhite"),
-    ).toBe(true);
+    const arms = tables.filter((_, i) => Math.abs((placed[i].turn ?? 0) - Math.PI / 2) < 1e-6);
+    const spine = tables.filter((_, i) => (placed[i].turn ?? 0) === 0);
+    expect(arms.length).toBe(3);
+    expect(spine.length).toBe(2);
+    arms.sort((a, b) => a.min.x - b.min.x);
+    spine.sort((a, b) => a.min.x - b.min.x);
+    for (const [k, t] of spine.entries()) {
+      // each straight one between two arms, at their front ends: the E's closed side towards the counter
+      expect(t.min.x).toBeCloseTo(arms[k].max.x, 0);
+      expect(t.max.x).toBeCloseTo(arms[k + 1].min.x, 0);
+      expect(t.min.z).toBeCloseTo(arms[k].min.z, 0);
+    }
+    // nearer the registers than the chicken grill: its first arm a little right of the box
+    const chicken = group("kitchen-chicken-grill-");
+    expect(arms[0].min.x - box.max.x).toBeGreaterThan(50);
+    expect(arms[0].min.x - box.max.x).toBeLessThan(200);
+    expect(chicken.min.x - arms[2].max.x).toBeGreaterThan(400);
+    // in the bays between the arms, behind the spine: the grill in one, the fryer in the other
+    const bays = [0, 1].map((k) => ({ from: arms[k].max.x, to: arms[k + 1].min.x, front: spine[k].max.z }));
+    const inBay = (b: Bounds): number =>
+      bays.findIndex(
+        (bay) => b.min.x > bay.from && b.max.x < bay.to && b.min.z >= bay.front - 0.01 && b.max.z <= arms[0].max.z,
+      );
+    const grillBay = inBay(group("kitchen-grill-"));
+    const fryerBay = inBay(group("kitchen-fryer-"));
+    expect(grillBay).toBeGreaterThanOrEqual(0);
+    expect(fryerBay).toBeGreaterThanOrEqual(0);
+    expect(grillBay).not.toBe(fryerBay);
+    // a walk away from the counter, clear of each other and of the kitchen's walls
     const counterBack = modelBounds(FESTIVAL_PARTS.filter((p) => p.name.startsWith("table-top-"))).max.z;
     const kitchen = group("kitchen-");
-    const straight = tables.filter((_, i) => (placed[i].turn ?? 0) === 0);
-    const askew = tables.filter((_, i) => (placed[i].turn ?? 0) !== 0);
-    expect(straight.length).toBeGreaterThanOrEqual(2);
-    expect(askew.length).toBe(1);
-    for (const t of straight) {
-      // behind the food, a walk away from the counter
-      expect(t.min.z - counterBack).toBeGreaterThan(70);
-      expect(t.max.x).toBeLessThanOrEqual(sign("food").max.x + BEER_TABLE_LENGTH);
+    for (const t of tables) {
+      expect(t.min.z - counterBack).toBeGreaterThan(60);
+      expect(t.max.z).toBeLessThan(kitchen.max.z);
       expect(t.min.x).toBeGreaterThan(box.max.x + BEER_TABLE_LENGTH / 2);
     }
-    expect(askew[0].min.x).toBeGreaterThan(sign("food").max.x);
-    expect(askew[0].min.z).toBeGreaterThan(counterBack + 50);
-    for (const t of tables) expect(t.max.z).toBeLessThan(kitchen.max.z);
     for (let i = 0; i < tables.length; i++) {
       for (let j = i + 1; j < tables.length; j++) expect(overlap(tables[i], tables[j])).toBe(false);
     }
   });
 
-  it("puts a bench under each counter table, the register plugged into a power strip on the one below it", () => {
-    for (let k = 0; k <= 6; k++) {
+  it("stands a double sink behind the registers at the end wall's post, turned along the tent, a wooden wall behind it", () => {
+    const basin = group("wash-basin-");
+    // the cabinet with its top (the bowls' openings in it): hip high, long along the tent
+    const cabinet = modelBounds([part("wash-basin-cabinet"), part("wash-basin-top")]);
+    expect(part("wash-basin-cabinet").material).toBe("stainless");
+    expect(cabinet.min.y).toBeCloseTo(FESTIVAL_FLOOR, 1);
+    expect(cabinet.max.y - cabinet.min.y).toBeGreaterThan(80);
+    expect(cabinet.max.y - cabinet.min.y).toBeLessThan(95);
+    expect(cabinet.max.z - cabinet.min.z).toBeGreaterThan(cabinet.max.x - cabinet.min.x);
+    // two bowls side by side along it
+    const bowls = [1, 2].map((k) => partBounds(part(`wash-basin-bowl-${k}`)));
+    expect(bowls[0].max.z).toBeLessThan(bowls[1].min.z);
+    for (const bowl of bowls) {
+      expect(bowl.min.x).toBeGreaterThanOrEqual(cabinet.min.x);
+      expect(bowl.max.x).toBeLessThanOrEqual(cabinet.max.x);
+      expect(bowl.max.y).toBeLessThan(cabinet.max.y);
+    }
+    // one tap between them, its spout long enough to swing over either bowl
+    const tap = part("wash-basin-tap");
+    if (tap.kind !== "tube") throw new Error("the tap is no tube");
+    const foot = tap.points[0];
+    expect(foot.z).toBeGreaterThan(bowls[0].max.z);
+    expect(foot.z).toBeLessThan(bowls[1].min.z);
+    const spoutTop = tap.points[1];
+    const tip = tap.points[tap.points.length - 2];
+    const reach = Math.hypot(tip.x - spoutTop.x, tip.z - spoutTop.z);
+    for (const bowl of bowls) {
+      const middle = { x: (bowl.min.x + bowl.max.x) / 2, z: (bowl.min.z + bowl.max.z) / 2 };
+      expect(Math.abs(Math.hypot(middle.x - foot.x, middle.z - foot.z) - reach)).toBeLessThan(6);
+    }
+    // standing over one of the bowls
+    const end = tap.points[tap.points.length - 1];
+    expect(
+      bowls.some((bowl) => end.x > bowl.min.x && end.x < bowl.max.x && end.z > bowl.min.z && end.z < bowl.max.z),
+    ).toBe(true);
+    // the wooden wall behind it, beside the post, the soap and the paper towels on it
+    const wall = partBounds(part("wash-basin-wall"));
+    expect(part("wash-basin-wall").material).toBe("tableWood");
+    expect(wall.max.x).toBeLessThanOrEqual(cabinet.min.x + 0.01);
+    expect(wall.max.y - cabinet.max.y).toBeGreaterThan(60);
+    expect(wall.max.z - wall.min.z).toBeGreaterThanOrEqual(cabinet.max.z - cabinet.min.z - 0.01);
+    for (const name of ["soap", "towels"]) {
+      const b = partBounds(part(`wash-basin-${name}`));
+      expect(b.min.x).toBeCloseTo(wall.max.x, 5);
+      expect(b.min.y).toBeGreaterThan(cabinet.max.y);
+    }
+    const posts = FESTIVAL_PARTS.filter((p) => /^tent-gable-post-front-\d$/.test(p.name)).map(partBounds);
+    const middle = (b: Bounds): number => (b.min.x + b.max.x) / 2;
+    const nearest = posts.sort((a, b) => Math.abs(middle(a) - middle(box)) - Math.abs(middle(b) - middle(box)))[0];
+    expect(wall.min.x - nearest.max.x).toBeGreaterThanOrEqual(0);
+    expect(wall.min.x - nearest.max.x).toBeLessThan(5);
+    expect(basin.max.z).toBeLessThan(partBounds(part("tent-floor")).max.z);
+    expect(cabinet.max.z).toBeGreaterThan(nearest.min.z);
+    // behind the register, clear of everything else there
+    expect(cabinet.min.z).toBeGreaterThan(partBounds(part("chair-seat")).max.z);
+    for (const other of [group("dish-trailer-"), group("kitchen-"), ...copies("white-table")]) {
+      expect(overlap(basin, other)).toBe(false);
+    }
+  });
+
+  it("puts a bench under each counter table, both registers plugged into a power strip on the one below them", () => {
+    const tableTops = [
+      modelBounds(FESTIVAL_PARTS.filter((p) => p.name.startsWith("table-top-"))),
+      ...FESTIVAL_PARTS.filter((p) => /^counter-\d+-top-board$/.test(p.name)).map((_, k) =>
+        modelBounds(FESTIVAL_PARTS.filter((p) => p.name.startsWith(`counter-${k + 1}-top-`))),
+      ),
+    ];
+    for (const [k, top] of tableTops.entries()) {
       const bench = partBounds(part(`under-bench-${k}-top`));
+      // joined end to end like the tables, a joint between two benches (the aisle before the chicken's)
+      const before = k > 0 ? tableTops[k].min.x - tableTops[k - 1].max.x : 0;
+      if (k > 0 && before < 1) expectJoint(bench.min.x - partBounds(part(`under-bench-${k - 1}-top`)).max.x);
       expect(bench.max.y).toBeLessThan(0);
-      expect(Math.abs((bench.min.x + bench.max.x) / 2 - k * BEER_TABLE_LENGTH)).toBeLessThan(1);
+      expect((bench.min.x + bench.max.x) / 2).toBeCloseTo((top.min.x + top.max.x) / 2, 5);
       expect(Math.abs((bench.min.z + bench.max.z) / 2)).toBeLessThan(20);
     }
-    // in the festival tent the register's cable runs over the table's back edge down to a power strip
+    // in the festival tent both registers' cables run down to a black power strip on the bench under them
     const named = (name: string): BoxPart => {
       const found = FESTIVAL_POWER_PARTS.find((p) => p.name === name);
       if (!found) throw new Error(`missing ${name}`);
       return found;
     };
-    const strip = partBounds(named("power-strip"));
+    const stripPart = named("power-strip");
+    expect(stripPart.material).toBe("black");
+    if (stripPart.kind !== "flat") throw new Error("the strip is no flat part");
+    expect(stripPart.holes?.length).toBe(3);
+    const strip = partBounds(stripPart);
     const bench = partBounds(part("under-bench-0-top"));
-    expect(strip.min.y).toBeCloseTo(bench.max.y, 1);
+    expect(strip.min.y).toBeCloseTo(bench.max.y, 5);
     expect(strip.min.x).toBeGreaterThanOrEqual(bench.min.x);
     expect(strip.max.x).toBeLessThanOrEqual(bench.max.x);
-    const cable = named("power-festival-cable");
+    // three German sockets, detailed like the strip in the box: a recess, two pin holes, two earthing clips
+    for (let i = 1; i <= 3; i++) {
+      const socket = partBounds(named(`power-strip-socket-${i}`));
+      expect(strip.max.y - socket.max.y).toBeGreaterThan(1);
+      expect(FESTIVAL_POWER_PARTS.filter((p) => p.name.startsWith(`power-strip-socket-${i}-pin-`)).length).toBe(2);
+      expect(FESTIVAL_POWER_PARTS.filter((p) => p.name.startsWith(`power-strip-socket-${i}-earth-`)).length).toBe(2);
+    }
+    // both plugged in: a plug down in a socket each, its cable ending on its top
     const boxCable = BOX_PARTS.find((p) => p.name === "power-cable");
-    if (cable.kind !== "tube" || boxCable?.kind !== "tube") throw new Error("no cables");
-    expect(cable.points[0]).toEqual(boxCable.points[0]);
-    const plug = partBounds(named("power-strip-plug"));
-    const end = cable.points[cable.points.length - 1];
-    expect(end.y).toBeCloseTo(plug.max.y, 0);
-    expect(plug.min.y).toBeCloseTo(strip.max.y, 1);
-    // over the table's back edge, not through the top
-    expect(Math.max(...cable.points.map((q) => q.z))).toBeGreaterThan(30);
+    if (boxCable?.kind !== "tube") throw new Error("no cable");
+    const second = repeat("register").at[0];
+    for (const [i, name] of ["power-festival-cable", "power-festival-cable-2"].entries()) {
+      const cable = named(name);
+      if (cable.kind !== "tube") throw new Error(`${name} is no tube`);
+      const start = boxCable.points[0];
+      const from = i === 0 ? start : { x: start.x + second.x, y: start.y + second.y, z: start.z + second.z };
+      expect(cable.points[0].x).toBeCloseTo(from.x, 5);
+      expect(cable.points[0].y).toBeCloseTo(from.y, 5);
+      expect(cable.points[0].z).toBeCloseTo(from.z, 5);
+      const plug = partBounds(named(`power-strip-plug-${i + 1}`));
+      const socket = partBounds(named(`power-strip-socket-${i + 1}`));
+      expect(plug.min.y).toBeCloseTo(socket.max.y, 5);
+      const end = cable.points[cable.points.length - 1];
+      expect(end.y).toBeCloseTo(plug.max.y, 1);
+      expect(end.x).toBeGreaterThan(plug.min.x);
+      expect(end.x).toBeLessThan(plug.max.x);
+      // over the table's back edge, not through its top
+      expect(Math.max(...cable.points.map((q) => q.z))).toBeGreaterThan(30);
+    }
+    // the cables lie on the tarp and run through no wood: not the table's top, its frames or the bench
+    const wood = FESTIVAL_PARTS.filter(
+      (p) =>
+        p.name.startsWith("table-top-") ||
+        p.name.startsWith("table-leg-") ||
+        p.name.startsWith("table-brace-") ||
+        p.name.startsWith("under-bench-0-") ||
+        p.name.startsWith("counter-tarp-"),
+    ).map((p) => ({ name: p.name, b: partBounds(p) }));
+    // the strip's own cord too: round the bench, not through it
+    for (const name of ["power-festival-cable", "power-festival-cable-2", "power-strip-cord"]) {
+      const cable = named(name);
+      if (cable.kind !== "tube") throw new Error(`${name} is no tube`);
+      // along the curve the 3D view draws through its points, not just at them
+      const samples = curveThrough(cable.points);
+      for (const q of samples) {
+        for (const { name: other, b } of wood) {
+          // the cable's axis closer to the part than its radius (round an edge it may come close to the corner)
+          const away = Math.hypot(
+            Math.max(b.min.x - q.x, 0, q.x - b.max.x),
+            Math.max(b.min.y - q.y, 0, q.y - b.max.y),
+            Math.max(b.min.z - q.z, 0, q.z - b.max.z),
+          );
+          const inside = away < cable.radius - 0.01;
+          expect(inside, `${name} in ${other} at ${q.x.toFixed(1)},${q.y.toFixed(1)},${q.z.toFixed(1)}`).toBe(false);
+        }
+      }
+      if (name === "power-strip-cord") continue;
+      // where it runs over the table, it lies on the tarp
+      const tarp = partBounds(part("counter-tarp-top"));
+      // (its lowest run over the table a millimeter above it at most, so the smooth curve never dips into it)
+      const over = cable.points.filter((c) => c.y > tarp.min.y && Math.abs(c.z) < 30);
+      const lowest = Math.min(...over.map((c) => c.y));
+      expect(lowest - cable.radius - tarp.max.y).toBeGreaterThanOrEqual(0);
+      expect(lowest - cable.radius - tarp.max.y).toBeLessThan(0.15);
+      // a run along it, not just a touch
+      const run = over.filter((c) => c.y === lowest);
+      expect(Math.max(...run.map((c) => c.x)) - Math.min(...run.map((c) => c.x))).toBeGreaterThan(5);
+    }
+    // my register's cable runs under the second register, between its foot battens
+    const mine = named("power-festival-cable");
+    if (mine.kind !== "tube") throw new Error("no tube");
+    const myBox = modelBounds(BOX_PARTS.filter((p) => p.cable === undefined && !p.name.startsWith("sumup-")));
+    const secondBox = copies("register").find((b) => b.min.x > myBox.max.x);
+    if (!secondBox) throw new Error("no second register");
+    const under = mine.points.filter((q) => q.x > secondBox.min.x && q.x < secondBox.max.x);
+    expect(under.length).toBeGreaterThan(0);
+    const feet = BOX_PARTS.filter((p) => p.name === "foot-front" || p.name === "foot-back").map(partBounds);
+    const feetTop = Math.max(...feet.map((f) => f.max.y));
+    for (const q of under) {
+      expect(q.y + mine.radius).toBeLessThan(second.y + feetTop);
+      for (const f of feet) expect(q.z + mine.radius < f.min.z || q.z - mine.radius > f.max.z).toBe(true);
+    }
   });
 
-  it("stands a table with a green tarp in front of the dish trailer, under its sign", () => {
-    const top = modelBounds(FESTIVAL_PARTS.filter((p) => p.name.startsWith("return-table-top-")));
+  it("lets the green tarps hang down about 10 cm over the tables' back edges too", () => {
+    const backs = [
+      { tarp: "counter-tarp", tables: modelBounds(FESTIVAL_PARTS.filter((p) => /^counter-\d+-top-/.test(p.name))) },
+      {
+        tarp: "counter-tarp-chicken",
+        tables: modelBounds(FESTIVAL_PARTS.filter((p) => /^counter-\d+-top-/.test(p.name))),
+      },
+      { tarp: "return-tarp", tables: modelBounds(FESTIVAL_PARTS.filter((p) => /^return-table-\d-top-/.test(p.name))) },
+    ];
+    for (const { tarp, tables } of backs) {
+      const top = partBounds(part(`${tarp}-top`));
+      const back = partBounds(part(`${tarp}-back`));
+      expect(part(`${tarp}-back`).material).toBe("tarpGreen");
+      // behind the back edge (+z), from the tarp's top down about 10 cm
+      expect(back.min.z).toBeGreaterThanOrEqual(tables.max.z);
+      expect(back.max.y).toBeCloseTo(top.max.y, 5);
+      expect(top.max.y - back.min.y).toBeGreaterThan(8);
+      expect(top.max.y - back.min.y).toBeLessThan(12);
+      expect(back.max.x - back.min.x).toBeCloseTo(top.max.x - top.min.x, 5);
+    }
+    // the bar's: its back is towards the wall (-x)
+    const barTables = copies("bar-table");
+    const top = partBounds(part("bar-tarp-top"));
+    const back = partBounds(part("bar-tarp-back"));
+    expect(back.max.x).toBeLessThanOrEqual(Math.min(...barTables.map((t) => t.min.x)));
+    expect(top.max.y - back.min.y).toBeGreaterThan(8);
+    expect(top.max.y - back.min.y).toBeLessThan(12);
+  });
+
+  it("lays wooden boards along the food side and at the bar, gravel everywhere else", () => {
+    const tent = partBounds(part("tent-floor"));
+    // the tent's floor is gravel, the boards on it (things on the gravel sink in a little)
+    expect(part("tent-floor").material).toBe("gravel");
+    expect(tent.max.y).toBeLessThan(FESTIVAL_FLOOR);
+    expect(FESTIVAL_FLOOR - tent.max.y).toBeLessThan(1);
+    const boards = (name: string): Bounds => {
+      expect(part(name).material).toBe("floorBoards");
+      const b = partBounds(part(name));
+      expect(b.max.y).toBeCloseTo(FESTIVAL_FLOOR, 5);
+      return b;
+    };
+    // along the food counter and the dish trailer: from wall to wall, from the counter's front to the end wall
+    const food = boards("floor-boards-food");
+    // laid across the tent (along the counter), the bar's along it
+    expect(part("floor-boards-food").grain).toBe("x");
+    expect(part("floor-boards-bar").grain).toBe("z");
+    expect(food.min.x).toBeCloseTo(tent.min.x, 5);
+    expect(food.max.x).toBeCloseTo(tent.max.x, 5);
+    expect(food.max.z).toBeCloseTo(tent.max.z, 5);
+    const front = partBounds(part("counter-tarp-front")).min.z;
+    expect(food.min.z).toBeLessThanOrEqual(front);
+    expect(front - food.min.z).toBeLessThan(5);
+    expect(food.min.z).toBeLessThanOrEqual(group("dish-trailer-").min.z);
+    // at the bar: from the side wall over its depth, from the waiters' registers to the end of the wooden bar
+    const bar = boards("floor-boards-bar");
+    expect(bar.min.x).toBeCloseTo(tent.min.x, 5);
+    const barTables = copies("bar-table");
+    expect(bar.max.x).toBeGreaterThanOrEqual(Math.max(...barTables.map((t) => t.max.x)));
+    expect(bar.max.x).toBeLessThan(tent.min.x + 500);
+    const waiters = modelBounds(FESTIVAL_PARTS.filter((p) => p.name.startsWith("bar-end-")));
+    expect(bar.max.z).toBeCloseTo(waiters.max.z, 5);
+    expect(bar.min.z).toBeCloseTo(group("bar-lounge-").min.z, 5);
+    // not reaching the food side's boards: gravel between them
+    expect(bar.max.z).toBeLessThan(food.min.z - 100);
+  });
+
+  it("stands two tables side by side with a green tarp in front of the dish trailer, under its sign", () => {
+    const tops = [1, 2].map((k) => partBounds(part(`return-table-${k}-top-board`)));
+    expectJoint(tops[1].min.x - tops[0].max.x);
+    expect(tops[1].min.z).toBeCloseTo(tops[0].min.z, 5);
+    const top = modelBounds(FESTIVAL_PARTS.filter((p) => /^return-table-\d-top-/.test(p.name)));
     const trailer = group("dish-trailer-body-");
     expect(top.max.z).toBeLessThan(trailer.min.z);
     expect(Math.abs((top.min.z + top.max.z) / 2)).toBeLessThan(40);
@@ -749,22 +1454,121 @@ describe("festival scene", () => {
     expect((sign.min.x + sign.max.x) / 2).toBeLessThan(top.max.x);
     expect(part("return-tarp-top").material).toBe("tarpGreen");
     expect(partBounds(part("return-tarp-front")).max.z).toBeLessThanOrEqual(top.min.z);
+    // moved a little towards the tent's middle; where they stood, by the wall, a big black 240 l bin
+    const tent = partBounds(part("tent-floor"));
+    expect(top.min.x - tent.min.x).toBeGreaterThan(80);
+    const bin = group("waste-bin-");
+    expect(part("waste-bin-body").material).toBe("black");
+    expect(bin.min.x).toBeGreaterThan(tent.min.x);
+    expect(bin.max.x).toBeLessThan(top.min.x);
+    expect(bin.max.y - bin.min.y).toBeGreaterThan(100);
+    expect(bin.max.y - bin.min.y).toBeLessThan(112);
+    expect(bin.max.x - bin.min.x).toBeGreaterThan(55);
+    expect(bin.max.z - bin.min.z).toBeGreaterThan(70);
+    expect(bin.min.y).toBeCloseTo(FESTIVAL_FLOOR, 5);
+    // clear of the trailer's drawbar (along its slanted bars) and its jockey wheel and coupling
+    for (const p of FESTIVAL_PARTS.filter((q) => /^dish-trailer-(jockey|coupling)/.test(q.name))) {
+      expect(overlap(bin, partBounds(p)), p.name).toBe(false);
+    }
+    for (const bar of FESTIVAL_PARTS.filter((q) => q.name.startsWith("dish-trailer-drawbar-"))) {
+      if (bar.kind !== "tube") throw new Error(`${bar.name} is no tube`);
+      for (const q of curveThrough(bar.points)) {
+        const inside =
+          q.x > bin.min.x - bar.radius &&
+          q.x < bin.max.x + bar.radius &&
+          q.z > bin.min.z - bar.radius &&
+          q.z < bin.max.z + bar.radius;
+        expect(inside, `${bar.name} at ${q.x.toFixed(1)},${q.z.toFixed(1)}`).toBe(false);
+      }
+    }
+    const tarp = partBounds(part("return-tarp-top"));
+    expect(tarp.min.x).toBeLessThanOrEqual(top.min.x);
+    expect(tarp.max.x).toBeGreaterThanOrEqual(top.max.x);
   });
 
-  it("fills the hall with beer table sets turned along the tent, joined into rows with a wide aisle across", () => {
-    const placed = repeat("beer-set").at.concat(repeat("beer-set-mugs").at);
-    expect(placed.length).toBeGreaterThan(50);
+  it("serves the other drinks in bottles: cola in 0.33 l, spezi and apple spritzer in 0.5 l, capped and labelled", () => {
+    const looks = { cola: "cola", spezi: "spezi", apple: "appleSpritzer" } as const;
+    const sizes: Record<string, { height: number; width: number }> = {};
+    for (const [kind, look] of Object.entries(looks)) {
+      const parts = drink(`d-${kind}`, kind as keyof typeof looks, { x: 0, y: 0, z: 0 });
+      const named = (end: string): BoxPart => {
+        const found = parts.find((p) => p.name === `d-${kind}-${end}`);
+        if (!found) throw new Error(`no ${end} for ${kind}`);
+        return found;
+      };
+      expect(parts.some((p) => p.name === `d-${kind}-glass`)).toBe(false);
+      expect(named("bottle").material).toBe("mugGlass");
+      expect(named("drink").material).toBe(look);
+      const bottle = partBounds(named("bottle"));
+      const inside = partBounds(named("drink"));
+      const cap = partBounds(named("cap"));
+      expect(bottle.min.y).toBeCloseTo(0, 5);
+      expect(inside.min.y).toBeGreaterThan(bottle.min.y);
+      expect(inside.max.x).toBeLessThan(bottle.max.x);
+      // the cap on the neck, narrower than the bottle
+      expect(cap.min.y).toBeCloseTo(bottle.max.y, 5);
+      expect(cap.max.x - cap.min.x).toBeLessThan((bottle.max.x - bottle.min.x) / 2);
+      expect(partBounds(named("label")).min.y).toBeGreaterThan(bottle.min.y);
+      sizes[kind] = { height: cap.max.y, width: bottle.max.x - bottle.min.x };
+    }
+    // the cola's bottle smaller than the half-litre ones
+    expect(sizes.cola.height).toBeGreaterThan(20);
+    expect(sizes.cola.height).toBeLessThan(24);
+    for (const kind of ["spezi", "apple"]) {
+      expect(sizes[kind].height).toBeGreaterThan(sizes.cola.height + 2);
+      expect(sizes[kind].height).toBeLessThan(29);
+      expect(sizes[kind].width).toBeGreaterThan(sizes.cola.width);
+    }
+    // a beer is a Maß
+    expect(
+      drink("d-beer", "beer", { x: 0, y: 0, z: 0 }).some((p) => p.name === "d-beer-glass" && p.material === "mugGlass"),
+    ).toBe(true);
+  });
+
+  it("fills the hall with 8 close rows of beer table sets turned along the tent, in three pairs with aisles across", () => {
+    const placed = repeat("beer-set").at;
+    expect(placed.length).toBe(8 * 3 * 2);
     for (const at of placed) expect(at.turn).toBeCloseTo(Math.PI / 2, 5);
-    expect(repeat("beer-set-mugs").parts.filter((p) => p.name.startsWith("mug-")).length).toBeGreaterThan(3);
-    const sets = copies("beer-set").concat(copies("beer-set-mugs"));
+    // no drinks on the sets themselves: they stand where guests sit (see the people)
+    expect(repeat("beer-set").parts.some((p) => p.name.startsWith("mug-"))).toBe(false);
+    expect(FESTIVAL_REPEATS.some((r) => r.name === "beer-set-mugs")).toBe(false);
+    // a Maß: a glass of thick dimpled glass with its handle, the beer in it up to below the rim, a crown
+    // of foam on it
+    const mugParts = mug("mug-0", { x: 0, y: 0, z: 0 });
+    const mugPart = (end: string): BoxPart => {
+      const found = mugParts.find((p) => p.name === `mug-0-${end}`);
+      if (!found) throw new Error(`no mug-0-${end}`);
+      return found;
+    };
+    const glass = partBounds(mugPart("glass"));
+    expect(mugPart("glass").material).toBe("mugGlass");
+    expect(mugPart("handle").material).toBe("mugGlass");
+    expect(glass.max.y - glass.min.y).toBeGreaterThan(19);
+    expect(glass.max.y - glass.min.y).toBeLessThan(23);
+    expect(glass.max.x - glass.min.x).toBeGreaterThan(10);
+    const beer = partBounds(mugPart("beer"));
+    const foam = partBounds(mugPart("foam"));
+    // the beer inside the glass, above its thick bottom
+    expect(beer.min.y - glass.min.y).toBeGreaterThan(1);
+    expect(beer.max.x).toBeLessThan(glass.max.x);
+    expect(foam.min.y).toBeLessThanOrEqual(beer.max.y);
+    expect(foam.max.y).toBeGreaterThan(glass.max.y - 2);
+    expect(mugParts.filter((p) => p.name.startsWith("mug-0-dimple-")).length).toBeGreaterThanOrEqual(24);
+    const sets = copies("beer-set");
     const tent = partBounds(part("tent-floor"));
     const keepClear = [group("counter-"), group("bar-"), group("stage-"), group("dish-trailer-"), box];
+    // 5 m between the food counter and the first sets: they begin at the next binder's posts
+    const counterFront = partBounds(part("counter-tarp-front")).min.z;
+    const nearest = Math.max(...sets.map((set) => set.max.z));
+    expect(counterFront - nearest).toBeGreaterThan(480);
+    expect(counterFront - nearest).toBeLessThan(520);
+    // some room left before the stage (its stairs reach out into it)
+    const stageEdge = partBounds(part("stage-deck")).max.z;
+    expect(Math.min(...sets.map((set) => set.min.z)) - stageEdge).toBeGreaterThan(300);
     for (const set of sets) {
       expect(set.min.x).toBeGreaterThan(tent.min.x);
       expect(set.max.x).toBeLessThan(tent.max.x);
       expect(set.min.z).toBeGreaterThan(tent.min.z);
-      // room to queue in front of the counter
-      expect(set.max.z).toBeLessThan(-150);
       for (const area of keepClear.concat(copies("bar-table"))) expect(overlap(set, area)).toBe(false);
     }
     for (let i = 0; i < sets.length; i++) {
@@ -776,25 +1580,38 @@ describe("festival scene", () => {
       const key = Math.round((set.min.x + set.max.x) / 2);
       rows.set(key, [...(rows.get(key) ?? []), set]);
     }
-    expect(rows.size).toBeGreaterThanOrEqual(5);
+    expect(rows.size).toBe(8);
+    // each row: two sets joined end to end, a small aisle, two more, a bigger aisle, the last two
     for (const row of rows.values()) {
       row.sort((a, b) => b.max.z - a.max.z);
       const gaps = row.slice(1).map((set, k) => row[k].min.z - set.max.z);
-      const wide = gaps.filter((g) => g > 1);
-      expect(wide.length).toBe(1);
-      expect(wide[0]).toBeGreaterThanOrEqual(200);
-      const aisle = gaps.findIndex((g) => g > 1) + 1;
-      expect(aisle).toBeGreaterThanOrEqual(row.length / 2);
-      expect(aisle).toBeLessThan(row.length);
+      expect(gaps.map((g) => g > 1)).toEqual([false, true, false, true, false]);
+      expect(gaps[1]).toBeGreaterThanOrEqual(100);
+      expect(gaps[3]).toBeGreaterThan(gaps[1]);
     }
+    // the rows close together; a wider aisle without sets between the drinks bar and the first row
+    const middles = [...rows.keys()].sort((a, b) => a - b);
+    const width = sets[0].max.x - sets[0].min.x;
+    for (let k = 1; k < middles.length; k++) expect(middles[k] - middles[k - 1] - width).toBeLessThan(60);
+    const firstRow = Math.min(...sets.map((set) => set.min.x));
+    const barEdge = Math.max(...copies("bar-table").map((t) => t.max.x));
+    expect(firstRow - barEdge).toBeGreaterThan(200);
+    expect(firstRow - barEdge).toBeGreaterThan(middles[1] - middles[0] - width);
   });
 
-  it("threads green cloth along the rafters of every binder instead of bunting, no string lights", () => {
+  it("threads green cloth along the rafters of every binder but the end ones instead of bunting, no string lights", () => {
     const binders = new Set(
       FESTIVAL_PARTS.filter((p) => /^tent-binder-\d+-rafter-/.test(p.name)).map((p) => p.name.split("-")[2]),
     );
     const drapes = FESTIVAL_PARTS.filter((p) => p.name.startsWith("drape-"));
-    expect(drapes.length).toBe(2 * binders.size);
+    // none at the very front and the very back of the tent
+    expect(drapes.length).toBe(2 * (binders.size - 2));
+    const floor = partBounds(part("tent-floor"));
+    for (const d of drapes) {
+      const b = partBounds(d);
+      expect(b.max.z).toBeLessThan(floor.max.z - 100);
+      expect(b.min.z).toBeGreaterThan(floor.min.z + 100);
+    }
     for (const d of drapes) expect(d.material).toBe("drapeGreen");
     expect(FESTIVAL_PARTS.some((p) => p.name.startsWith("bunting-"))).toBe(false);
     expect(FESTIVAL_REPEATS.some((r) => r.name.startsWith("pennant-"))).toBe(false);
@@ -802,7 +1619,8 @@ describe("festival scene", () => {
     expect(FESTIVAL_PARTS.some((p) => p.name.startsWith("lights-"))).toBe(false);
     // everything stands on the tent floor or above it, inside the tent
     const tent = partBounds(part("tent-floor"));
-    for (const p of FESTIVAL_PARTS) expect(partBounds(p).min.y).toBeGreaterThanOrEqual(FESTIVAL_FLOOR - 2);
+    // (the gravel under the boards half a centimeter lower)
+    for (const p of FESTIVAL_PARTS) expect(partBounds(p).min.y).toBeGreaterThanOrEqual(FESTIVAL_FLOOR - 2.5);
     for (const r of FESTIVAL_REPEATS) {
       for (const b of copies(r.name)) {
         expect(b.min.y).toBeGreaterThanOrEqual(FESTIVAL_FLOOR - 0.01);

@@ -11,11 +11,21 @@
  * @module
  */
 
-import { BOX_PARTS, modelBounds, roundedRectangle, type BoxMaterial, type BoxPart, type Vec3 } from "./box-model";
+import {
+  BOX_PARTS,
+  MAINS,
+  modelBounds,
+  powerStrip,
+  rectangle,
+  roundedRectangle,
+  type BoxMaterial,
+  type BoxPart,
+  type Vec3,
+} from "./box-model";
 import type { SmoothShape } from "./smooth-mesh";
 
 /** Height of a beer table (76 cm): its top is the box's floor, so the tent floor lies this far below. */
-const TABLE_HEIGHT = 76;
+export const TABLE_HEIGHT = 76;
 /** The tent floor, below the box's floor. */
 export const FESTIVAL_FLOOR = -TABLE_HEIGHT;
 
@@ -29,17 +39,19 @@ interface FloorSpot {
 
 /**
  * A beer table set as in the drawing: the table (`table`: 180 × 60 cm, its
- * top `top` thick, of two boards with a `seam` between them) and two benches
+ * top one board `top` thick) and two benches
  * (`bench`: 180 × 25 cm, the seat `h` (46 cm) above the floor, `apart` from
- * the table's middle). Each stands on two folding frames of square steel
+ * the table's middle). Their tops are `joint` shorter than they stand apart
+ * when joined end to end, so a joint shows where one ends and the next begins.
+ * Each stands on two folding frames of square steel
  * (`frame`, `bar` thick), `inset` from its ends: two legs (`edge` in from the
  * long sides) and a foot along the floor, and under the top two rails (the
  * lower one `brace` below the upper one) with two diagonals crossing between
- * them. Also where the mugs stand
- * on every other table (from its middle).
+ * them.
  */
-const BEER_SET = {
-  table: { w: 180, d: 60, top: 3, seam: 0.4, frame: { inset: 25, edge: 4, bar: 2.5, brace: 14 } },
+export const BEER_SET = {
+  joint: 0.4,
+  table: { w: 180, d: 60, top: 3, frame: { inset: 25, edge: 4, bar: 2.5, brace: 14 } },
   bench: {
     w: 180,
     d: 25,
@@ -48,11 +60,6 @@ const BEER_SET = {
     apart: 55,
     frame: { inset: 15, edge: 2.5, bar: 2, brace: 8 },
   },
-  mugs: [
-    { x: -70, z: -10 },
-    { x: -20, z: 12 },
-    { x: 55, z: -10 },
-  ],
 };
 
 /**
@@ -161,7 +168,7 @@ const BINDER = { step: 500, w: 20.2, d: 12.2 };
 
 /**
  * The festival tent (an aluminum frame tent; data sheet: 20 m wide, 3 m
- * sides, the ridge 6.40 m high inside, a binder every 5 m; here 45 m long).
+ * sides, the ridge 6.40 m high inside, a binder every 5 m; here 40 m long).
  * Its end wall behind the kitchen lies at `end` (z), so that the second
  * binder's posts are flush with the food counter's front, and the long side
  * wall with the drinks bar at `side` (x). The binders' profile is 202 × 122 mm (`binder.w` across,
@@ -175,7 +182,7 @@ const BINDER = { step: 500, w: 20.2, d: 12.2 };
  */
 const TENT = {
   w: 2000,
-  d: 4500,
+  d: 4000,
   wall: 300,
   ridge: 640,
   // the second binder's posts flush with the food counter's front (its customer side)
@@ -183,8 +190,13 @@ const TENT = {
   side: -730,
   canvas: 1,
   floor: 2,
+  // the gravel this far below the boards (what stands on it sinks in a little)
+  sink: 0.5,
   binder: BINDER,
   purlin: 10,
+  // purlins on each roof slope between the eaves' and the ridge's, thinner
+  slopePurlins: 3,
+  slopePurlin: 6,
   gablePosts: 3,
   bracing: 0.8,
   gathered: { foot: 16, waist: 9, tie: 110, top: 18 },
@@ -251,49 +263,80 @@ function outOfTrailer(p: Vec3): Vec3 {
  * - `counter`: the food counter, beer tables joined in a row from the box's
  *   table to the side wall opposite the bar, under a green tarp (`tarp`:
  *   `over` past the tables, `top` thick, hanging down the front to `hem` above
- *   the floor); on the table right of the box a second register, the last
- *   `chickenTables` serve half chickens, the others sausages and fries
+ *   the floor and `back` down over their back edge); on the table right of the box a second register, the last
+ *   `chickenTables` serve half chickens (an `aisle` before them, under a tarp of
+ *   their own), the others sausages and fries
  *   (`food`: `count` dishes per table, `every` apart, `z` from its middle);
- *   behind it a `second` row of white folding tables;
- * - `kitchen`: behind the counter, `fromEnd` from the end wall: a chicken
- *   grill along the right side wall, `fromWall` from it, in front of its first
- *   window (`chicken`: `spits` spits `every` apart above its `base`, `perSpit`
- *   chickens on each, in front of its glowing back), a grill (`grill`: `bars`
- *   bars in its grate, `sausages` on them) and a fryer (`fryer`: its oil, two
- *   baskets with handles);
+ *   behind it `white` tables (beer tables with a white board laid on) as an
+ *   E;
+ * - `kitchen`: behind the counter: a chicken grill along the right side wall,
+ *   `fromWall` from it, in front of its first window (`chicken`: a cabinet
+ *   `base` high on castors, with two doors and gas knobs towards the kitchen;
+ *   above it glass at its ends, a hood, a drip tray and `spits` spits `every`
+ *   apart, `perSpit` chickens on each (`bird`: body, legs and wings), turned
+ *   by the motor at one end in front of its glowing back); beside it along
+ *   the wall two big gas bottles (`gas`: `h` high, `r` round, `apart`, on a
+ *   `foot` ring, rounding in towards the top (`dome`), their valves under a
+ *   collar, joined by hoses at a changeover valve `rise` above
+ *   them, one hose from it to the grill's back); in the second row a grill
+ *   (`grill`: `bars` bars in its grate, `sausages` on them) and a fryer
+ *   (`fryer`: its oil, two baskets with handles); against the end wall two
+ *   fridges for the food (`fridge`, from `x` on, `gap` apart), and behind
+ *   the registers beside the end wall's post a double sink (`basin`: a
+ *   stainless cabinet `long` along the tent, `deep` and `h` high, two
+ *   `bowl`s `apart` in its top, one swivel `tap` between them reaching either,
+ *   a wooden `wall` behind it, `gap` from the post, with the `soap` and the
+ *   paper `towels` on it);
  * - `trailer`: the dish trailer in the corner of the end wall and the bar's
  *   side wall, along the side wall (`fromSide`, `fromEnd` from the walls, its
  *   body `lift` above the floor on two wheels, a frame of `rod` thick rods
  *   under black tarp `wall` thick, open on the kitchen's side with
- *   `washer.count` dishwashers inside, the drawbar with its `coupling` and the
+ *   `washer.count` dishwashers inside (front loaders: a control panel with
+ *   buttons on top, the door folding down, the `open` one's rack of plates
+ *   showing), the drawbar with its `coupling` and the
  *   `jockey` wheel towards the hall);
- * - `bar`: the drinks bar along the side wall, from `from` to `to` (from the
- *   end wall), `depth` deep: beer tables joined in a row at its front, closed
- *   off towards the counter by two more tables across with the waiters'
- *   registers on them; behind it fridges, crates of drinks, and towards the
+ * - `returns`: the tables where the dishes are given back, and the waste bin;
+ * - `bar`: the drinks bar along the side wall, `depth` deep: from the posts of
+ *   the `fromBinder`th binder (5 m from the counter, like the beer sets) two
+ *   tables across with the waiters' registers on them closing it off towards
+ *   the counter, then beer tables joined in a row at its front, `fields`
+ *   fields long; behind it fridges, crates of drinks, and towards the
  *   stage, close to the fridges, a tap counter (`tapCounter`, `gap` behind the
  *   tables, its middle `from` the bar's near end) with the beer taps on it,
  *   the `glassWasher` beside it and the kegs; beyond the bar's tables a bar
- *   built in with wooden boards (`lounge`: `length` long, `h` high, an
+ *   built in with wooden boards (`lounge`: `fields` fields long, "BAR" on them
+ *   by the entrance (`sign`: `w` × `h`, its middle `up` above the floor), `h` high, an
  *   entrance `door` wide in its front, a counter inside); the bar's tables
- *   under a green tarp like the counter's; the waiters' registers close
+ *   under a green tarp like the counter's, `drinks` ready on them; the waiters' registers close
  *   together towards the wall (`waiters`: `edge` from the table's end, `gap`
  *   apart);
  * - `stage`: at the far end, from `fromEnd` to `toEnd` (from the end wall)
- *   and from `fromSide` to `toSide` (from the side wall), `h` high, with
- *   stairs, two speakers and a microphone stand;
- * - `sets`: the beer table sets for the guests, turned along the tent and
- *   joined into long rows `across` apart, `queue` in front of the counter,
- *   `barGap` from the bar, `wallGap` from the far side wall; after the
- *   `first` sets of each row a wide aisle (`aisle`) crosses the hall, the
- *   rows end `stageGap` before the stage.
+ *   and from `fromSide` to `toSide` (from the side wall), 10 m deep, `h`
+ *   high, with a stair at each side, two speakers, a microphone stand, the
+ *   orchestra's chairs round the conductor's podium (`orchestra`), a flower
+ *   bed at each side of its front edge (`flowers`), a drum kit at the back
+ *   (`drums`) and a little linden
+ *   tree at each corner (`linden`);
+ * - `sets`: the beer table sets for the guests, turned along the tent, in
+ *   `rows` rows side by side close together, from `barGap` beside the bar
+ *   (a wide aisle without sets) to `wallGap` from the far side wall; each row
+ *   begins at the posts of the `fromBinder`th binder (5 m from the counter)
+ *   and has `pairs` pairs of sets joined end to end, the `aisles` across the
+ *   hall between them (a `small` one, then a `big` one); the rest of the hall
+ *   up to the stage stays free.
  */
 const LAYOUT = {
   counter: {
-    tarp: { over: 2, top: 0.3, hem: 5 },
+    tarp: { over: 2, top: 0.3, hem: 5, back: 10 },
+    // the box's table `shift` right of the box, so the second register stands beside it on it (`gap` apart)
+    shift: 37,
+    gap: 9,
     chickenTables: 2,
-    // the second row: white folding tables from the `from`th table's place on, and one askew
-    second: { count: 3, from: 1.5, z: 160, askew: { x: 900, z: 200, turn: 0.35 } },
+    // the aisle before the chicken's tables, from the kitchen to the hall
+    aisle: 120,
+    // the white tables behind it as an E: its last arm (turned across) at `x` by the chicken grill, its arms'
+    // middles at `z`, its closed side towards the counter; the grill and the fryer in its bays, `gap` behind it
+    white: { x: 650, z: 190, gap: 10, cover: 1.6 },
     food: {
       z: -8,
       count: 3,
@@ -306,23 +349,55 @@ const LAYOUT = {
     },
   },
   kitchen: {
-    fromEnd: 50,
     chicken: {
       w: 140,
       d: 70,
       h: 170,
       base: 60,
       wall: 3,
+      fromWall: 20,
       spits: 3,
       every: 30,
-      spit: 0.6,
+      rod: 0.6,
       perSpit: 4,
-      r: 8,
-      fromWall: 20,
+      bird: { r: 7, length: 14, leg: { r: 2, length: 7, out: 2, apart: 2.5, up: 0.5 }, wing: { r: 1.8, length: 6 } },
+      castor: { r: 4, w: 3, inset: 8 },
+      door: { gap: 1, t: 1, top: 12, handle: { r: 0.8, h: 20, out: 2, off: 5 } },
+      knob: { count: 3, r: 2, d: 2, every: 15, below: 6 },
+      glass: 0.6,
+      tray: { h: 3, below: 12, inset: 4 },
+      motor: { w: 16, h: 20, d: 12 },
+      hood: { over: 4, h: 6 },
+      post: 2,
     },
-    grill: { x: 430, w: 150, d: 70, h: 85, bars: 8, bar: 1, sausages: 8 },
+    gas: {
+      r: 16,
+      h: 130,
+      foot: { r: 13, h: 4, flare: 7 },
+      dome: { r: 12, from: 8, to: 2 },
+      collar: { r: 9, h: 14, t: 1 },
+      valve: { r: 1.5, h: 6 },
+      from: 20,
+      apart: 40,
+      fromWall: 10,
+      hose: 0.6,
+      rise: 12,
+      changeover: { w: 10, h: 6, d: 4 },
+      run: 40,
+      into: 15,
+    },
+    // the grill; its `turned` sausage drawn apart (the cook turns it over now and then), grill `marks` under it
+    grill: {
+      w: 150,
+      d: 70,
+      h: 85,
+      bars: 8,
+      bar: 1,
+      sausages: 8,
+      turned: 3,
+      marks: { count: 2, t: 0.6, apart: 5, across: 0.8 },
+    },
     fryer: {
-      x: 650,
       w: 60,
       d: 70,
       h: 90,
@@ -331,6 +406,27 @@ const LAYOUT = {
       basketApart: 15,
       basket: { w: 22, h: 14, d: 30 },
       handle: { r: 1, up: 12, out: 10 },
+    },
+    basin: {
+      long: 100,
+      deep: 50,
+      h: 85,
+      gap: 2,
+      bowl: { w: 38, d: 36, depth: 18, apart: 46, floor: 0.5 },
+      tap: { r: 1.2, up: 30, back: 8, down: 5 },
+      wall: { t: 2, h: 190 },
+      soap: { w: 8, h: 18, out: 10, up: 30, from: 15 },
+      towels: { w: 28, h: 30, out: 12, up: 55, from: 25 },
+    },
+    fridge: {
+      w: 70,
+      d: 80,
+      h: 200,
+      door: 3,
+      handle: { r: 1, h: 60, out: 3, in: 6, up: 10 },
+      x: 380,
+      gap: 10,
+      fromEnd: 5,
     },
   },
   trailer: {
@@ -342,20 +438,65 @@ const LAYOUT = {
     lift: 35,
     wheel: { r: 30, w: 18 },
     wall: 4,
-    washer: { w: 65, d: 65, h: 65, hood: 40, count: 2, every: 110 },
+    washer: {
+      w: 60,
+      d: 60,
+      h: 80,
+      plinth: 8,
+      t: 2,
+      count: 2,
+      every: 110,
+      open: 0,
+      panel: { h: 6, d: 14 },
+      button: { r: 1.6, h: 0.8, every: 5, from: 12, looks: ["tagGreen", "tagRed", "black"] as BoxMaterial[] },
+      display: { w: 4, h: 0.3, d: 10, from: 8 },
+      door: { t: 2, handle: { r: 1, out: 2, below: 6, share: 0.6 } },
+      rack: { h: 1.5, inset: 3, lift: 2 },
+      plate: { r: 10, t: 0.6, count: 6, every: 6 },
+    },
     rod: 3,
     coupling: { w: 10, h: 8, d: 18 },
     jockey: { r: 8, w: 6, post: 2.5, back: 30 },
     drawbar: { length: 120, r: 3, up: 45, apart: 50 },
   },
+  // the tables in front of the dish trailer `shift` towards the tent's middle; between them and the wall a
+  // 240 l waste bin (`w` × `d`, `h` high with its lid, `bottom` wide at the floor, `gap` from the tables;
+  // the lid `t` thick, `over` its body; the wheels and the handle `below` the lid at its back)
+  returns: {
+    shift: 85,
+    bin: {
+      w: 58,
+      d: 73,
+      h: 107,
+      bottom: 46,
+      gap: 10,
+      lid: { t: 4, over: 2 },
+      wheel: { r: 10, w: 5 },
+      handle: { r: 1.5, below: 3 },
+    },
+  },
   bar: {
-    from: 1260,
-    to: 2160,
+    fromBinder: 2,
+    fields: 2,
     depth: 400,
     tapCounter: { w: 300, d: 60, h: 100, gap: 80, from: 595 },
-    lounge: { length: 600, h: 220, board: 3, door: 120, counter: { w: 250, d: 50, h: 105, out: 60 } },
+    lounge: {
+      fields: 2,
+      sign: { w: 180, h: 60, up: 150, t: 0.2 },
+      h: 220,
+      board: 3,
+      door: 120,
+      counter: { w: 250, d: 50, h: 105, out: 60 },
+    },
     glassWasher: { w: 60, h: 82, d: 60, gap: 5, door: 1, frame: 6 },
     waiters: { edge: 10, gap: 8 },
+    // drinks ready on each of its tables: `count` of them `every` apart, `in` from its front edge, of these kinds in turn
+    drinks: {
+      count: 8,
+      every: 15,
+      in: 12,
+      kinds: ["beer", "cola", "spezi", "apple"] as DrinkKind[],
+    },
     fridge: { w: 70, h: 200, d: 70, count: 3, every: 90, from: 200, door: 2 },
     crate: { w: 40, h: 28, d: 30, stack: 4, stacks: 3, every: 60, from: 520, out: 120 },
     tap: {
@@ -374,24 +515,178 @@ const LAYOUT = {
     keg: { r: 20, h: 60, count: 4, from: 700, every: 50, out: 100 },
   },
   stage: {
-    fromEnd: 3880,
-    toEnd: 4450,
+    fromEnd: 2950,
+    toEnd: 3950,
     fromSide: 520,
     toSide: 1580,
     h: 100,
-    step: { w: 120, h: 25, d: 30, count: 3, x: 430 },
-    speaker: { w: 50, h: 90, d: 45, in: 60, back: 40 },
+    // a wide stair at each side, where the tent's side is open: `count` steps, each `h` high and `d` deep, `w` wide
+    step: { w: 200, h: 25, d: 30, count: 4 },
+    speaker: { w: 50, h: 90, d: 45, in: 140, back: 40 },
     mic: { r: 1, h: 150, ball: 2.5, back: 80 },
+    // a flower bed at the front edge on the left and on the right: a wooden box (`w` × `d`, `h` high), `in`
+    // from the stage's side and `from` its front edge, soil on it, `leaves` (mounds) and `flower`s on them
+    flowers: {
+      w: 120,
+      d: 30,
+      h: 25,
+      in: 200,
+      from: 3,
+      soil: 1,
+      leaves: { count: 4, r: 14, h: 16, sink: 4 },
+      flower: { count: 8, r: 3, up: 8, apart: 6, looks: ["tagRed", "pennantYellow", "sumupWhite"] as BoxMaterial[] },
+    },
+    // the drum kit at the back, in the middle, `from` the back edge (to the kit's middle): the drummer's stool
+    // behind it, the bass drum on its side facing the hall, two toms on it, the snare and the hi-hat on the
+    // left, the floor tom on the right, two cymbals over them (all sizes in cm)
+    drums: {
+      from: 150,
+      throne: { r: 18, t: 8, h: 46, leg: 2, back: 70 },
+      bass: { r: 28, d: 40, head: 1, front: 10 },
+      tom: { r: 12, h: 14, apart: 14, up: 6, front: 5 },
+      snare: { r: 18, h: 14, top: 64, x: -35, z: -30 },
+      floorTom: { r: 22, h: 40, lift: 12, legs: 3, x: 40, z: -25 },
+      hiHat: { r: 18, t: 0.6, top: 88, gap: 1.5, x: -65, z: -15 },
+      cymbals: [
+        { r: 23, t: 0.6, top: 120, x: -40, z: 35 },
+        { r: 25, t: 0.6, top: 115, x: 55, z: 20 },
+      ],
+      stand: 1,
+      // a timpani beside the kit, `x` from its middle: the copper kettle (`profile`: radius `r` at `along`
+      // above its bottom), its head, on `legs` legs `lift` high, `out` from its middle
+      timpani: {
+        x: 130,
+        lift: 45,
+        legs: 3,
+        out: 20,
+        head: 0.6,
+        profile: [
+          { r: 0, along: 0 },
+          { r: 6, along: 0 },
+          { r: 22, along: 10 },
+          { r: 31, along: 25 },
+          { r: 33, along: 38 },
+          { r: 0, along: 38 },
+        ],
+      },
+    },
+    // the orchestra's chairs in arcs round the conductor's podium (`from` behind the front edge), each arc
+    // `r` round with `count` chairs, spread `spread` (in parts of a turn) to either side
+    orchestra: {
+      from: 130,
+      spread: 0.18,
+      rows: [
+        { r: 200, count: 7 },
+        { r: 300, count: 11 },
+        { r: 400, count: 14 },
+        { r: 500, count: 17 },
+      ],
+      podium: { w: 60, h: 15, d: 60 },
+      chair: { w: 42, d: 42, seat: 46, t: 3, leg: 1.8, back: { h: 38, t: 2, low: 16 } },
+    },
+    // a little linden tree at each corner, `inset` from it: a short trunk, from it leafy branches like a
+    // bunch of cut linden boughs (each from `from` up the trunk, `angle` in parts of a turn, reaching `out`
+    // from it, rising `rise` and drooping `droop` again at the tip), along each its leaves (`leaf`: `l` long, `w` wide, `t` thick, every `every` along the frond from
+    // `from` of its length on, `side` to both sides, a little `below` it)
+    linden: {
+      inset: 60,
+      trunk: { r: 3.5, h: 110 },
+      branch: { r: 1.2 },
+      fronds: [
+        { angle: 0.02, from: 40, out: 42, rise: 150, droop: 15 },
+        { angle: 0.16, from: 75, out: 36, rise: 120, droop: 12 },
+        { angle: 0.31, from: 55, out: 44, rise: 140, droop: 18 },
+        { angle: 0.45, from: 95, out: 30, rise: 105, droop: 10 },
+        { angle: 0.6, from: 45, out: 40, rise: 145, droop: 16 },
+        { angle: 0.74, from: 85, out: 38, rise: 115, droop: 14 },
+        { angle: 0.88, from: 65, out: 34, rise: 130, droop: 12 },
+        { angle: 0.52, from: 100, out: 12, rise: 100, droop: 5 },
+      ],
+      leaf: { l: 7, w: 4.5, t: 0.3, every: 7, from: 0.25, side: 2.5, below: 1, steps: 10 },
+    },
   },
-  sets: { queue: 250, barGap: 150, wallGap: 30, across: 200, first: 8, aisle: 250, stageGap: 300 },
+  sets: { fromBinder: 2, rows: 8, barGap: 250, wallGap: 30, pairs: 3, aisles: { small: 150, big: 300 } },
 };
 
 /**
- * A beer mug (Maßkrug): glass full of beer (`r`, `h`, its bottom edge
- * rounded by `edge`), the foam on top (`foam` high) and the handle
+ * A beer mug (Maß): thick glass (`r` round outside, `h` high, `wall` thick,
+ * its bottom `bottom` thick, its edge rounded by `edge`) with rows of dimples
+ * (`dimples`: `rows` rows from `from` up, `every` apart, `around` in each, `r`
+ * round, standing `out` of the glass), the beer in it up to `fill`, a crown of
+ * foam on it up to the rim and `dome` over it, and the glass handle
  * (`handle`: `out` from the glass, from `top` to `bottom` below its rim).
  */
-const MUG = { r: 5, h: 13, foam: 2.5, handle: { r: 1, out: 4, top: 2, bottom: 9 }, edge: 0.4 };
+const MUG = {
+  r: 5.7,
+  h: 20.5,
+  wall: 0.7,
+  bottom: 1.8,
+  edge: 0.4,
+  fill: 17,
+  dome: 0.8,
+  dimples: { rows: 4, around: 8, from: 4, every: 3.4, r: 0.9, out: 0.35 },
+  handle: { r: 1.2, out: 4.5, top: 3, bottom: 15, bend: 0.7 },
+  // the dimples' round lens (in parts of their `r`) and where the foam's dome rounds off (in parts of the glass's inside and the dome)
+  lens: [
+    { r: 0, along: 0 },
+    { r: 0.7, along: 0.3 },
+    { r: 1, along: 1 },
+    { r: 0.7, along: 1.7 },
+    { r: 0, along: 2 },
+  ],
+  crown: { r: 0.7, up: 0.7 },
+};
+
+/**
+ * The lit emergency exit signs over the exits by the counter: hanging from
+ * the first purlin up the roof from the side wall, over the exit's field,
+ * across it, their lit face (`print` thick) towards the tent's middle; `w`
+ * wide, `h` high, `d` deep, `hang` below the purlin on two wires (`wire`
+ * thick, `inset` from the sign's ends).
+ */
+const EXIT_SIGN = { w: 40, h: 20, d: 8, hang: 15, wire: 0.2, inset: 6, print: 0.2 };
+
+/**
+ * The emergency exit signs (see {@link EXIT_SIGN}).
+ *
+ * @returns their parts
+ */
+function exitSigns(): BoxPart[] {
+  const { w, h, d, hang, wire, inset, print } = EXIT_SIGN;
+  const { binder, slopePurlin } = TENT;
+  const mid = TENT_MIDDLE.x;
+  const z = TENT.end - (OPEN_FIELDS[0] + 1 / 2) * binder.step;
+  return [
+    { side: "left", eave: TENT.side + binder.w / 2, inward: 1 },
+    { side: "right", eave: TENT.side + TENT.w - binder.w / 2, inward: -1 },
+  ].flatMap(({ side, eave, inward }): BoxPart[] => {
+    // the first purlin up the roof from the wall
+    const x = eave + (mid - eave) / (TENT.slopePurlins + 1);
+    const under = FESTIVAL_FLOOR + roofHeight(x) - binder.w - slopePurlin;
+    const top = under - hang;
+    const middle = { x, y: top - h / 2, z };
+    return [
+      block(`exit-sign-${side}`, "sumupWhite", middle, { w: d, h, d: w }),
+      block(
+        `exit-sign-${side}-face`,
+        "exitSign",
+        { ...middle, x: x + inward * (d / 2 + print / 2) },
+        { w: print, h, d: w },
+      ),
+      ...[-1, 1].map((s, k): BoxPart => ({
+        kind: "tube",
+        name: `exit-sign-${side}-wire-${k + 1}`,
+        material: "stainless",
+        radius: wire,
+        points: [
+          { x, y: top, z: z + s * (w / 2 - inset) },
+          { x, y: under, z: z + s * (w / 2 - inset) },
+        ],
+        position: ORIGIN,
+      })),
+    ];
+  });
+}
 
 /**
  * The steel cables over the counter and the bar (`cable` thick, `below` the
@@ -416,17 +711,22 @@ const SIGNS = {
 };
 
 /**
- * The register's power in the festival tent: a power strip (`strip`, its
- * middle at `x`) on the bench under the box's table, the box's plug in it
- * (`plug`, at `x`, `z`), the cable's way (`route`: at `x`, `over` the table
- * and `past` its back edge, dropping by `drop`), and the strip's own cord
- * (`out` from the strip, `away` along the floor).
+ * The registers' power in the festival tent: the black power strip (like the
+ * one in the box) on the bench under the box's table, `stripX` right of the
+ * second register's middle; the plugs (`plug`: round, `h` high) down in its
+ * sockets; the cables' way (`route`: `beside` the boxes, hanging down `ease`
+ * beside them and bending `bend` round onto the tarp (each bend drawn with
+ * `arcSteps` points), lying `settle` above it, round its back edge, down
+ * behind the tarp hanging there and in under the table `below` its frames'
+ * lower rails, the two cables `apart`), and the strip's own cord (`out` from
+ * the strip along the bench, round its back edge, down and `away` along the
+ * floor).
  */
 const POWER = {
-  strip: { x: 30, w: 32, h: 4, d: 6 },
-  plug: { x: 22, z: 0, w: 4, h: 4, d: 3.5 },
-  route: { x: 28, over: 0.8, past: 2, drop: 10 },
-  cord: { out: 12, away: 120 },
+  stripX: 15,
+  plug: { r: 1.85, h: 3.2 },
+  route: { beside: 3, past: 2, ease: 1.5, bend: 3, arcSteps: 6, settle: 0.1, below: 4, apart: 3 },
+  cord: { out: 6, away: 120 },
 };
 
 /**
@@ -490,7 +790,7 @@ function post(name: string, material: BoxMaterial, at: FloorSpot, from: number, 
  * @param h - its height
  * @returns the part
  */
-function ellipsoid(name: string, material: BoxMaterial, bottom: Vec3, r: number, h: number): BoxPart {
+export function ellipsoid(name: string, material: BoxMaterial, bottom: Vec3, r: number, h: number): BoxPart {
   return {
     kind: "lathe",
     name,
@@ -576,7 +876,28 @@ function frames(prefix: string, at: FloorSpot, w: number, d: number, top: number
 }
 
 /**
- * A beer table: its top of two boards with a seam in the middle, on its
+ * The top board of a beer table or bench: `joint` shorter than its length, so
+ * a joint shows between two joined end to end.
+ *
+ * @param name - its name
+ * @param look - its look
+ * @param at - its middle on the floor
+ * @param size - its length (w), thickness (h) and depth (d)
+ * @param top - its upper face (y)
+ * @returns the board
+ */
+function topBoard(name: string, look: BoxMaterial, at: FloorSpot, size: Size, top: number): BoxPart {
+  return {
+    name,
+    material: look,
+    grain: "x",
+    size: { ...size, w: size.w - BEER_SET.joint },
+    position: { x: at.x, y: top - size.h / 2, z: at.z },
+  };
+}
+
+/**
+ * A beer table: its top one board from end to end, on its
  * folding frames.
  *
  * @param prefix - the start of its parts' names
@@ -587,63 +908,66 @@ function frames(prefix: string, at: FloorSpot, w: number, d: number, top: number
 function beerTable(prefix: string, at: FloorSpot, look: BoxMaterial = "tableWood"): BoxPart[] {
   const { table } = BEER_SET;
   const tableTop = FESTIVAL_FLOOR + TABLE_HEIGHT;
-  const board = (table.w - table.seam) / 2;
   return [
-    ...[-1, 1].map((s): BoxPart => ({
-      name: `${prefix}-top-${s < 0 ? "left" : "right"}`,
-      material: look,
-      grain: "x",
-      size: { w: board, h: table.top, d: table.d },
-      position: { x: at.x + (s * (table.w - board)) / 2, y: tableTop - table.top / 2, z: at.z },
-    })),
+    topBoard(`${prefix}-top-board`, look, at, { w: table.w, h: table.top, d: table.d }, tableTop),
     ...frames(prefix, at, table.w, table.d, tableTop - table.top, table.frame),
   ];
 }
 
 /**
- * The beer table under the box: its top at the box's floor.
+ * The beer table under the box: its top at the box's floor, reaching right far
+ * enough for the second register beside the box.
  *
  * @returns its parts
  */
 function boxTable(): BoxPart[] {
-  return beerTable("table", { x: 0, z: 0 });
+  return beerTable("table", { x: LAYOUT.counter.shift, z: 0 });
 }
 
 /**
- * The chair in front of the box.
+ * The chair in front of the box (or of the second register: nobody on it).
  *
+ * @param prefix - the start of its parts' names
+ * @param x - its middle across
  * @returns its parts
  */
-function chair(): BoxPart[] {
+function chair(prefix = "chair", x = 0): BoxPart[] {
   const { z, seat, legRadius, legInset, backTop, slat } = CHAIR;
   const legX = seat.w / 2 - legInset;
   const legZ = seat.d / 2 - legInset;
   return [
     {
       kind: "flat",
-      name: "chair-seat",
+      name: `${prefix}-seat`,
       material: "beechWood",
       thickness: seat.top,
       outline: roundedRectangle(seat.w, seat.d, seat.corner, seat.arcSteps),
-      position: { x: 0, y: SEAT_TOP - seat.top / 2, z },
+      position: { x, y: SEAT_TOP - seat.top / 2, z },
     },
     ...[-1, 1].flatMap((side) => [
       post(
-        `chair-leg-${side}-front`,
+        `${prefix}-leg-${side}-front`,
         "beechWood",
-        { x: side * legX, z: z - legZ },
+        { x: x + side * legX, z: z - legZ },
         FESTIVAL_FLOOR,
         SEAT_TOP - seat.top,
         legRadius,
       ),
       // the back legs go on up and carry the backrest
-      post(`chair-leg-${side}-back`, "beechWood", { x: side * legX, z: z + legZ }, FESTIVAL_FLOOR, backTop, legRadius),
+      post(
+        `${prefix}-leg-${side}-back`,
+        "beechWood",
+        { x: x + side * legX, z: z + legZ },
+        FESTIVAL_FLOOR,
+        backTop,
+        legRadius,
+      ),
     ]),
     ...[slat.low, slat.high].map((y, i): BoxPart => ({
-      name: `chair-slat-${i + 1}`,
+      name: `${prefix}-slat-${i + 1}`,
       material: "beechWood",
       size: { w: 2 * legX, h: slat.h, d: slat.d },
-      position: { x: 0, y, z: z + legZ },
+      position: { x, y, z: z + legZ },
     })),
   ];
 }
@@ -1109,9 +1433,104 @@ function person(): BoxPart[] {
   });
   return [
     smooth("person-skin", "skin", "skin"),
-    smooth("person-shirt", "shirt", "shirt"),
-    smooth("person-trousers", "trousers", "trousers"),
+    // dressed like the staff: a white T-shirt, black trousers
+    smooth("person-shirt", "sumupWhite", "shirt"),
+    smooth("person-trousers", "black", "trousers"),
     ...pieces.flatMap((p) => p.parts),
+  ];
+}
+
+/** The drinks served: a Maß of beer, or a bottle of cola, spezi or apple spritzer. */
+export type DrinkKind = "beer" | "cola" | "spezi" | "apple";
+
+/** What's in each bottle, and the color of its cap and label. */
+const BOTTLE_LOOKS: Record<Exclude<DrinkKind, "beer">, { drink: BoxMaterial; cap: BoxMaterial }> = {
+  cola: { drink: "cola", cap: "tagRed" },
+  spezi: { drink: "spezi", cap: "pennantYellow" },
+  apple: { drink: "appleSpritzer", cap: "tagGreen" },
+};
+
+/**
+ * The bottles: cola in a 0.33 l one, spezi and apple spritzer in 0.5 l ones
+ * (`r` round, `h` high to the top of the neck, rounding in at `shoulder` to
+ * the `neck`; the `cap` on it; a `label` round it; the drink in it up to
+ * `fill`; the glass `wall` thick, its bottom's edge rounded by `edge`).
+ */
+const BOTTLES = {
+  small: { r: 3.2, h: 21, shoulder: 13, neck: { r: 1.3, from: 16 }, label: { from: 6, to: 11 }, fill: 12 },
+  half: { r: 3.6, h: 24, shoulder: 15, neck: { r: 1.4, from: 18 }, label: { from: 7, to: 13 }, fill: 14 },
+  cap: { r: 1.5, h: 1 },
+  wall: 0.4,
+  edge: 0.3,
+  over: 0.1,
+};
+
+/**
+ * A drink standing at a point: a Maß of beer, or a bottle with the drink in it.
+ *
+ * @param name - the start of its parts' names
+ * @param kind - which drink
+ * @param at - where its bottom stands
+ * @returns its parts
+ */
+export function drink(name: string, kind: DrinkKind, at: Vec3): BoxPart[] {
+  if (kind === "beer") return mug(name, at);
+  const bottle = kind === "cola" ? BOTTLES.small : BOTTLES.half;
+  const { r, h, shoulder, neck, label, fill } = bottle;
+  const { cap, wall, edge, over } = BOTTLES;
+  const look = BOTTLE_LOOKS[kind];
+  return [
+    {
+      kind: "lathe",
+      name: `${name}-bottle`,
+      material: "mugGlass",
+      axis: "y",
+      profile: [
+        { r: 0, along: 0 },
+        { r: r - edge, along: 0 },
+        { r, along: edge },
+        { r, along: shoulder },
+        { r: neck.r, along: neck.from },
+        { r: neck.r, along: h },
+        { r: 0, along: h },
+      ],
+      position: at,
+    },
+    {
+      kind: "lathe",
+      name: `${name}-drink`,
+      material: look.drink,
+      axis: "y",
+      profile: [
+        { r: 0, along: wall },
+        { r: r - wall, along: wall },
+        { r: r - wall, along: fill },
+        { r: 0, along: fill },
+      ],
+      position: at,
+    },
+    {
+      kind: "lathe",
+      name: `${name}-label`,
+      material: look.cap,
+      axis: "y",
+      profile: [
+        { r: 0, along: label.from },
+        { r: r + over, along: label.from },
+        { r: r + over, along: label.to },
+        { r: 0, along: label.to },
+      ],
+      position: at,
+    },
+    {
+      kind: "cylinder",
+      name: `${name}-cap`,
+      material: look.cap,
+      axis: "y",
+      radius: cap.r,
+      length: cap.h,
+      position: { ...at, y: at.y + h + cap.h / 2 },
+    },
   ];
 }
 
@@ -1122,33 +1541,86 @@ function person(): BoxPart[] {
  * @param at - where its bottom stands
  * @returns its parts
  */
-function mug(name: string, at: Vec3): BoxPart[] {
-  const { r, h, foam, handle, edge } = MUG;
+export function mug(name: string, at: Vec3): BoxPart[] {
+  const { r, h, wall, bottom, edge, fill, dome, dimples, handle, lens: shape, crown } = MUG;
+  const inside = r - wall;
+  // a small round lens of glass (drawn with few points: there are many of them)
+  const lens = (k: number, middle: Vec3): BoxPart => ({
+    kind: "lathe",
+    name: `${name}-dimple-${k}`,
+    material: "mugGlass",
+    axis: "y",
+    profile: shape.map((q) => ({ r: q.r * dimples.r, along: q.along * dimples.r })),
+    position: { x: middle.x, y: middle.y - dimples.r, z: middle.z },
+  });
   return [
+    // the glass: its thick bottom and its wall, open at the top
     {
       kind: "lathe",
-      name: `${name}-beer`,
-      material: "beer",
+      name: `${name}-glass`,
+      material: "mugGlass",
       axis: "y",
       profile: [
         { r: 0, along: 0 },
         { r: r - edge, along: 0 },
         { r, along: edge },
         { r, along: h },
-        { r: 0, along: h },
+        { r: inside, along: h },
+        { r: inside, along: bottom },
+        { r: 0, along: bottom },
       ],
       position: at,
     },
-    ellipsoid(`${name}-foam`, "foam", { x: at.x, y: at.y + h - foam, z: at.z }, r, 2 * foam),
+    ...Array.from({ length: dimples.rows * dimples.around }, (_, k) => {
+      const row = Math.floor(k / dimples.around);
+      // every other row turned by half a step, like the glass's pattern
+      const angle = ((k % dimples.around) + (row % 2) / 2) * ((2 * Math.PI) / dimples.around);
+      const out = r + dimples.out - dimples.r;
+      return lens(k + 1, {
+        x: at.x + out * Math.cos(angle),
+        y: at.y + dimples.from + row * dimples.every,
+        z: at.z + out * Math.sin(angle),
+      });
+    }),
+    {
+      kind: "lathe",
+      name: `${name}-beer`,
+      material: "beer",
+      axis: "y",
+      profile: [
+        { r: 0, along: bottom },
+        { r: inside, along: bottom },
+        { r: inside, along: fill },
+        { r: 0, along: fill },
+      ],
+      position: at,
+    },
+    // the foam's crown: from the beer up to the rim, a little dome over it
+    {
+      kind: "lathe",
+      name: `${name}-foam`,
+      material: "foam",
+      axis: "y",
+      profile: [
+        { r: 0, along: fill },
+        { r: inside, along: fill },
+        { r: inside, along: h },
+        { r: inside * crown.r, along: h + dome * crown.up },
+        { r: 0, along: h + dome },
+      ],
+      position: at,
+    },
     {
       kind: "tube",
       name: `${name}-handle`,
-      material: "beer",
+      material: "mugGlass",
       radius: handle.r,
       points: [
         { x: r - handle.r, y: h - handle.top, z: 0 },
-        { x: r + handle.out, y: h - handle.top, z: 0 },
-        { x: r + handle.out, y: h - handle.bottom, z: 0 },
+        { x: r + handle.out * handle.bend, y: h - handle.top + handle.r / 2, z: 0 },
+        { x: r + handle.out, y: h - handle.top - handle.r * 2, z: 0 },
+        { x: r + handle.out, y: h - handle.bottom + handle.r * 2, z: 0 },
+        { x: r + handle.out * handle.bend, y: h - handle.bottom - handle.r / 2, z: 0 },
         { x: r - handle.r, y: h - handle.bottom, z: 0 },
       ],
       position: at,
@@ -1158,34 +1630,22 @@ function mug(name: string, at: Vec3): BoxPart[] {
 
 /**
  * A beer table set standing round the origin: the table with its two
- * benches, three mugs on the table if `withMugs`.
+ * benches (the drinks stand where guests sit: see the people).
  *
- * @param withMugs - whether mugs stand on the table
  * @returns its parts
  */
-function beerSet(withMugs: boolean): BoxPart[] {
-  const { bench, mugs } = BEER_SET;
-  const tableTop = FESTIVAL_FLOOR + TABLE_HEIGHT;
+function beerSet(): BoxPart[] {
+  const { bench } = BEER_SET;
   const benchTop = FESTIVAL_FLOOR + bench.h;
   const benches = [-1, 1].flatMap((side): BoxPart[] => {
     const middle = { x: 0, z: side * bench.apart };
     const prefix = `beer-set-bench-${side < 0 ? "back" : "front"}`;
     return [
-      {
-        name: `${prefix}-top`,
-        material: "tableWood",
-        grain: "x",
-        size: { w: bench.w, h: bench.top, d: bench.d },
-        position: { x: middle.x, y: benchTop - bench.top / 2, z: middle.z },
-      },
+      topBoard(`${prefix}-top`, "tableWood", middle, { w: bench.w, h: bench.top, d: bench.d }, benchTop),
       ...frames(prefix, middle, bench.w, bench.d, benchTop - bench.top, bench.frame),
     ];
   });
-  return [
-    ...beerTable("beer-set-table", { x: 0, z: 0 }),
-    ...benches,
-    ...(withMugs ? mugs.flatMap((m, i) => mug(`mug-${i}`, { x: m.x, y: tableTop, z: m.z })) : []),
-  ];
+  return [...beerTable("beer-set-table", { x: 0, z: 0 }), ...benches];
 }
 
 /** A cuboid's width (x), height (y) and depth (z). */
@@ -1207,7 +1667,7 @@ interface Size {
  * @param size - its width (x), height (y) and depth (z)
  * @returns the part
  */
-function block(name: string, material: BoxMaterial, middle: Vec3, size: Size): BoxPart {
+export function block(name: string, material: BoxMaterial, middle: Vec3, size: Size): BoxPart {
   return { name, material, size, position: middle };
 }
 
@@ -1321,7 +1781,12 @@ function tentCanvas(): BoxPart[] {
     }).flat();
   });
   return [
-    block("tent-floor", "floorBoards", { x: mid, y: FESTIVAL_FLOOR - floor / 2, z: TENT_MIDDLE.z }, { w, h: floor, d }),
+    block(
+      "tent-floor",
+      "gravel",
+      { x: mid, y: FESTIVAL_FLOOR - TENT.sink - floor / 2, z: TENT_MIDDLE.z },
+      { w, h: floor, d },
+    ),
     ...sides,
     // over the kitchen the gable is canvas up to the eaves and clear above, letting the daylight in
     {
@@ -1405,12 +1870,23 @@ function tentFrame(): BoxPart[] {
       z,
     ),
   ]);
+  // the purlins joining the binders: at both eaves, under the ridge, and on each roof slope three more
+  // between them, evenly, under the roof as far as the ridge's
+  const eaveX = { left: left + binder.w / 2, right: right - binder.w / 2 };
+  const slopes = (["left", "right"] as const).flatMap((side) =>
+    Array.from({ length: TENT.slopePurlins }, (_, k) => {
+      const x = eaveX[side] + ((k + 1) / (TENT.slopePurlins + 1)) * (mid - eaveX[side]);
+      const size = TENT.slopePurlin;
+      return { name: `${side}-${k + 1}`, x, y: FESTIVAL_FLOOR + roofHeight(x) - binder.w - size / 2, size };
+    }),
+  );
   const purlins = [
-    { name: "left", x: left + binder.w / 2, y: eaves - purlin / 2 },
-    { name: "right", x: right - binder.w / 2, y: eaves - purlin / 2 },
-    { name: "ridge", x: mid, y: top - binder.w - purlin / 2 },
+    { name: "left", x: eaveX.left, y: eaves - purlin / 2, size: purlin },
+    { name: "right", x: eaveX.right, y: eaves - purlin / 2, size: purlin },
+    { name: "ridge", x: mid, y: top - binder.w - purlin / 2, size: purlin },
+    ...slopes,
   ].map((p) =>
-    block(`tent-purlin-${p.name}`, "stainless", { x: p.x, y: p.y, z: TENT_MIDDLE.z }, { w: purlin, h: purlin, d }),
+    block(`tent-purlin-${p.name}`, "stainless", { x: p.x, y: p.y, z: TENT_MIDDLE.z }, { w: p.size, h: p.size, d }),
   );
   // the gable posts every binder step across, the middle one under the ridge
   const ends = [
@@ -1460,7 +1936,29 @@ function tentFrame(): BoxPart[] {
       })),
     ),
   );
-  return [...binders, ...purlins, ...gables, ...braces];
+  // and crossed in the side walls of both end fields, from the floor up to the eaves, just inside the canvas
+  const wallBraces = fields.flatMap((field) =>
+    [
+      { name: "left", x: left + TENT.canvas + bracing },
+      { name: "right", x: right - TENT.canvas - bracing },
+    ].flatMap((wallSide) =>
+      [
+        [field.from, field.to],
+        [field.to, field.from],
+      ].map(([z0, z1], i): BoxPart => ({
+        kind: "tube",
+        name: `tent-bracing-wall-${field.name}-${wallSide.name}-${i + 1}`,
+        material: "stainless",
+        radius: bracing,
+        points: [
+          { x: wallSide.x, y: FESTIVAL_FLOOR + bracing, z: z0 },
+          { x: wallSide.x, y: eaves - binder.w, z: z1 },
+        ],
+        position: ORIGIN,
+      })),
+    ),
+  );
+  return [...binders, ...purlins, ...gables, ...braces, ...wallBraces];
 }
 
 /**
@@ -1479,7 +1977,8 @@ function tentWindows(): BoxPart[] {
   });
   return Array.from({ length: FIELDS }, (_, k) => TENT.end - (k + 1 / 2) * binder.step).flatMap((z, k) =>
     [TENT.side, TENT.side + TENT.w].flatMap((x, s): BoxPart[] => {
-      if (OPEN_FIELDS.includes(k)) return [];
+      // none in the open fields, nor in the end fields (their walls are braced)
+      if (OPEN_FIELDS.includes(k) || k === 0 || k === FIELDS - 1) return [];
       const name = `tent-window-${k}-${s === 0 ? "left" : "right"}`;
       const bottom = FESTIVAL_FLOOR + win.sill;
       return [
@@ -1521,7 +2020,7 @@ function tentWindows(): BoxPart[] {
 }
 
 /** A place for a copy of repeated parts: where it stands, turned round the upright axis by `turn`. */
-interface Placement extends Vec3 {
+export interface Placement extends Vec3 {
   /** Turn round the upright axis (radians; a quarter turn puts the front, +z, to +x). */
   turn?: number;
 }
@@ -1535,15 +2034,49 @@ const REGISTER_PARTS: readonly BoxPart[] = BOX_PARTS.filter(
     !p.name.startsWith("sumup-") &&
     (p.printer ?? "closed") === "closed" &&
     (p.holder ?? "mounted") === "mounted" &&
-    (p.cable ?? "out") === "out" &&
+    // its power cable does not lie out: in the tent it runs to the power strip under the table
+    p.cable === undefined &&
     (p.display ?? "lid") === "lid" &&
     p.lid === undefined &&
     p.chainLink === undefined &&
     p.swingsWithCover !== true,
 );
 
+/** The waiters' registers: like the box, but their customer displays stowed inside. */
+const WAITER_REGISTER_PARTS: readonly BoxPart[] = BOX_PARTS.filter(
+  (p) =>
+    !p.name.startsWith("sumup-") &&
+    (p.printer ?? "closed") === "closed" &&
+    (p.holder ?? "mounted") === "mounted" &&
+    p.cable === undefined &&
+    (p.display ?? "inside") === "inside" &&
+    p.lid === undefined &&
+    p.chainLink === undefined &&
+    p.swingsWithCover !== true,
+);
+
+/** The second register on the box's table: right beside the box, `gap` apart, on the tarp. */
+const SECOND_REGISTER: Placement = (() => {
+  const b = modelBounds(REGISTER_PARTS);
+  return { x: b.max.x - b.min.x + LAYOUT.counter.gap, y: LAYOUT.counter.tarp.top, z: 0 };
+})();
+
 /** The food counter's tables: joined from the box's table to the side wall. */
-const COUNTER_TABLES = Math.floor((TENT.side + TENT.w - BEER_SET.table.w / 2) / BEER_SET.table.w);
+const COUNTER_TABLES = Math.floor(
+  (TENT.side + TENT.w - LAYOUT.counter.shift - BEER_SET.table.w / 2 - LAYOUT.counter.aisle) / BEER_SET.table.w,
+);
+
+/**
+ * Middle (x) of one of the counter's tables, counting the box's table as 0:
+ * the chicken's tables the aisle further on.
+ *
+ * @param k - which table
+ * @returns its middle
+ */
+function counterX(k: number): number {
+  const { shift, aisle, chickenTables } = LAYOUT.counter;
+  return shift + k * BEER_SET.table.w + (k > COUNTER_TABLES - chickenTables ? aisle : 0);
+}
 
 /**
  * The food counter: beer tables joined in a row from the box's table to the
@@ -1558,80 +2091,110 @@ function foodCounter(): BoxPart[] {
   const { tarp, food } = LAYOUT.counter;
   const { table } = BEER_SET;
   const surface = FESTIVAL_FLOOR + TABLE_HEIGHT + tarp.top;
-  const from = -table.w / 2 - tarp.over;
-  const to = COUNTER_TABLES * table.w + table.w / 2 + tarp.over;
   const front = -table.d / 2 - tarp.over;
-  const plate = (name: string, x: number): BoxPart => ({
+  const lastFood = COUNTER_TABLES - LAYOUT.counter.chickenTables;
+  /**
+   * A green tarp over some of the tables: on top, hanging down their front
+   * and over their back edge.
+   *
+   * @param name - the start of its parts' names
+   * @param first - the first table under it
+   * @param last - the last
+   * @returns its parts
+   */
+  const cover = (name: string, first: number, last: number): BoxPart[] => {
+    const from = counterX(first) - table.w / 2 - tarp.over;
+    const to = counterX(last) + table.w / 2 + tarp.over;
+    const x = (from + to) / 2;
+    return [
+      block(
+        `${name}-top`,
+        "tarpGreen",
+        { x, y: surface - tarp.top / 2, z: 0 },
+        { w: to - from, h: tarp.top, d: table.d + 2 * tarp.over },
+      ),
+      block(
+        `${name}-front`,
+        "tarpGreen",
+        { x, y: (surface + FESTIVAL_FLOOR + tarp.hem) / 2, z: front - tarp.top / 2 },
+        { w: to - from, h: surface - FESTIVAL_FLOOR - tarp.hem, d: tarp.top },
+      ),
+      block(
+        `${name}-back`,
+        "tarpGreen",
+        { x, y: surface - tarp.back / 2, z: -front + tarp.top / 2 },
+        { w: to - from, h: tarp.back, d: tarp.top },
+      ),
+    ];
+  };
+  const dishes = (k: number, x: number): BoxPart[] => {
+    const spots = Array.from({ length: food.count }, (_, i) => x + (i - (food.count - 1) / 2) * food.every);
+    const chicken = k >= COUNTER_TABLES - LAYOUT.counter.chickenTables;
+    return spots.flatMap((at, i) =>
+      dish(`food-${k + 1}`, i + 1, chicken ? "chicken" : i % 2 === 0 ? "sausage" : "fries", {
+        x: at,
+        y: surface,
+        z: food.z,
+      }),
+    );
+  };
+  const tables = Array.from({ length: COUNTER_TABLES }, (_, k) => counterX(k + 1)).flatMap((x, k): BoxPart[] => [
+    ...beerTable(`counter-${k + 1}`, { x, z: 0 }),
+    ...dishes(k, x),
+  ]);
+  return [
+    ...tables,
+    ...cover("counter-tarp", 0, lastFood),
+    ...cover("counter-tarp-chicken", lastFood + 1, COUNTER_TABLES),
+  ];
+}
+
+/** A dish as it is served: a sausage with fries on a plate, half a chicken on a plate, or a tray of fries. */
+export type DishKind = "sausage" | "chicken" | "fries";
+
+/**
+ * A dish standing at a point (see {@link LAYOUT}'s `food`): its plate (or
+ * tray) and what is on it.
+ *
+ * @param prefix - the start of its parts' names
+ * @param n - its number (the end of its parts' names)
+ * @param kind - which dish
+ * @param at - where its bottom stands
+ * @returns its parts
+ */
+export function dish(prefix: string, n: number, kind: DishKind, at: Vec3): BoxPart[] {
+  const { food } = LAYOUT.counter;
+  const name = (part: string): string => `${prefix}-${part}-${n}`;
+  const pile = (bottom: number): BoxPart =>
+    ellipsoid(name("fries"), "fries", { ...at, y: bottom }, food.fries.r, food.fries.h);
+  if (kind === "fries") {
+    return [block(name("tray"), "paper", { ...at, y: at.y + food.tray.h / 2 }, food.tray), pile(at.y + food.tray.h)];
+  }
+  const onPlate = at.y + food.plate.h;
+  const plate: BoxPart = {
     kind: "cylinder",
-    name,
+    name: name("plate"),
     material: "sumupWhite",
     axis: "y",
     radius: food.plate.r,
     length: food.plate.h,
-    position: { x, y: surface + food.plate.h / 2, z: food.z },
-  });
-  const pile = (name: string, x: number, bottom: number): BoxPart =>
-    ellipsoid(name, "fries", { x, y: bottom, z: food.z }, food.fries.r, food.fries.h);
-  const dishes = (k: number, x: number): BoxPart[] => {
-    const name = `food-${k + 1}`;
-    const spots = Array.from({ length: food.count }, (_, i) => x + (i - (food.count - 1) / 2) * food.every);
-    const onPlate = surface + food.plate.h;
-    if (k >= COUNTER_TABLES - LAYOUT.counter.chickenTables) {
-      return spots.flatMap((at, i): BoxPart[] => [
-        plate(`${name}-plate-${i + 1}`, at),
-        ellipsoid(
-          `${name}-chicken-${i + 1}`,
-          "chickenBrown",
-          { x: at, y: onPlate, z: food.z },
-          food.chicken.r,
-          food.chicken.h,
-        ),
-      ]);
-    }
-    return spots.flatMap((at, i): BoxPart[] =>
-      i % 2 === 0
-        ? [
-            plate(`${name}-plate-${i + 1}`, at),
-            {
-              kind: "cylinder",
-              name: `${name}-sausage-${i + 1}`,
-              material: "sausage",
-              axis: "x",
-              radius: food.sausage.r,
-              length: food.sausage.length,
-              position: { x: at, y: onPlate + food.sausage.r, z: food.z - food.sausage.off },
-            },
-            pile(`${name}-fries-${i + 1}`, at, onPlate),
-          ]
-        : [
-            block(`${name}-tray-${i + 1}`, "paper", { x: at, y: surface + food.tray.h / 2, z: food.z }, food.tray),
-            pile(`${name}-fries-${i + 1}`, at, surface + food.tray.h),
-          ],
-    );
+    position: { ...at, y: at.y + food.plate.h / 2 },
   };
-  const tables = Array.from({ length: COUNTER_TABLES }, (_, k) => (k + 1) * table.w).flatMap((x, k): BoxPart[] => [
-    ...beerTable(`counter-${k + 1}`, { x, z: 0 }),
-    // the table right of the box carries the second register
-    ...(k === 0 ? [] : dishes(k, x)),
-  ]);
+  if (kind === "chicken") {
+    return [plate, ellipsoid(name("chicken"), "chickenBrown", { ...at, y: onPlate }, food.chicken.r, food.chicken.h)];
+  }
   return [
-    ...tables,
-    block(
-      "counter-tarp-top",
-      "tarpGreen",
-      { x: (from + to) / 2, y: surface - tarp.top / 2, z: 0 },
-      {
-        w: to - from,
-        h: tarp.top,
-        d: table.d + 2 * tarp.over,
-      },
-    ),
-    block(
-      "counter-tarp-front",
-      "tarpGreen",
-      { x: (from + to) / 2, y: (surface + FESTIVAL_FLOOR + tarp.hem) / 2, z: front - tarp.top / 2 },
-      { w: to - from, h: surface - FESTIVAL_FLOOR - tarp.hem, d: tarp.top },
-    ),
+    plate,
+    {
+      kind: "cylinder",
+      name: name("sausage"),
+      material: "sausage",
+      axis: "x",
+      radius: food.sausage.r,
+      length: food.sausage.length,
+      position: { ...at, y: onPlate + food.sausage.r, z: at.z - food.sausage.off },
+    },
+    pile(onPlate),
   ];
 }
 
@@ -1643,15 +2206,20 @@ function foodCounter(): BoxPart[] {
  * @returns their middle
  */
 function counterMiddle(first: number, last: number): number {
-  return ((first + last) / 2) * BEER_SET.table.w;
+  return (counterX(first) + counterX(last)) / 2;
 }
+
+/** Middle (x) of the dish trailer, and of the first table in front of it: moved `shift` from it towards the tent's middle. */
+const TRAILER_MIDDLE = TENT.side + LAYOUT.trailer.fromSide + LAYOUT.trailer.d / 2;
+const RETURN_TABLE = TRAILER_MIDDLE + LAYOUT.returns.shift;
 
 /** Where the signs over the food counter hang (x): over their part of the counter, and over the dish trailer. */
 const COUNTER_SIGNS = {
-  register: 0,
-  food: counterMiddle(2, COUNTER_TABLES - LAYOUT.counter.chickenTables),
+  register: counterMiddle(0, 0),
+  food: counterMiddle(1, COUNTER_TABLES - LAYOUT.counter.chickenTables),
   chicken: counterMiddle(COUNTER_TABLES - LAYOUT.counter.chickenTables + 1, COUNTER_TABLES),
-  dishes: TENT.side + LAYOUT.trailer.fromSide + LAYOUT.trailer.d / 2,
+  // between the dish trailer's middle and the first table in front of it: over both
+  dishes: (TRAILER_MIDDLE + RETURN_TABLE) / 2,
 };
 
 /**
@@ -1661,188 +2229,665 @@ const COUNTER_SIGNS = {
  * @returns their parts
  */
 function counterBenches(): BoxPart[] {
-  const { bench, table } = BEER_SET;
+  const { bench } = BEER_SET;
   const seat = FESTIVAL_FLOOR + bench.h;
   return Array.from({ length: COUNTER_TABLES + 1 }, (_, k): BoxPart[] => {
-    const at = { x: k * table.w, z: 0 };
+    const at = { x: counterX(k), z: 0 };
     return [
-      {
-        name: `under-bench-${k}-top`,
-        material: "tableWood",
-        grain: "x",
-        size: { w: bench.w, h: bench.top, d: bench.d },
-        position: { x: at.x, y: seat - bench.top / 2, z: at.z },
-      },
+      topBoard(`under-bench-${k}-top`, "tableWood", at, { w: bench.w, h: bench.top, d: bench.d }, seat),
       ...frames(`under-bench-${k}`, at, bench.w, bench.d, seat - bench.top, bench.frame),
     ];
   }).flat();
 }
 
 /**
- * The table in front of the dish trailer, where the dishes are given back:
- * under a green tarp hanging down its front, like the counter's.
+ * The wooden boards laid on the gravel: along the food side (the counter and
+ * the dish trailer) from wall to wall, from the counter's front to the end
+ * wall; and at the bar, from the side wall over its depth, from the waiters'
+ * registers to the end of the wooden bar.
  *
+ * @returns their parts
+ */
+function floorBoards(): BoxPart[] {
+  const { floor } = TENT;
+  const { tarp } = LAYOUT.counter;
+  const y = FESTIVAL_FLOOR - floor / 2;
+  const foodFront = -BEER_SET.table.d / 2 - tarp.over - tarp.top;
+  const barNear = BAR.near + BEER_SET.table.d;
+  const barFar = BAR.far - LAYOUT.bar.lounge.fields * TENT.binder.step;
+  return [
+    // across the tent, along the counter
+    {
+      ...block(
+        "floor-boards-food",
+        "floorBoards",
+        { x: TENT_MIDDLE.x, y, z: (foodFront + TENT.end) / 2 },
+        { w: TENT.w, h: floor, d: TENT.end - foodFront },
+      ),
+      grain: "x",
+    },
+    // along the bar
+    {
+      ...block(
+        "floor-boards-bar",
+        "floorBoards",
+        { x: (TENT.side + BAR.front) / 2, y, z: (barNear + barFar) / 2 },
+        { w: BAR.front - TENT.side, h: floor, d: barNear - barFar },
+      ),
+      grain: "z",
+    },
+  ];
+}
+
+/**
+ * A big black 240 l waste bin on two wheels: its body narrowing towards the
+ * bottom, the lid over it, the handle at its back over the wheels (see
+ * {@link LAYOUT}).
+ *
+ * @param at - the middle of its footprint
  * @returns its parts
+ */
+function wasteBin(at: FloorSpot): BoxPart[] {
+  const { w, d, h, bottom, lid, wheel, handle } = LAYOUT.returns.bin;
+  const top = FESTIVAL_FLOOR + h - lid.t;
+  const back = at.z + d / 2;
+  return [
+    {
+      kind: "section",
+      name: "waste-bin-body",
+      material: "black",
+      thickness: d - lid.over,
+      outline: [
+        { x: -bottom / 2, y: 0 },
+        { x: bottom / 2, y: 0 },
+        { x: w / 2 - lid.over, y: h - lid.t },
+        { x: -w / 2 + lid.over, y: h - lid.t },
+      ],
+      position: { x: at.x, y: FESTIVAL_FLOOR, z: at.z - lid.over / 2 },
+    },
+    block("waste-bin-lid", "black", { x: at.x, y: top + lid.t / 2, z: at.z }, { w, h: lid.t, d }),
+    {
+      kind: "cylinder",
+      name: "waste-bin-handle",
+      material: "black",
+      axis: "x",
+      radius: handle.r,
+      length: w - 2 * lid.over,
+      position: { x: at.x, y: top - handle.below, z: back + handle.r },
+    },
+    ...[-1, 1].map((s): BoxPart => ({
+      kind: "cylinder",
+      name: `waste-bin-wheel-${s < 0 ? "left" : "right"}`,
+      material: "black",
+      axis: "x",
+      radius: wheel.r,
+      length: wheel.w,
+      position: { x: at.x + s * (bottom / 2 + wheel.w / 2), y: FESTIVAL_FLOOR + wheel.r, z: back - wheel.r },
+    })),
+  ];
+}
+
+/**
+ * The two tables side by side in front of the dish trailer, where the dishes
+ * are given back (their sign over them): under a green tarp hanging down
+ * their front, like the counter's; between them and the side wall the waste
+ * bin.
+ *
+ * @returns their parts
  */
 function returnTable(): BoxPart[] {
   const { tarp } = LAYOUT.counter;
   const { table } = BEER_SET;
-  const x = COUNTER_SIGNS.dishes;
+  const first = RETURN_TABLE;
+  const x = first + table.w / 2;
+  const w = 2 * table.w + 2 * tarp.over;
   const surface = FESTIVAL_FLOOR + TABLE_HEIGHT;
   const front = -table.d / 2 - tarp.over;
+  const { bin } = LAYOUT.returns;
   return [
-    ...beerTable("return-table", { x, z: 0 }),
+    ...[1, 2].flatMap((k) => beerTable(`return-table-${k}`, { x: first + (k - 1) * table.w, z: 0 })),
+    // the bin by the wall, `gap` before the tables
+    ...wasteBin({ x: first - table.w / 2 - bin.gap - bin.w / 2, z: 0 }),
     block(
       "return-tarp-top",
       "tarpGreen",
       { x, y: surface + tarp.top / 2, z: 0 },
-      {
-        w: table.w + 2 * tarp.over,
-        h: tarp.top,
-        d: table.d + 2 * tarp.over,
-      },
+      { w, h: tarp.top, d: table.d + 2 * tarp.over },
     ),
     block(
       "return-tarp-front",
       "tarpGreen",
       { x, y: (surface + tarp.top + FESTIVAL_FLOOR + tarp.hem) / 2, z: front - tarp.top / 2 },
-      { w: table.w + 2 * tarp.over, h: surface + tarp.top - FESTIVAL_FLOOR - tarp.hem, d: tarp.top },
+      { w, h: surface + tarp.top - FESTIVAL_FLOOR - tarp.hem, d: tarp.top },
+    ),
+    block(
+      "return-tarp-back",
+      "tarpGreen",
+      { x, y: surface + tarp.top - tarp.back / 2, z: -front + tarp.top / 2 },
+      { w, h: tarp.back, d: tarp.top },
     ),
   ];
 }
 
 /**
- * Where the white folding tables stand in a second row behind the food
- * counter: joined behind the "Essen" part, a walk away from the counter, and
- * one askew behind the chicken.
+ * The white tables behind the food counter, laid out as an E: three arms
+ * turned across (the last by the chicken grill), joined at their front ends
+ * by two straight tables (its closed side towards the counter); in its two
+ * bays the grill (towards the box) and the fryer, behind its front.
  *
- * @returns their places
+ * @returns where the tables, the grill and the fryer stand (their middles)
  */
-function whiteTables(): Placement[] {
-  const { count, from, z, askew } = LAYOUT.counter.second;
+function whiteE(): { tables: Placement[]; grill: FloorSpot; fryer: FloorSpot } {
+  const { x, z, gap } = LAYOUT.counter.white;
+  const { w, d } = BEER_SET.table;
+  const { grill, fryer } = LAYOUT.kitchen;
+  const arms = [2, 1, 0].map((i) => x - i * (w + d));
+  const spine = z - w / 2 + d / 2;
+  const bays = [0, 1].map((k) => arms[k] + d / 2 + w / 2);
+  const inBay = (depth: number): number => spine + d / 2 + gap + depth / 2;
+  return {
+    tables: [
+      ...arms.map((at) => ({ x: at, y: 0, z, turn: Math.PI / 2 })),
+      ...bays.map((at) => ({ x: at, y: 0, z: spine })),
+    ],
+    grill: { x: bays[0], z: inBay(grill.d) },
+    fryer: { x: bays[1], z: inBay(fryer.d) },
+  };
+}
+
+/**
+ * A white table: a beer table with a white wooden board laid on its top.
+ *
+ * @returns its parts, round the origin
+ */
+function whiteTable(): BoxPart[] {
+  const { table } = BEER_SET;
+  const { cover } = LAYOUT.counter.white;
   return [
-    ...Array.from({ length: count }, (_, i) => ({ x: (from + i) * BEER_SET.table.w, y: 0, z })),
-    { x: askew.x, y: 0, z: askew.z, turn: askew.turn },
+    ...beerTable("white-table", { x: 0, z: 0 }),
+    block(
+      "white-table-cover",
+      "tableWhite",
+      { x: 0, y: FESTIVAL_FLOOR + TABLE_HEIGHT + cover / 2, z: 0 },
+      { w: table.w, h: cover, d: table.d },
+    ),
+  ];
+}
+
+/** Where the chicken grill stands: the middle of its footprint, along the right side wall in front of its first window. */
+const CHICKEN_GRILL: FloorSpot = {
+  x: TENT.side + TENT.w - LAYOUT.kitchen.chicken.fromWall - LAYOUT.kitchen.chicken.d / 2,
+  z: TENT.end - TENT.binder.step / 2,
+};
+
+/**
+ * A chicken on a spit (along z): its body round the spit, the legs up on one
+ * side sticking out at its back, the wings at its sides.
+ *
+ * @param name - the start of its parts' names
+ * @param axis - the spit's axis at the chicken's middle
+ * @returns its parts
+ */
+function chickenOnSpit(name: string, axis: Vec3): BoxPart[] {
+  const { r, length, leg, wing } = LAYOUT.kitchen.chicken.bird;
+  const oval = (part: string, at: Vec3, radius: number, long: number): BoxPart => ({
+    kind: "lathe",
+    name: `${name}-${part}`,
+    material: "chickenBrown",
+    axis: "z",
+    profile: Array.from({ length: PATH_STEPS + 1 }, (_, i) => {
+      const angle = (i / PATH_STEPS) * Math.PI;
+      return { r: radius * Math.sin(angle), along: (long / 2) * (1 - Math.cos(angle)) };
+    }),
+    position: at,
+  });
+  return [
+    oval("body", { ...axis, z: axis.z - length / 2 }, r, length),
+    ...[-1, 1].map((s, k) =>
+      oval(
+        `leg-${k + 1}`,
+        { x: axis.x + s * leg.apart, y: axis.y + r - leg.up, z: axis.z + length / 2 - leg.length + leg.out },
+        leg.r,
+        leg.length,
+      ),
+    ),
+    ...[-1, 1].map((s, k) =>
+      oval(
+        `wing-${k + 1}`,
+        { x: axis.x + s * (r - wing.r / 2), y: axis.y, z: axis.z - length / 2 + wing.r },
+        wing.r,
+        wing.length,
+      ),
+    ),
+  ];
+}
+
+/** A spit of the chicken grill, with the chickens on it: drawn apart, so it can turn about its axis. */
+export interface Spit {
+  /** What it is. */
+  name: string;
+  /** A point on its axis (it turns about z through it). */
+  axis: Vec3;
+  /** Its rod and its chickens. */
+  parts: readonly BoxPart[];
+}
+
+/** The chicken grill's spits (see {@link LAYOUT}), the chickens on them, turning slowly about their axes. */
+export const FESTIVAL_SPITS: readonly Spit[] = (() => {
+  const { chicken } = LAYOUT.kitchen;
+  const inner = chicken.w - 2 * chicken.wall;
+  return Array.from({ length: chicken.spits }, (_, i): Spit => {
+    const name = `kitchen-chicken-grill-spit-${i + 1}`;
+    const axis = { x: CHICKEN_GRILL.x, y: FESTIVAL_FLOOR + chicken.base + (i + 1) * chicken.every, z: CHICKEN_GRILL.z };
+    return {
+      name,
+      axis,
+      parts: [
+        {
+          kind: "cylinder",
+          name: `${name}-rod`,
+          material: "chrome",
+          axis: "z",
+          radius: chicken.rod,
+          length: inner,
+          position: axis,
+        },
+        ...Array.from({ length: chicken.perSpit }, (_, j) =>
+          chickenOnSpit(`${name}-chicken-${j + 1}`, {
+            ...axis,
+            z: axis.z + (j - (chicken.perSpit - 1) / 2) * (inner / chicken.perSpit),
+          }),
+        ).flat(),
+      ],
+    };
+  });
+})();
+
+/** How fast the spits turn: turns per second. */
+export const FESTIVAL_SPIN = 0.12;
+
+/**
+ * The chicken grill (see {@link LAYOUT}): the cabinet on castors with its
+ * doors and gas knobs towards the kitchen, glass at its ends, the hood, the
+ * glowing back, the drip tray and the motor (its spits: {@link FESTIVAL_SPITS}).
+ *
+ * @returns its parts
+ */
+function chickenGrill(): BoxPart[] {
+  const { w, d, h, base, wall, castor, door, knob, glass, tray, motor, hood, post, every } = LAYOUT.kitchen.chicken;
+  const { x: cx, z: cz } = CHICKEN_GRILL;
+  const floor = FESTIVAL_FLOOR;
+  const front = cx - d / 2;
+  const bottom = floor + 2 * castor.r;
+  const top = floor + base;
+  const under = floor + h - hood.h;
+  const inner = w - 2 * wall;
+  const doorTop = top - door.top;
+  const half = w / 2;
+  const name = (part: string): string => `kitchen-chicken-grill-${part}`;
+  return [
+    block(name("base"), "stainless", { x: cx, y: (bottom + top) / 2, z: cz }, { w: d, h: top - bottom, d: w }),
+    ...[-1, 1].flatMap((sx) =>
+      [-1, 1].map((sz): BoxPart => ({
+        kind: "cylinder",
+        name: name(`castor-${sx < 0 ? "front" : "back"}-${sz < 0 ? "left" : "right"}`),
+        material: "black",
+        axis: "x",
+        radius: castor.r,
+        length: castor.w,
+        position: { x: cx + sx * (d / 2 - castor.inset), y: floor + castor.r, z: cz + sz * (w / 2 - castor.inset) },
+      })),
+    ),
+    // two doors in the cabinet's front, each with its handle by the middle
+    ...[-1, 1].flatMap((s, k): BoxPart[] => [
+      block(
+        name(`door-${k + 1}`),
+        "steelSheet",
+        { x: front - door.t / 2, y: (bottom + door.gap + doorTop) / 2, z: cz + (s * half) / 2 },
+        { w: door.t, h: doorTop - bottom - door.gap, d: w / 2 - 2 * door.gap },
+      ),
+      {
+        kind: "cylinder",
+        name: name(`door-${k + 1}-handle`),
+        material: "chrome",
+        axis: "y",
+        radius: door.handle.r,
+        length: door.handle.h,
+        position: { x: front - door.t - door.handle.out, y: (bottom + doorTop) / 2, z: cz + s * door.handle.off },
+      },
+    ]),
+    // the gas knobs above the doors
+    ...Array.from({ length: knob.count }, (_, k): BoxPart => ({
+      kind: "cylinder",
+      name: name(`knob-${k + 1}`),
+      material: "black",
+      axis: "x",
+      radius: knob.r,
+      length: knob.d,
+      position: { x: front - knob.d / 2, y: top - knob.below, z: cz + (k - (knob.count - 1) / 2) * knob.every },
+    })),
+    // glass at its ends, posts at its front corners, the hood over it
+    ...[-1, 1].flatMap((s, k): BoxPart[] => [
+      block(
+        name(`glass-${k + 1}`),
+        "fridgeGlass",
+        { x: cx, y: (top + under) / 2, z: cz + s * (w / 2 - wall / 2) },
+        { w: d, h: under - top, d: glass },
+      ),
+      block(
+        name(`post-${k + 1}`),
+        "stainless",
+        { x: front + post / 2, y: (top + under) / 2, z: cz + s * (w / 2 - post / 2) },
+        { w: post, h: under - top, d: post },
+      ),
+    ]),
+    block(
+      name("hood"),
+      "stainless",
+      { x: cx - hood.over / 2, y: under + hood.h / 2, z: cz },
+      { w: d + hood.over, h: hood.h, d: w + 2 * hood.over },
+    ),
+    // the glowing back against the wall, its sheet behind it
+    block(
+      name("back"),
+      "ledOrange",
+      { x: cx + d / 2 - wall - wall / 2, y: (top + under) / 2, z: cz },
+      { w: wall, h: under - top, d: inner },
+    ),
+    block(
+      name("back-sheet"),
+      "stainless",
+      { x: cx + d / 2 - wall / 2, y: (top + under) / 2, z: cz },
+      { w: wall, h: under - top, d: w },
+    ),
+    // the drip tray under the lowest spit
+    block(
+      name("drip-tray"),
+      "stainless",
+      { x: cx, y: top + every - tray.below, z: cz },
+      { w: d - 2 * tray.inset, h: tray.h, d: inner },
+    ),
+    // the motor turning the spits, at the end away from the gas bottles
+    block(
+      name("motor"),
+      "charcoal",
+      { x: cx + d / 2 - motor.w / 2, y: top + 2 * every, z: cz - w / 2 - motor.d / 2 },
+      motor,
+    ),
   ];
 }
 
 /**
- * The kitchen behind the counter: a chicken grill along the side wall right
- * of the "1/2 Hähnchen" part (chickens turning on spits in front of its
- * glowing back), and behind
- * the "Essen" part a grill with sausages on its grate and a fryer with two
- * baskets of fries in its oil.
+ * The two gas bottles beside the chicken grill along the wall (see
+ * {@link LAYOUT}): each with its foot ring, collar and valve, a hose from each
+ * valve to the changeover valve above them, one hose from it down behind the
+ * grill to its back.
+ *
+ * @returns their parts
+ */
+function gasBottles(): BoxPart[] {
+  const { gas, chicken } = LAYOUT.kitchen;
+  const { r, h, foot, dome, collar, valve, hose, rise, changeover } = gas;
+  const floor = FESTIVAL_FLOOR;
+  const x = TENT.side + TENT.w - gas.fromWall - r;
+  const first = CHICKEN_GRILL.z + chicken.w / 2 + gas.from + r;
+  const zs = [first, first + gas.apart];
+  const middle = first + gas.apart / 2;
+  const shoulder = h - collar.h;
+  const valveTop = floor + shoulder + valve.h;
+  const changeoverY = floor + h + rise;
+  const behind = CHICKEN_GRILL.x + chicken.d / 2 + (TENT.side + TENT.w - CHICKEN_GRILL.x - chicken.d / 2) / 2;
+  const connect = CHICKEN_GRILL.z + chicken.w / 2 - gas.into;
+  return [
+    ...zs.flatMap((z, i): BoxPart[] => {
+      const name = `kitchen-gas-bottle-${i + 1}`;
+      return [
+        {
+          kind: "lathe",
+          name,
+          material: "tagRed",
+          axis: "y",
+          profile: [
+            { r: 0, along: 0 },
+            { r: foot.r, along: 0 },
+            { r: foot.r, along: foot.h },
+            { r, along: foot.flare },
+            { r, along: shoulder - dome.from },
+            { r: dome.r, along: shoulder - dome.to },
+            { r: collar.r, along: shoulder },
+            { r: 0, along: shoulder },
+          ],
+          position: { x, y: floor, z },
+        },
+        // the collar round the valve: a ring
+        {
+          kind: "lathe",
+          name: `${name}-collar`,
+          material: "tagRed",
+          axis: "y",
+          profile: [
+            { r: collar.r - collar.t, along: 0 },
+            { r: collar.r, along: 0 },
+            { r: collar.r, along: collar.h },
+            { r: collar.r - collar.t, along: collar.h },
+            { r: collar.r - collar.t, along: 0 },
+          ],
+          position: { x, y: floor + shoulder, z },
+        },
+        {
+          kind: "cylinder",
+          name: `${name}-valve`,
+          material: "chrome",
+          axis: "y",
+          radius: valve.r,
+          length: valve.h,
+          position: { x, y: floor + shoulder + valve.h / 2, z },
+        },
+        // up out of the collar and over to the changeover valve
+        {
+          kind: "tube",
+          name: `kitchen-gas-hose-${i + 1}`,
+          material: "rubber",
+          radius: hose,
+          points: [
+            { x, y: valveTop, z },
+            { x, y: floor + h + rise / 2, z },
+            { x, y: changeoverY, z: (z + middle) / 2 },
+            { x, y: changeoverY, z: middle + Math.sign(z - middle) * (changeover.d / 2) },
+          ],
+          position: ORIGIN,
+        },
+      ];
+    }),
+    block("kitchen-gas-changeover", "chrome", { x, y: changeoverY, z: middle }, changeover),
+    // down between the bottles, along the wall behind the grill, into its back
+    {
+      kind: "tube",
+      name: "kitchen-gas-hose-grill",
+      material: "rubber",
+      radius: hose,
+      points: [
+        { x, y: changeoverY - changeover.h / 2, z: middle },
+        { x, y: floor + gas.run + rise, z: middle },
+        { x: behind, y: floor + gas.run, z: middle - gas.from },
+        { x: behind, y: floor + gas.run, z: connect + gas.into / 2 },
+        { x: behind, y: floor + gas.run, z: connect },
+        { x: CHICKEN_GRILL.x + chicken.d / 2 - chicken.wall, y: floor + gas.run, z: connect },
+      ],
+      position: ORIGIN,
+    },
+  ];
+}
+
+/**
+ * The two fridges for the food against the tent's end wall (see
+ * {@link LAYOUT}): stainless, each with its door and handle.
+ *
+ * @returns their parts
+ */
+function foodFridges(): BoxPart[] {
+  const { w, d, h, door, handle, x, gap, fromEnd } = LAYOUT.kitchen.fridge;
+  const z = TENT.end - fromEnd - d / 2;
+  const y = FESTIVAL_FLOOR + h / 2;
+  const doorZ = z - d / 2 - door / 2;
+  return [0, 1].flatMap((i): BoxPart[] => {
+    const at = x + i * (w + gap);
+    const name = `kitchen-fridge-${i + 1}`;
+    return [
+      block(name, "stainless", { x: at, y, z }, { w, h, d }),
+      block(`${name}-door`, "steelSheet", { x: at, y, z: doorZ }, { w: w - door, h: h - 2 * door, d: door }),
+      {
+        kind: "cylinder",
+        name: `${name}-handle`,
+        material: "chrome",
+        axis: "y",
+        radius: handle.r,
+        length: handle.h,
+        position: { x: at + w / 2 - handle.in, y: y + handle.up, z: doorZ - door / 2 - handle.out },
+      },
+    ];
+  });
+}
+
+/**
+ * The double sink behind the registers (see {@link LAYOUT}): beside the post
+ * of the end wall nearest them a wooden wall, in front of it a stainless
+ * cabinet along the tent with two bowls in its top and one swivel tap
+ * between them (turned over the first, it reaches the second as well), the
+ * soap dispenser and the paper towels on the wall.
+ *
+ * @returns its parts
+ */
+function washBasin(): BoxPart[] {
+  const { long, deep, h, gap, bowl, tap, wall, soap, towels } = LAYOUT.kitchen.basin;
+  const { binder, gablePosts } = TENT;
+  const box = modelBounds(BOX_PARTS);
+  const boxX = (box.min.x + box.max.x) / 2;
+  const posts = Array.from({ length: gablePosts }, (_, i) => TENT_MIDDLE.x + (i - (gablePosts - 1) / 2) * binder.step);
+  const post = posts.reduce((best, at) => (Math.abs(at - boxX) < Math.abs(best - boxX) ? at : best));
+  // the wall beside the post, the cabinet in front of it (its user faces the wall)
+  const wallX = post + binder.w / 2 + gap + wall.t / 2;
+  const back = wallX + wall.t / 2;
+  const x = back + deep / 2;
+  const far = TENT.end - TENT.canvas - gap;
+  const z = far - long / 2;
+  const top = FESTIVAL_FLOOR + h;
+  const bowlZ = [-1, 1].map((s) => z + (s * bowl.apart) / 2);
+  // the tap: at the back between the bowls, its spout turned over the first, as long as it takes to reach
+  // either bowl's middle
+  const foot = { x: back + tap.back, z };
+  const reach = Math.hypot(x - foot.x, bowl.apart / 2);
+  const tip = { x: x, z: bowlZ[0] };
+  return [
+    block(
+      "wash-basin-wall",
+      "tableWood",
+      { x: wallX, y: FESTIVAL_FLOOR + wall.h / 2, z },
+      { w: wall.t, h: wall.h, d: long },
+    ),
+    block(
+      "wash-basin-cabinet",
+      "stainless",
+      { x, y: FESTIVAL_FLOOR + (h - bowl.depth) / 2, z },
+      { w: deep, h: h - bowl.depth, d: long },
+    ),
+    {
+      kind: "flat",
+      name: "wash-basin-top",
+      material: "stainless",
+      thickness: bowl.depth,
+      outline: rectangle(deep, long),
+      holes: bowlZ.map((bz) => rectangle(bowl.d, bowl.w, true).map((q) => ({ x: q.x, z: q.z + bz - z }))),
+      position: { x, y: top - bowl.depth / 2, z },
+    },
+    // the bowls' bottoms
+    ...bowlZ.map((bz, k) =>
+      block(
+        `wash-basin-bowl-${k + 1}`,
+        "steelSheet",
+        { x, y: top - bowl.depth + bowl.floor / 2, z: bz },
+        { w: bowl.d, h: bowl.floor, d: bowl.w },
+      ),
+    ),
+    {
+      kind: "tube",
+      name: "wash-basin-tap",
+      material: "chrome",
+      radius: tap.r,
+      points: [
+        { x: foot.x, y: top, z: foot.z },
+        { x: foot.x, y: top + tap.up, z: foot.z },
+        { x: foot.x + (tip.x - foot.x) / 2, y: top + tap.up, z: foot.z + (tip.z - foot.z) / 2 },
+        {
+          x: foot.x + ((tip.x - foot.x) / Math.hypot(tip.x - foot.x, tip.z - foot.z)) * reach,
+          y: top + tap.up,
+          z: tip.z,
+        },
+        { x: tip.x, y: top + tap.up - tap.down, z: tip.z },
+      ],
+      position: ORIGIN,
+    },
+    // on the wall, over the cabinet
+    block(
+      "wash-basin-soap",
+      "sumupWhite",
+      { x: back + soap.out / 2, y: top + soap.up, z: far - soap.from },
+      { w: soap.out, h: soap.h, d: soap.w },
+    ),
+    block(
+      "wash-basin-towels",
+      "sumupWhite",
+      { x: back + towels.out / 2, y: top + towels.up, z: far - long + towels.from },
+      { w: towels.out, h: towels.h, d: towels.w },
+    ),
+  ];
+}
+
+/**
+ * The kitchen behind the counter: the chicken grill along the side wall right
+ * of the "1/2 Hähnchen" part with the gas bottles beside it, in the second
+ * row behind the "Essen" part a grill with sausages on its grate and a fryer
+ * with two baskets of fries in its oil, and the fridges for the food against
+ * the end wall.
  *
  * @returns its parts
  */
 function kitchen(): BoxPart[] {
-  const { fromEnd, chicken, grill, fryer } = LAYOUT.kitchen;
-  const deep = (d: number): number => TENT.end - fromEnd - d / 2;
+  const { grill, fryer } = LAYOUT.kitchen;
+  const e = whiteE();
   const floor = FESTIVAL_FLOOR;
-  // the chicken grill along the right side wall, in front of its first window: base, roof, ends and
-  // glowing back against the wall, spits with chickens along it, open towards the kitchen
-  const cx = TENT.side + TENT.w - chicken.fromWall - chicken.d / 2;
-  const cz = TENT.end - TENT.binder.step / 2;
-  const inner = chicken.w - 2 * chicken.wall;
-  const chickenGrill: BoxPart[] = [
-    block(
-      "kitchen-chicken-grill-base",
-      "stainless",
-      { x: cx, y: floor + chicken.base / 2, z: cz },
-      {
-        w: chicken.d,
-        h: chicken.base,
-        d: chicken.w,
-      },
-    ),
-    block(
-      "kitchen-chicken-grill-roof",
-      "stainless",
-      { x: cx, y: floor + chicken.h - chicken.wall / 2, z: cz },
-      {
-        w: chicken.d,
-        h: chicken.wall,
-        d: chicken.w,
-      },
-    ),
-    ...[-1, 1].map((s) =>
-      block(
-        `kitchen-chicken-grill-side-${s < 0 ? "back" : "front"}`,
-        "stainless",
-        { x: cx, y: floor + chicken.h / 2, z: cz + (s * (chicken.w - chicken.wall)) / 2 },
-        { w: chicken.d, h: chicken.h, d: chicken.wall },
-      ),
-    ),
-    block(
-      "kitchen-chicken-grill-back",
-      "ledOrange",
-      { x: cx + chicken.d / 2 - chicken.wall / 2, y: floor + (chicken.base + chicken.h) / 2, z: cz },
-      { w: chicken.wall, h: chicken.h - chicken.base, d: inner },
-    ),
-    ...Array.from({ length: chicken.spits }, (_, i): BoxPart[] => {
-      const y = floor + chicken.base + (i + 1) * chicken.every;
-      return [
-        {
-          kind: "cylinder",
-          name: `kitchen-chicken-grill-spit-${i + 1}`,
-          material: "chrome",
-          axis: "z",
-          radius: chicken.spit,
-          length: inner,
-          position: { x: cx, y, z: cz },
-        },
-        ...Array.from({ length: chicken.perSpit }, (_, j) =>
-          ellipsoid(
-            `kitchen-chicken-grill-chicken-${i * chicken.perSpit + j + 1}`,
-            "chickenBrown",
-            { x: cx, y: y - chicken.r, z: cz + (j - (chicken.perSpit - 1) / 2) * (inner / chicken.perSpit) },
-            chicken.r,
-            2 * chicken.r,
-          ),
-        ),
-      ];
-    }).flat(),
-  ];
   // the grill: its body, the grate's bars along it, sausages across them
-  const gz = deep(grill.d);
+  const gz = e.grill.z;
+  const gx = e.grill.x;
   const gTop = floor + grill.h;
   const grillParts: BoxPart[] = [
-    block("kitchen-grill-body", "stainless", { x: grill.x, y: floor + grill.h / 2, z: gz }, grill),
+    block("kitchen-grill-body", "stainless", { x: gx, y: floor + grill.h / 2, z: gz }, grill),
     ...Array.from({ length: grill.bars }, (_, i) =>
       block(
         `kitchen-grill-bar-${i + 1}`,
         "black",
         {
-          x: grill.x,
+          x: gx,
           y: gTop + grill.bar / 2,
           z: gz + (i - (grill.bars - 1) / 2) * (grill.d / grill.bars),
         },
         { w: grill.w - grill.bar * 2, h: grill.bar, d: grill.bar },
       ),
     ),
-    ...Array.from({ length: grill.sausages }, (_, i): BoxPart => ({
-      kind: "cylinder",
-      name: `kitchen-grill-sausage-${i + 1}`,
-      material: "sausage",
-      axis: "z",
-      radius: LAYOUT.counter.food.sausage.r,
-      length: LAYOUT.counter.food.sausage.length,
-      position: {
-        x: grill.x + (i - (grill.sausages - 1) / 2) * (grill.w / (grill.sausages + 1)),
-        y: gTop + grill.bar + LAYOUT.counter.food.sausage.r,
-        z: gz,
-      },
-    })),
+    ...Array.from({ length: grill.sausages }, (_, i) => i)
+      .filter((i) => i !== grill.turned)
+      .map((i) => sausageOnGrill(`kitchen-grill-sausage-${i + 1}`, i)),
   ];
   // the fryer: its body, the oil, two baskets of fries hanging in it with their handles
-  const fz = deep(fryer.d);
+  const fz = e.fryer.z;
+  const fx = e.fryer.x;
   const fTop = floor + fryer.h;
   const fryerParts: BoxPart[] = [
-    block("kitchen-fryer-body", "stainless", { x: fryer.x, y: floor + fryer.h / 2, z: fz }, fryer),
+    block("kitchen-fryer-body", "stainless", { x: fx, y: floor + fryer.h / 2, z: fz }, fryer),
     block(
       "kitchen-fryer-oil",
       "beer",
-      { x: fryer.x, y: fTop + fryer.oil / 2, z: fz },
+      { x: fx, y: fTop + fryer.oil / 2, z: fz },
       {
         w: fryer.w - 2 * fryer.rim,
         h: fryer.oil,
@@ -1850,25 +2895,103 @@ function kitchen(): BoxPart[] {
       },
     ),
     ...[-1, 1].flatMap((s, i): BoxPart[] => {
-      const x = fryer.x + s * fryer.basketApart;
+      const x = fx + s * fryer.basketApart;
       return [
-        block(`kitchen-fryer-basket-${i + 1}`, "charcoal", { x, y: fTop + fryer.basket.h / 2, z: fz }, fryer.basket),
-        {
-          kind: "tube",
-          name: `kitchen-fryer-handle-${i + 1}`,
-          material: "black",
-          radius: fryer.handle.r,
-          points: [
-            { x, y: fTop + fryer.basket.h, z: fz - fryer.basket.d / 2 },
-            { x, y: fTop + fryer.basket.h + fryer.handle.up, z: fz - fryer.basket.d / 2 - fryer.handle.out },
-          ],
-          position: ORIGIN,
-        },
+        // the first basket drawn apart: the cook shakes it now and then
+        ...(i === 0 ? [] : fryerBasket(i, x)),
       ];
     }),
   ];
-  return [...chickenGrill, ...grillParts, ...fryerParts];
+  return [...chickenGrill(), ...gasBottles(), ...grillParts, ...fryerParts, ...foodFridges()];
 }
+
+/**
+ * A sausage on the grill (see {@link LAYOUT}), lying across the grate.
+ *
+ * @param name - its name
+ * @param i - which one along the grill
+ * @returns it
+ */
+function sausageOnGrill(name: string, i: number): BoxPart {
+  const { grill } = LAYOUT.kitchen;
+  const { sausage } = LAYOUT.counter.food;
+  const e = whiteE();
+  return {
+    kind: "cylinder",
+    name,
+    material: "sausage",
+    axis: "z",
+    radius: sausage.r,
+    length: sausage.length,
+    position: {
+      x: e.grill.x + (i - (grill.sausages - 1) / 2) * (grill.w / (grill.sausages + 1)),
+      y: FESTIVAL_FLOOR + grill.h + grill.bar + sausage.r,
+      z: e.grill.z,
+    },
+  };
+}
+
+/**
+ * A basket of fries hanging in the fryer, with its handle towards the cook
+ * behind the fryer (+z).
+ *
+ * @param i - which one
+ * @param x - where across
+ * @returns its parts
+ */
+function fryerBasket(i: number, x: number): BoxPart[] {
+  const { fryer } = LAYOUT.kitchen;
+  const e = whiteE();
+  const top = FESTIVAL_FLOOR + fryer.h;
+  const z = e.fryer.z;
+  return [
+    block(`kitchen-fryer-basket-${i + 1}`, "charcoal", { x, y: top + fryer.basket.h / 2, z }, fryer.basket),
+    {
+      kind: "tube",
+      name: `kitchen-fryer-handle-${i + 1}`,
+      material: "black",
+      radius: fryer.handle.r,
+      points: [
+        { x, y: top + fryer.basket.h, z: z + fryer.basket.d / 2 },
+        { x, y: top + fryer.basket.h + fryer.handle.up, z: z + fryer.basket.d / 2 + fryer.handle.out },
+      ],
+      position: ORIGIN,
+    },
+  ];
+}
+
+/**
+ * The sausage the grill's cook turns over now and then: drawn apart, with
+ * grill marks on its underside (they show when it is turned), and its axis
+ * (it turns about z through it).
+ */
+export const FESTIVAL_GRILL_SAUSAGE: { parts: readonly BoxPart[]; axis: Vec3 } = (() => {
+  const { grill } = LAYOUT.kitchen;
+  const { sausage } = LAYOUT.counter.food;
+  const turned = sausageOnGrill("kitchen-grill-sausage-turned", grill.turned);
+  const axis = turned.position;
+  const { marks } = grill;
+  return {
+    axis,
+    parts: [
+      turned,
+      ...Array.from({ length: marks.count }, (_, k) =>
+        block(
+          `kitchen-grill-sausage-turned-mark-${k + 1}`,
+          "charcoal",
+          { x: axis.x, y: axis.y - sausage.r + marks.t / 2, z: axis.z + (k - (marks.count - 1) / 2) * marks.apart },
+          { w: sausage.r * 2 * marks.across, h: marks.t, d: marks.t },
+        ),
+      ),
+    ],
+  };
+})();
+
+/** The fryer's basket its cook shakes now and then: drawn apart (it is lifted and shaken). */
+export const FESTIVAL_FRYER_BASKET: readonly BoxPart[] = fryerBasket(
+  0,
+  whiteE().fryer.x - LAYOUT.kitchen.fryer.basketApart,
+);
 
 /**
  * A wooden sign hanging from a cable on two wires: a plain board, its
@@ -1969,6 +3092,114 @@ function cablesAndSigns(): BoxPart[] {
 }
 
 /**
+ * An industrial dishwasher (see {@link LAYOUT}), a front loader facing the
+ * trailer's open side (+x): its plinth, sides, back and top, the control
+ * panel on top with its buttons and display, and the door folding down (the
+ * open one lies flat, its rack of plates showing inside).
+ *
+ * @param i - which one (from 0)
+ * @param at - the middle of its footprint, on the trailer's floor
+ * @returns its parts
+ */
+function dishwasher(i: number, at: Vec3): BoxPart[] {
+  const { w, d, h, plinth, t, panel, button, display, door, rack, plate } = LAYOUT.trailer.washer;
+  const open = i === LAYOUT.trailer.washer.open;
+  const name = `dish-trailer-dishwasher-${i + 1}`;
+  const front = at.x + d / 2;
+  const top = at.y + h;
+  const inner = h - plinth;
+  const middle = at.y + plinth + inner / 2;
+  return [
+    block(name, "stainless", { x: at.x, y: at.y + plinth / 2, z: at.z }, { w: d, h: plinth, d: w }),
+    ...[-1, 1].map((s, k) =>
+      block(
+        `${name}-side-${k + 1}`,
+        "stainless",
+        { x: at.x, y: middle, z: at.z + s * (w / 2 - t / 2) },
+        { w: d, h: inner, d: t },
+      ),
+    ),
+    block(`${name}-back`, "steelSheet", { x: at.x - d / 2 + t / 2, y: middle, z: at.z }, { w: t, h: inner, d: w }),
+    block(`${name}-top`, "stainless", { x: at.x, y: top - t / 2, z: at.z }, { w: d, h: t, d: w }),
+    // the control panel on top at the front: its buttons and display
+    block(
+      `${name}-panel`,
+      "stainless",
+      { x: front - panel.d / 2, y: top + panel.h / 2, z: at.z },
+      { w: panel.d, h: panel.h, d: w },
+    ),
+    ...button.looks.map((look, k): BoxPart => ({
+      kind: "cylinder",
+      name: `${name}-button-${k + 1}`,
+      material: look,
+      axis: "y",
+      radius: button.r,
+      length: button.h,
+      position: {
+        x: front - panel.d / 2,
+        y: top + panel.h + button.h / 2,
+        z: at.z + w / 2 - button.from - k * button.every,
+      },
+    })),
+    block(
+      `${name}-display`,
+      "ledGreen",
+      { x: front - panel.d / 2, y: top + panel.h + display.h / 2, z: at.z - w / 2 + display.from + display.d / 2 },
+      display,
+    ),
+    // the door: hinged at the bottom of the front, up and closed, or folded down flat
+    open
+      ? block(
+          `${name}-door`,
+          "stainless",
+          { x: front + inner / 2, y: at.y + plinth - door.t / 2, z: at.z },
+          { w: inner, h: door.t, d: w },
+        )
+      : block(
+          `${name}-door`,
+          "stainless",
+          { x: front + door.t / 2, y: middle, z: at.z },
+          { w: door.t, h: inner, d: w },
+        ),
+    {
+      kind: "cylinder",
+      name: `${name}-door-handle`,
+      material: "chrome",
+      axis: "z",
+      radius: door.handle.r,
+      length: w * door.handle.share,
+      position: open
+        ? { x: front + inner - door.handle.below, y: at.y + plinth - door.t - door.handle.out, z: at.z }
+        : { x: front + door.t + door.handle.out, y: top - door.handle.below, z: at.z },
+    },
+    // inside: the rack with plates standing in it (seen through the open door)
+    ...(open
+      ? [
+          block(
+            `${name}-rack`,
+            "chrome",
+            { x: at.x, y: at.y + plinth + rack.lift + rack.h / 2, z: at.z },
+            { w: d - 2 * (t + rack.inset), h: rack.h, d: w - 2 * (t + rack.inset) },
+          ),
+          ...Array.from({ length: plate.count }, (_, k): BoxPart => ({
+            kind: "cylinder",
+            name: `${name}-plate-${k + 1}`,
+            material: "sumupWhite",
+            axis: "z",
+            radius: plate.r,
+            length: plate.t,
+            position: {
+              x: at.x,
+              y: at.y + plinth + rack.lift + rack.h + plate.r,
+              z: at.z + (k - (plate.count - 1) / 2) * plate.every,
+            },
+          })),
+        ]
+      : []),
+  ];
+}
+
+/**
  * The dish trailer in the corner of the end wall and the bar's side wall,
  * along the side wall, on two wheels: a frame of rods covered with black
  * tarp, open on the kitchen's side, two industrial dishwashers inside against
@@ -2009,24 +3240,13 @@ function dishTrailer(): BoxPart[] {
       ),
     ]),
   ];
-  const washers = Array.from({ length: washer.count }, (_, i): BoxPart[] => {
-    const wz = z + (i - (washer.count - 1) / 2) * washer.every;
-    const wx = back + wall + washer.d / 2;
-    const floor = bottom + wall;
-    return [
-      block(`dish-trailer-dishwasher-${i + 1}`, "stainless", { x: wx, y: floor + washer.h / 2, z: wz }, washer),
-      block(
-        `dish-trailer-dishwasher-${i + 1}-hood`,
-        "stainless",
-        {
-          x: wx,
-          y: floor + washer.h + washer.hood / 2,
-          z: wz,
-        },
-        { w: washer.d, h: washer.hood, d: washer.w },
-      ),
-    ];
-  }).flat();
+  const washers = Array.from({ length: washer.count }, (_, i): BoxPart[] =>
+    dishwasher(i, {
+      x: back + wall + washer.d / 2,
+      y: bottom + wall,
+      z: z + (i - (washer.count - 1) / 2) * washer.every,
+    }),
+  ).flat();
   return [
     body("floor", { x, y: bottom + wall / 2, z }, { w: d, h: wall, d: w }),
     body("roof", { x, y: bottom + h - wall / 2, z }, { w: d, h: wall, d: w }),
@@ -2082,12 +3302,14 @@ function dishTrailer(): BoxPart[] {
 }
 
 /** Where the drinks bar runs along the side wall (z), and its front (x). */
-const BAR = {
-  near: TENT.end - LAYOUT.bar.from,
-  far: TENT.end - LAYOUT.bar.to,
-  front: TENT.side + LAYOUT.bar.depth,
-  tables: Math.floor((LAYOUT.bar.to - LAYOUT.bar.from) / BEER_SET.table.w),
-};
+const BAR = (() => {
+  const { fromBinder, fields, depth } = LAYOUT.bar;
+  const { step, d } = TENT.binder;
+  // its tables begin behind the closing tables, which stand at the binder's posts
+  const near = TENT.end - fromBinder * step - d / 2 - BEER_SET.table.d;
+  const far = TENT.end - (fromBinder + fields) * step;
+  return { near, far, front: TENT.side + depth, tables: Math.floor((near - far) / BEER_SET.table.w) };
+})();
 
 /** The two tables closing off the bar towards the counter: across it, just beyond its nearest table. */
 const BAR_ENDS: FloorSpot[] = [1, 2].map((k) => ({
@@ -2117,7 +3339,7 @@ function drinksBar(): BoxPart[] {
   return [
     // two tables across, closing off the bar towards the counter
     ...BAR_ENDS.flatMap((at, k) => beerTable(`bar-end-${k + 1}`, at)),
-    // a green tarp over the bar's tables (not the closing ones), hanging down their front
+    // a green tarp over the bar's tables (not the closing ones), hanging down their front and over their back
     block(
       "bar-tarp-top",
       "tarpGreen",
@@ -2138,6 +3360,25 @@ function drinksBar(): BoxPart[] {
       },
       { w: tarp.top, h: surface + tarp.top - FESTIVAL_FLOOR - tarp.hem, d: near - far + tarp.over },
     ),
+    // and down over their back edge, towards the wall
+    block(
+      "bar-tarp-back",
+      "tarpGreen",
+      { x: tarpBack - tarp.top / 2, y: surface + tarp.top - tarp.back / 2, z: (near + far - tarp.over) / 2 },
+      { w: tarp.top, h: tarp.back, d: near - far + tarp.over },
+    ),
+    // drinks ready on the bar's tables, towards the waiters' side
+    ...Array.from({ length: BAR.tables }, (_, k) => {
+      const z = near - (k + 1 / 2) * BEER_SET.table.w;
+      const { count, every, in: inset, kinds } = LAYOUT.bar.drinks;
+      return Array.from({ length: count }, (_, i) =>
+        drink(`bar-drink-${k + 1}-${i + 1}`, kinds[(k + i) % kinds.length], {
+          x: front - inset,
+          y: surface + tarp.top,
+          z: z + (i - (count - 1) / 2) * every,
+        }),
+      ).flat();
+    }).flat(),
     // the glass washer beside the tap counter
     block(
       "bar-glass-washer",
@@ -2262,7 +3503,8 @@ function drinksBar(): BoxPart[] {
  */
 function woodenBar(): BoxPart[] {
   const { depth, lounge } = LAYOUT.bar;
-  const { length, h, board, door, counter } = lounge;
+  const { h, board, door, counter } = lounge;
+  const length = lounge.fields * TENT.binder.step;
   const near = BAR.far;
   const far = near - length;
   const wall = TENT.side;
@@ -2277,6 +3519,13 @@ function woodenBar(): BoxPart[] {
     boards("end-near", { x: (wall + front) / 2, y, z: near - board / 2 }, { w: depth, h, d: board }),
     boards("end-far", { x: (wall + front) / 2, y, z: far + board / 2 }, { w: depth, h, d: board }),
     boards("front-1", { x: front - board / 2, y, z: near - side / 2 }, { w: board, h, d: side }),
+    // "BAR" in big letters on the boards beside the entrance, facing the hall
+    block(
+      "bar-lounge-sign",
+      "signBar",
+      { x: front + lounge.sign.t / 2, y: FESTIVAL_FLOOR + lounge.sign.up, z: near - side / 2 },
+      { w: lounge.sign.t, h: lounge.sign.h, d: lounge.sign.w },
+    ),
     boards("front-2", { x: front - board / 2, y, z: far + side / 2 }, { w: board, h, d: side }),
     block(
       "bar-lounge-counter",
@@ -2294,13 +3543,15 @@ function woodenBar(): BoxPart[] {
  * @returns its parts
  */
 function stage(): BoxPart[] {
-  const { fromEnd, toEnd, fromSide, toSide, h, step, speaker, mic } = LAYOUT.stage;
+  const { fromEnd, toEnd, fromSide, toSide, h, step, speaker, mic, linden } = LAYOUT.stage;
   const front = TENT.end - fromEnd;
   const back = TENT.end - toEnd;
   const left = TENT.side + fromSide;
   const right = TENT.side + toSide;
   const deck = FESTIVAL_FLOOR + h;
   const middle = (left + right) / 2;
+  // the stairs in the middle of the tent's open field beside the stage
+  const stairZ = TENT.end - (OPEN_FIELDS[1] + 1 / 2) * TENT.binder.step;
   return [
     block(
       "stage-deck",
@@ -2312,53 +3563,420 @@ function stage(): BoxPart[] {
         d: front - back,
       },
     ),
-    ...Array.from({ length: step.count }, (_, i): BoxPart => {
-      const height = (i + 1) * step.h;
-      const out = (step.count - i) * step.d;
-      return block(
-        `stage-step-${i + 1}`,
-        "black",
-        { x: middle + step.x, y: FESTIVAL_FLOOR + height / 2, z: front + out / 2 },
-        {
-          w: step.w,
-          h: height,
-          d: out,
-        },
-      );
-    }),
+    // a wide stair up at each side, towards the back, where the tent's side is open (the band comes in there)
+    ...[
+      { side: "left", edge: left, way: -1 },
+      { side: "right", edge: right, way: 1 },
+    ].flatMap(({ side, edge, way }) =>
+      Array.from({ length: step.count }, (_, i): BoxPart => {
+        const height = (i + 1) * step.h;
+        const out = (step.count - i) * step.d;
+        return block(
+          `stage-stair-${side}-step-${i + 1}`,
+          "black",
+          { x: edge + (way * out) / 2, y: FESTIVAL_FLOOR + height / 2, z: stairZ },
+          { w: out, h: height, d: step.w },
+        );
+      }),
+    ),
     ...[left + speaker.in, right - speaker.in].map((x, i) =>
       block(`stage-speaker-${i + 1}`, "black", { x, y: deck + speaker.h / 2, z: front - speaker.back }, speaker),
     ),
     post("stage-mic-stand", "chrome", { x: middle, z: front - mic.back }, deck, deck + mic.h, mic.r),
     ellipsoid("stage-mic", "black", { x: middle, y: deck + mic.h, z: front - mic.back }, mic.ball, 2 * mic.ball),
+    // the conductor's podium in front of the orchestra (its chairs: see FESTIVAL_REPEATS)
+    block(
+      "stage-podium",
+      "charcoal",
+      { x: middle, y: deck + LAYOUT.stage.orchestra.podium.h / 2, z: front - LAYOUT.stage.orchestra.from },
+      LAYOUT.stage.orchestra.podium,
+    ),
+    // a flower bed at the front edge on each side, the drum kit at the back
+    ...flowerBed("left", left + LAYOUT.stage.flowers.in + LAYOUT.stage.flowers.w / 2, deck, front),
+    ...flowerBed("right", right - LAYOUT.stage.flowers.in - LAYOUT.stage.flowers.w / 2, deck, front),
+    ...drumKit({ x: middle, y: deck, z: back + LAYOUT.stage.drums.from }),
+    ...timpani({ x: middle + LAYOUT.stage.drums.timpani.x, y: deck, z: back + LAYOUT.stage.drums.from }),
+    // a little linden tree at each corner, a little in from it
+    ...[left, right]
+      .flatMap((x) => [back, front].map((z) => ({ x, z })))
+      .flatMap((corner, k) =>
+        lindenTree(`stage-linden-${k + 1}`, {
+          x: corner.x + Math.sign(middle - corner.x) * linden.inset,
+          y: deck,
+          z: corner.z + Math.sign((front + back) / 2 - corner.z) * linden.inset,
+        }),
+      ),
   ];
 }
 
 /**
- * Where the beer table sets for the guests stand: turned along the tent,
- * joined end to end into long rows side by side, a wide aisle crossing the
- * hall a little past the middle, clear of the bar, the counter and the stage.
+ * A leaf of a linden frond: a small pointed oval, lying flat, or standing
+ * facing the front or the side (the fronds' leaves turned every way).
  *
- * @returns the sets' places, alternately with and without mugs
+ * @param name - its name
+ * @param middle - its middle
+ * @param way - which way it faces: up (0), the front (1) or the side (2)
+ * @returns the leaf
  */
-function hallSpots(): { withMugs: Placement[]; plain: Placement[] } {
-  const { queue, barGap, wallGap, across, first, aisle, stageGap } = LAYOUT.sets;
+function lindenLeaf(name: string, middle: Vec3, way: number): BoxPart {
+  const { l, w, t, steps } = LAYOUT.stage.linden.leaf;
+  const oval = Array.from({ length: steps }, (_, i) => {
+    const angle = (i / steps) * 2 * Math.PI;
+    return { along: (l / 2) * Math.cos(angle), across: (w / 2) * Math.sin(angle) };
+  });
+  const base = { name, material: "lindenLeaves" as const, thickness: t, position: middle };
+  if (way === 0) return { ...base, kind: "flat", outline: oval.map((q) => ({ x: q.along, z: q.across })) };
+  if (way === 1) return { ...base, kind: "section", outline: oval.map((q) => ({ x: q.along, y: q.across })) };
+  return { ...base, kind: "profile", outline: oval.map((q) => ({ z: q.along, y: q.across })) };
+}
+
+/** Ways a leaf can face (see {@link lindenLeaf}). */
+const LEAF_WAYS = 3;
+
+/**
+ * A flower bed at the stage's front edge (see {@link LAYOUT}): a wooden box,
+ * soil on it, mounds of leaves and flowers in three colors over them.
+ *
+ * @param side - which side ("left" or "right")
+ * @param x - its middle across
+ * @param deck - the stage's top
+ * @param front - the stage's front edge
+ * @returns its parts
+ */
+function flowerBed(side: string, x: number, deck: number, front: number): BoxPart[] {
+  const { w, d, h, from, soil, leaves, flower } = LAYOUT.stage.flowers;
+  const name = `stage-flowers-${side}`;
+  const z = front - from - d / 2;
+  const top = deck + h;
+  return [
+    block(`${name}-box`, "tableWood", { x, y: deck + h / 2, z }, { w, h, d }),
+    block(`${name}-soil`, "charcoal", { x, y: top + soil / 2, z }, { w: w - 2 * soil, h: soil, d: d - 2 * soil }),
+    ...Array.from({ length: leaves.count }, (_, k) =>
+      ellipsoid(
+        `${name}-leaves-${k + 1}`,
+        "lindenLeaves",
+        { x: x - w / 2 + ((k + 1 / 2) * w) / leaves.count, y: top - leaves.sink, z },
+        Math.min(leaves.r, d / 2),
+        leaves.h,
+      ),
+    ),
+    ...Array.from({ length: flower.count }, (_, k) =>
+      ellipsoid(
+        `${name}-flower-${k + 1}`,
+        flower.looks[k % flower.looks.length],
+        {
+          x: x - w / 2 + ((k + 1) * w) / (flower.count + 1),
+          y: top + flower.up,
+          z: z + (k % 2 === 0 ? -1 : 1) * flower.apart,
+        },
+        flower.r,
+        2 * flower.r,
+      ),
+    ),
+  ];
+}
+
+/**
+ * The drum kit at the back of the stage (see {@link LAYOUT}): the drummer's
+ * stool, the bass drum on its side facing the hall with two toms on it, the
+ * snare and the hi-hat on the left, the floor tom on three legs on the right,
+ * two cymbals on stands.
+ *
+ * @param at - the kit's middle on the stage
+ * @returns its parts
+ */
+function drumKit(at: Vec3): BoxPart[] {
+  const { throne, bass, tom, snare, floorTom, hiHat, cymbals, stand } = LAYOUT.stage.drums;
+  const name = (part: string): string => `stage-drums-${part}`;
+  const drum = (part: string, r: number, h: number, middle: Vec3): BoxPart => ({
+    kind: "cylinder",
+    name: name(part),
+    material: "tagRed",
+    axis: "y",
+    radius: r,
+    length: h,
+    position: middle,
+  });
+  const disc = (part: string, r: number, t: number, middle: Vec3): BoxPart => ({
+    kind: "cylinder",
+    name: name(part),
+    material: "brass",
+    axis: "y",
+    radius: r,
+    length: t,
+    position: middle,
+  });
+  const bassZ = at.z + bass.front;
+  const floorTomAt = { x: at.x + floorTom.x, z: at.z + floorTom.z };
+  return [
+    // the stool behind the kit
+    post(name("throne"), "chrome", { x: at.x, z: at.z - throne.back }, at.y, at.y + throne.h - throne.t, throne.leg),
+    {
+      kind: "cylinder",
+      name: name("throne-seat"),
+      material: "black",
+      axis: "y",
+      radius: throne.r,
+      length: throne.t,
+      position: { x: at.x, y: at.y + throne.h - throne.t / 2, z: at.z - throne.back },
+    },
+    // the bass drum, its front head towards the hall
+    {
+      kind: "cylinder",
+      name: name("bass"),
+      material: "tagRed",
+      axis: "z",
+      radius: bass.r,
+      length: bass.d,
+      position: { x: at.x, y: at.y + bass.r, z: bassZ },
+    },
+    {
+      kind: "cylinder",
+      name: name("bass-head"),
+      material: "sumupWhite",
+      axis: "z",
+      radius: bass.r - bass.head,
+      length: bass.head,
+      position: { x: at.x, y: at.y + bass.r, z: bassZ + bass.d / 2 + bass.head / 2 },
+    },
+    ...[-1, 1].map((s, k) =>
+      drum(`tom-${k + 1}`, tom.r, tom.h, {
+        x: at.x + s * tom.apart,
+        y: at.y + 2 * bass.r + tom.up + tom.h / 2,
+        z: bassZ - tom.front,
+      }),
+    ),
+    drum("snare", snare.r, snare.h, { x: at.x + snare.x, y: at.y + snare.top - snare.h / 2, z: at.z + snare.z }),
+    post(
+      name("snare-stand"),
+      "chrome",
+      { x: at.x + snare.x, z: at.z + snare.z },
+      at.y,
+      at.y + snare.top - snare.h,
+      stand,
+    ),
+    drum("floor-tom", floorTom.r, floorTom.h, {
+      x: floorTomAt.x,
+      y: at.y + floorTom.lift + floorTom.h / 2,
+      z: floorTomAt.z,
+    }),
+    ...Array.from({ length: floorTom.legs }, (_, k) => {
+      const angle = (k / floorTom.legs) * 2 * Math.PI;
+      return post(
+        name(`floor-tom-leg-${k + 1}`),
+        "chrome",
+        { x: floorTomAt.x + floorTom.r * Math.cos(angle), z: floorTomAt.z + floorTom.r * Math.sin(angle) },
+        at.y,
+        at.y + floorTom.lift,
+        stand,
+      );
+    }),
+    // the hi-hat: two cymbals on their stand
+    post(
+      name("hi-hat-stand"),
+      "chrome",
+      { x: at.x + hiHat.x, z: at.z + hiHat.z },
+      at.y,
+      at.y + hiHat.top + hiHat.gap,
+      stand,
+    ),
+    disc("hi-hat-bottom", hiHat.r, hiHat.t, { x: at.x + hiHat.x, y: at.y + hiHat.top, z: at.z + hiHat.z }),
+    disc("hi-hat-top", hiHat.r, hiHat.t, { x: at.x + hiHat.x, y: at.y + hiHat.top + hiHat.gap, z: at.z + hiHat.z }),
+    ...cymbals.flatMap((c, k): BoxPart[] => [
+      post(name(`cymbal-${k + 1}-stand`), "chrome", { x: at.x + c.x, z: at.z + c.z }, at.y, at.y + c.top, stand),
+      disc(`cymbal-${k + 1}`, c.r, c.t, { x: at.x + c.x, y: at.y + c.top, z: at.z + c.z }),
+    ]),
+  ];
+}
+
+/**
+ * The timpani beside the drum kit (see {@link LAYOUT}): its copper kettle
+ * with the head on top, on three legs.
+ *
+ * @param at - its middle on the stage
+ * @returns its parts
+ */
+function timpani(at: Vec3): BoxPart[] {
+  const { lift, legs, out, head, profile } = LAYOUT.stage.drums.timpani;
+  const top = profile[profile.length - 1].along;
+  const rim = Math.max(...profile.map((q) => q.r));
+  return [
+    {
+      kind: "lathe",
+      name: "stage-timpani-kettle",
+      material: "brass",
+      axis: "y",
+      profile,
+      position: { ...at, y: at.y + lift },
+    },
+    {
+      kind: "cylinder",
+      name: "stage-timpani-head",
+      material: "sumupWhite",
+      axis: "y",
+      radius: rim,
+      length: head,
+      position: { ...at, y: at.y + lift + top + head / 2 },
+    },
+    ...Array.from({ length: legs }, (_, k) => {
+      const angle = (k / legs) * 2 * Math.PI;
+      return post(
+        `stage-timpani-leg-${k + 1}`,
+        "chrome",
+        { x: at.x + out * Math.cos(angle), z: at.z + out * Math.sin(angle) },
+        at.y,
+        at.y + lift,
+        LAYOUT.stage.drums.stand,
+      );
+    }),
+  ];
+}
+
+/**
+ * A wooden orchestra chair standing round the origin, facing +z: its seat on
+ * four legs, the backrest on two posts at its back (see {@link LAYOUT}).
+ *
+ * @returns its parts
+ */
+function orchestraChair(): BoxPart[] {
+  const { w, d, seat, t, leg, back } = LAYOUT.stage.orchestra.chair;
+  const floor = FESTIVAL_FLOOR;
+  const legs = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => ({ x: sx * (w / 2 - leg), z: sz * (d / 2 - leg) })));
+  return [
+    block("stage-chair-seat", "beechWood", { x: 0, y: floor + seat - t / 2, z: 0 }, { w, h: t, d }),
+    ...legs.map((at, k) => post(`stage-chair-leg-${k + 1}`, "beechWood", at, floor, floor + seat - t, leg)),
+    ...[-1, 1].map((sx, k) =>
+      post(
+        `stage-chair-back-post-${k + 1}`,
+        "beechWood",
+        { x: sx * (w / 2 - leg), z: -d / 2 + leg },
+        floor + seat,
+        floor + seat + back.h,
+        leg,
+      ),
+    ),
+    block(
+      "stage-chair-back",
+      "beechWood",
+      { x: 0, y: floor + seat + back.low + (back.h - back.low) / 2, z: -d / 2 + leg },
+      { w, h: back.h - back.low, d: back.t },
+    ),
+  ];
+}
+
+/**
+ * Where the orchestra's chairs stand on the stage: in arcs round the
+ * conductor's podium, each turned to face it.
+ *
+ * @returns their places
+ */
+function orchestraSeats(): Placement[] {
+  const { fromEnd, fromSide, toSide, h, orchestra } = LAYOUT.stage;
+  const centre = { x: TENT.side + (fromSide + toSide) / 2, z: TENT.end - fromEnd - orchestra.from };
+  const spread = orchestra.spread * 2 * Math.PI;
+  return orchestra.rows.flatMap((row) =>
+    Array.from({ length: row.count }, (_, i) => {
+      const angle = -spread + (2 * spread * i) / (row.count - 1);
+      return {
+        x: centre.x + row.r * Math.sin(angle),
+        y: h,
+        z: centre.z - row.r * Math.cos(angle),
+        turn: -angle,
+      };
+    }),
+  );
+}
+
+/**
+ * A little linden tree (see {@link LAYOUT}): a short trunk and from it leafy
+ * branches at different heights, rising steeply and drooping a little at
+ * their tips, their leaves along them on both sides.
+ *
+ * @param name - the start of its parts' names
+ * @param foot - where its trunk stands
+ * @returns its parts
+ */
+function lindenTree(name: string, foot: Vec3): BoxPart[] {
+  const { trunk, branch, fronds, leaf } = LAYOUT.stage.linden;
+  let leaves = 0;
+  return [
+    post(`${name}-trunk`, "barkBrown", foot, foot.y, foot.y + trunk.h, trunk.r),
+    ...fronds.flatMap((frond, k): BoxPart[] => {
+      const angle = frond.angle * 2 * Math.PI;
+      const start = { x: foot.x, y: foot.y + frond.from, z: foot.z };
+      const way = { x: Math.cos(angle), z: Math.sin(angle) };
+      const at = (out: number, up: number): Vec3 => ({
+        x: start.x + out * way.x,
+        y: start.y + up,
+        z: start.z + out * way.z,
+      });
+      const points = [start, at(frond.out / 2, frond.rise), at(frond.out, frond.rise - frond.droop)];
+      // the leaves along it, measured along its two stretches
+      const lengths = [0, 1].map((i) =>
+        Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y, points[i + 1].z - points[i].z),
+      );
+      const total = lengths[0] + lengths[1];
+      const along = (d: number): Vec3 => {
+        const i = d <= lengths[0] ? 0 : 1;
+        const f = (i === 0 ? d : d - lengths[0]) / lengths[i];
+        const [p, q] = [points[i], points[i + 1]];
+        return { x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f, z: p.z + (q.z - p.z) * f };
+      };
+      const spots = Array.from({ length: Math.floor((total * (1 - leaf.from)) / leaf.every) + 1 }, (_, i) =>
+        along(total * leaf.from + i * leaf.every),
+      );
+      return [
+        {
+          kind: "tube",
+          name: `${name}-branch-${k + 1}`,
+          material: "barkBrown",
+          radius: branch.r,
+          points,
+          position: ORIGIN,
+        },
+        ...spots.flatMap((spot) =>
+          [-1, 1].map((s) => {
+            leaves += 1;
+            return lindenLeaf(
+              `${name}-leaf-${leaves}`,
+              { x: spot.x - s * leaf.side * way.z, y: spot.y - leaf.below, z: spot.z + s * leaf.side * way.x },
+              leaves % LEAF_WAYS,
+            );
+          }),
+        ),
+      ];
+    }),
+  ];
+}
+
+/**
+ * Where the beer table sets for the guests stand: turned along the tent, in
+ * close rows side by side from beside the bar to the far wall, each row in
+ * pairs of sets joined end to end with aisles across between them, from 5 m
+ * before the counter on, the rest up to the stage left free.
+ *
+ * @returns the sets' places
+ */
+function hallSpots(): Placement[] {
+  const { fromBinder, rows, barGap, wallGap, pairs, aisles } = LAYOUT.sets;
   const { table, bench } = BEER_SET;
   const half = bench.apart + bench.d / 2;
   const turn = Math.PI / 2;
-  const right = TENT.side + TENT.w - wallGap;
-  const start = -table.d / 2 - queue - table.w / 2;
-  const stageFront = TENT.end - LAYOUT.stage.fromEnd + stageGap;
+  // along the tent: from the binder's posts on, pairs of sets with the aisles between them
   const rowZ: number[] = [];
-  for (let z = start; z - table.w / 2 >= stageFront; z -= table.w) {
-    rowZ.push(rowZ.length === first ? z - aisle : z);
-    if (rowZ.length === first + 1) z -= aisle;
+  const between = [aisles.small, aisles.big];
+  let z = TENT.end - fromBinder * TENT.binder.step - TENT.binder.d / 2 - table.w / 2;
+  for (let k = 0; k < pairs; k++) {
+    rowZ.push(z, z - table.w);
+    z -= 2 * table.w + (between[k] ?? 0);
   }
-  const spots = { withMugs: [] as Placement[], plain: [] as Placement[] };
-  for (let i = 0, x = BAR.front + barGap + half; x + half <= right; i++, x += across) {
-    rowZ.forEach((z, j) => ((i + j) % 2 === 0 ? spots.withMugs : spots.plain).push({ x, y: 0, z, turn }));
-  }
-  return spots;
+  // across: the rows spread evenly from beside the bar to the far wall
+  const first = BAR.front + barGap + half;
+  const last = TENT.side + TENT.w - wallGap - half;
+  const across = (last - first) / (rows - 1);
+  return Array.from({ length: rows }, (_, i) => first + i * across).flatMap((x) =>
+    rowZ.map((at) => ({ x, y: 0, z: at, turn })),
+  );
 }
 
 /**
@@ -2372,8 +3990,9 @@ function drapes(): BoxPart[] {
   const { binder } = TENT;
   const mid = TENT_MIDDLE.x;
   const count = Math.round(TENT.d / binder.step) + 1;
+  // not at the very front and the very back of the tent
   return Array.from({ length: count }, (_, k) => TENT.end - k * binder.step).flatMap((z, k) =>
-    [TENT.side + binder.w, TENT.side + TENT.w - binder.w].map((wall): BoxPart => {
+    (k === 0 || k === count - 1 ? [] : [TENT.side + binder.w, TENT.side + TENT.w - binder.w]).map((wall): BoxPart => {
       const along = Math.abs(mid - wall);
       const n = Math.round(along / swag) * steps;
       const at = (t: number): number => wall + (mid - wall) * t;
@@ -2465,12 +4084,16 @@ export const FESTIVAL_SHADOW_CASTERS: ReadonlySet<string> = new Set([...boxTable
 export const FESTIVAL_PARTS: readonly BoxPart[] = [
   ...boxTable(),
   ...NEAR_PARTS,
+  // the second register's chair, nobody on it
+  ...chair("second-chair", SECOND_REGISTER.x),
   ...tentCanvas(),
   ...tentFrame(),
   ...tentWindows(),
   ...foodCounter(),
   ...counterBenches(),
   ...returnTable(),
+  ...floorBoards(),
+  ...washBasin(),
   ...kitchen(),
   ...dishTrailer(),
   ...drinksBar(),
@@ -2479,6 +4102,7 @@ export const FESTIVAL_PARTS: readonly BoxPart[] = [
   ...drapes(),
   ...cablesAndSigns(),
   ...lamps(),
+  ...exitSigns(),
 ];
 
 /** Parts set up many times alike (the 3D view draws each once and repeats it). */
@@ -2511,47 +4135,157 @@ function waiterRegisters(): Placement[] {
 }
 
 /**
- * In the festival tent the register's power cable runs from the box over the
- * table's back edge down to a power strip on the bench under it (instead of
- * lying beside the box with its plug): the cable, the plug in the strip, the
- * strip and its own cord away along the floor.
+ * In the festival tent both registers' power cables run to a black power strip
+ * on the bench under the box's table (instead of lying beside the box with its
+ * plug): mine under the second register and round its far side, the second's
+ * straight down; the plugs in the strip, the strip and its own cord away
+ * along the floor.
  */
+/**
+ * A cable's points round a right-angled corner on a quarter circle: from
+ * `radius` before the corner (coming in along `from`) to `radius` after it
+ * (going on along `to`). The smooth curve through them follows the circle
+ * closely, so it does not cut the corner into what the cable bends round.
+ *
+ * @param corner - the corner the cable would make
+ * @param from - the way it comes in (unit length)
+ * @param to - the way it goes on (unit length, at right angles to `from`)
+ * @param radius - how far round it bends
+ * @returns the points
+ */
+function roundCorner(corner: Vec3, from: Vec3, to: Vec3, radius: number): Vec3[] {
+  const middle = {
+    x: corner.x + (to.x - from.x) * radius,
+    y: corner.y + (to.y - from.y) * radius,
+    z: corner.z + (to.z - from.z) * radius,
+  };
+  return Array.from({ length: POWER.route.arcSteps + 1 }, (_, i) => {
+    const angle = (i / POWER.route.arcSteps) * (Math.PI / 2);
+    const back = -Math.cos(angle) * radius;
+    const on = Math.sin(angle) * radius;
+    return {
+      x: middle.x + back * to.x + on * from.x,
+      y: middle.y + back * to.y + on * from.y,
+      z: middle.z + back * to.z + on * from.z,
+    };
+  });
+}
+
+/** Ways along the axes, for {@link roundCorner}. */
+const ALONG = {
+  right: { x: 1, y: 0, z: 0 },
+  down: { x: 0, y: -1, z: 0 },
+  back: { x: 0, y: 0, z: 1 },
+  front: { x: 0, y: 0, z: -1 },
+};
+
 export const FESTIVAL_POWER_PARTS: readonly BoxPart[] = (() => {
   const cable = BOX_PARTS.find((p) => p.name === "power-cable");
   if (cable?.kind !== "tube") throw new Error("the register's power cable is missing");
-  const { strip, plug, route, cord } = POWER;
+  const { route, plug, cord, stripX } = POWER;
+  const r = cable.radius;
   const seat = FESTIVAL_FLOOR + BEER_SET.bench.h;
-  const stripTop = seat + strip.h;
-  const plugTop = stripTop + plug.h;
+  const strip = powerStrip("power-strip", { x: SECOND_REGISTER.x + stripX, y: seat, z: 0 });
+  const stripRight = SECOND_REGISTER.x + stripX + MAINS.strip.w / 2;
+  // lying on the tarp, a hair above it so the smooth curve never dips into it
+  const table = SECOND_REGISTER.y + r + route.settle;
   const edge = BEER_SET.table.d / 2;
+  const second = modelBounds(REGISTER_PARTS);
+  const [start, out] = cable.points;
+  // under the table: below its frames' lower rails, above the bench
+  const under = FESTIVAL_FLOOR + TABLE_HEIGHT - BEER_SET.table.top - BEER_SET.table.frame.brace - route.below;
+  const { tarp } = LAYOUT.counter;
+  // the tarp's back edge: over the table's, outside the tarp hanging down it
+  const tarpEdge = edge + tarp.over + tarp.top;
+  const lying = table - SECOND_REGISTER.y;
+  // behind the table, the cables come down past the tarp's back to under the table
+  const behind = tarpEdge + lying;
+  /**
+   * A cable's way from a box's side: down beside it, round onto the tarp,
+   * along it at `z`, at `x` towards the back edge, round it (about the edge),
+   * down behind the tarp hanging there, in under the table (at `aside`) and
+   * to the top of its plug.
+   *
+   * @param from - where it leaves the box
+   * @param leave - the next point, still beside the box
+   * @param z - where it runs along the table
+   * @param x - where it turns to the back edge and goes down
+   * @param aside - where it runs along under the table
+   * @param socket - the socket it is plugged into
+   * @returns the points
+   */
+  const way = (from: Vec3, leave: Vec3, z: number, x: number, aside: number, socket: Vec3): Vec3[] => {
+    const down = leave.x + route.ease;
+    return [
+      from,
+      leave,
+      { x: down, y: (leave.y + table + route.bend) / 2, z: (leave.z + z) / 2 },
+      ...roundCorner({ x: down, y: table, z }, ALONG.down, ALONG.right, route.bend),
+      // flat on beyond the bend before the long run, so the curve does not swing into the tarp
+      { x: down + 2 * route.bend, y: table, z },
+      { x, y: table, z },
+      { x, y: table, z: edge - route.past },
+      ...roundCorner({ x, y: table, z: behind }, ALONG.back, ALONG.down, lying),
+      ...roundCorner({ x, y: under, z: behind }, ALONG.down, ALONG.front, route.bend),
+      { x, y: under, z: aside + route.past },
+      { x: socket.x, y: under, z: aside },
+      { x: socket.x, y: socket.y + plug.h + route.past, z: socket.z },
+      { x: socket.x, y: socket.y + plug.h, z: socket.z },
+    ];
+  };
+  // the strip's cord: lying on the bench, `out` beyond the strip, round the bench's back edge
+  const cordY = seat + lying;
+  const cordX = stripRight + cord.out;
+  const benchBehind = BEER_SET.bench.d / 2 + lying;
+  const second2 = { x: start.x + SECOND_REGISTER.x, y: start.y + SECOND_REGISTER.y, z: start.z };
+  const out2 = { x: out.x + SECOND_REGISTER.x, y: out.y + SECOND_REGISTER.y, z: out.z };
+  // mine round the far side of the second register, the second's just beside it; mine a little apart
+  const mineX = SECOND_REGISTER.x + second.max.x + 2 * route.beside;
+  const secondX = SECOND_REGISTER.x + second.max.x + route.beside;
   return [
+    // my register's: out of the box, down onto the tarp, along it under the second register (between its
+    // foot battens), round its far side to the back edge and down under the table to the strip
     {
       kind: "tube",
       name: "power-festival-cable",
       material: cable.material,
-      radius: cable.radius,
-      // out of the box, over the table to its back edge, down behind it and in under it to the plug
-      points: [
-        ...cable.points.slice(0, 2),
-        { x: route.x, y: route.over, z: edge + route.past },
-        { x: route.x, y: route.over - route.drop, z: edge + 2 * route.past },
-        { x: route.x, y: plugTop + route.drop, z: plug.z + route.past },
-        { x: plug.x, y: plugTop, z: plug.z },
-      ],
-      position: cable.position,
+      radius: r,
+      points: way(start, out, start.z - route.apart, mineX, -route.apart, strip.sockets[0]),
+      position: ORIGIN,
     },
-    block("power-strip", "sumupWhite", { x: strip.x, y: seat + strip.h / 2, z: plug.z }, strip),
-    block("power-strip-plug", "black", { x: plug.x, y: stripTop + plug.h / 2, z: plug.z }, plug),
+    // the second register's: from its side down onto the tarp, to the back edge and down to the strip
+    {
+      kind: "tube",
+      name: "power-festival-cable-2",
+      material: cable.material,
+      radius: r,
+      points: way(second2, out2, start.z, secondX, route.apart, strip.sockets[1]),
+      position: ORIGIN,
+    },
+    ...strip.parts,
+    // the two plugs down in the first two sockets
+    ...strip.sockets.slice(0, 2).map((socket, i): BoxPart => ({
+      kind: "cylinder",
+      name: `power-strip-plug-${i + 1}`,
+      material: "black",
+      axis: "y",
+      radius: plug.r,
+      length: plug.h,
+      position: { x: socket.x, y: socket.y + plug.h / 2, z: socket.z },
+    })),
     {
       kind: "tube",
       name: "power-strip-cord",
       material: cable.material,
-      radius: cable.radius,
+      radius: r,
+      // out of the strip's end, along the bench to its back edge, round it, down beside it and away
+      // along the floor (round the bench, not through it)
       points: [
-        { x: strip.x + strip.w / 2, y: seat + strip.h / 2, z: plug.z },
-        { x: strip.x + strip.w / 2 + cord.out, y: seat - cord.out, z: plug.z },
-        { x: strip.x + strip.w / 2 + 2 * cord.out, y: FESTIVAL_FLOOR + cable.radius, z: plug.z + cord.out },
-        { x: strip.x + strip.w / 2 + cord.away, y: FESTIVAL_FLOOR + cable.radius, z: plug.z + cord.away },
+        { x: stripRight, y: cordY, z: 0 },
+        ...roundCorner({ x: cordX, y: cordY, z: 0 }, ALONG.right, ALONG.back, route.bend),
+        ...roundCorner({ x: cordX, y: cordY, z: benchBehind }, ALONG.back, ALONG.down, lying),
+        ...roundCorner({ x: cordX, y: FESTIVAL_FLOOR + r, z: benchBehind }, ALONG.down, ALONG.back, route.bend),
+        { x: cordX, y: FESTIVAL_FLOOR + r, z: cord.away },
       ],
       position: ORIGIN,
     },
@@ -2560,11 +4294,9 @@ export const FESTIVAL_POWER_PARTS: readonly BoxPart[] = (() => {
 
 /** The beer table sets, the bar's tables and the other registers. */
 export const FESTIVAL_REPEATS: readonly FestivalRepeat[] = (() => {
-  const spots = hallSpots();
   const quarter = Math.PI / 2;
   return [
-    { name: "beer-set-mugs", parts: beerSet(true), at: spots.withMugs },
-    { name: "beer-set", parts: beerSet(false), at: spots.plain },
+    { name: "beer-set", parts: beerSet(), at: hallSpots() },
     {
       name: "bar-table",
       parts: beerTable("bar-table", { x: 0, z: 0 }),
@@ -2575,11 +4307,275 @@ export const FESTIVAL_REPEATS: readonly FestivalRepeat[] = (() => {
         turn: quarter,
       })),
     },
-    { name: "white-table", parts: beerTable("white-table", { x: 0, z: 0 }, "tableWhite"), at: whiteTables() },
+    { name: "white-table", parts: whiteTable(), at: whiteE().tables },
+    { name: "stage-chair", parts: orchestraChair(), at: orchestraSeats() },
     {
       name: "register",
       parts: REGISTER_PARTS,
-      at: [{ x: BEER_SET.table.w, y: LAYOUT.counter.tarp.top, z: 0 }, ...waiterRegisters()],
+      at: [SECOND_REGISTER],
     },
+    { name: "waiter-register", parts: WAITER_REGISTER_PARTS, at: waiterRegisters() },
+  ];
+})();
+
+// ------------------------------------------------------------------ outside
+
+/**
+ * What is outside the tent, seen through its open entrances by the counter
+ * (cm): `grass` all round (`margin` beyond the tent, `sink` below its floor);
+ * before the left entrance a site trailer (`siteTrailer`: `gap` from the
+ * wall, dark brown, `l` long along it, `w` wide, its body `h` high with an arched roof
+ * `arch` high, `lift` above the ground on four `wheel`s on two axles `apart`,
+ * a `door` and `window.count` windows towards the tent, a `stovepipe` on the roof);
+ * on the right a `road` along the tent (`gap` from the wall, `w` wide, its
+ * middle dashed: `dash` long, `every` apart), behind it a `carPark` (`w`
+ * deep, `d` long, its `lines` `every` apart and `l` long from the road) with
+ * a `carousel` on it (`x` from the car park's road side: its `platform`,
+ * `column`, `roof` and valance, `seats` on `poles` round it, `r` out).
+ */
+const OUTSIDE = {
+  grass: { margin: 3000, sink: 1, h: 1 },
+  siteTrailer: {
+    gap: 250,
+    l: 650,
+    w: 240,
+    h: 220,
+    arch: 25,
+    lift: 55,
+    wheel: { r: 30, w: 18, apart: 200 },
+    door: { w: 80, h: 180, at: 200, t: 3 },
+    window: { w: 90, h: 70, up: 130, from: -200, every: 160, count: 2, t: 2 },
+    stovepipe: { r: 6, h: 60, at: 200, x: 50 },
+    arcSteps: 12,
+  },
+  road: { gap: 400, w: 700, h: 0.4, dash: { l: 300, every: 600, w: 12, h: 0.1 }, beyond: 1000 },
+  carPark: { gap: 150, w: 2200, d: 3600, h: 0.4, lines: { every: 250, l: 500, w: 10, h: 0.1, from: 50 } },
+  carousel: {
+    x: 1250,
+    platform: { r: 450, h: 40 },
+    column: { r: 60, h: 300 },
+    roof: { r: 480, h: 150, valance: 40 },
+    poles: { r: 2, count: 12, out: 360 },
+    seats: { r: 28, h: 30, up: 50, foot: 0.7 },
+    looks: ["tagRed", "tagBlue", "pennantYellow", "tagGreen"] as BoxMaterial[],
+  },
+};
+
+/** The ground outside: its top, below the tent's floor. */
+const GROUND = FESTIVAL_FLOOR - OUTSIDE.grass.sink;
+
+/**
+ * The site trailer before the left entrance (see {@link OUTSIDE}): its body
+ * with the arched roof, on four wheels, the door and two windows towards the
+ * tent, the stovepipe on its roof.
+ *
+ * @returns its parts
+ */
+function siteTrailer(): BoxPart[] {
+  const { gap, l, w, h, arch, lift, wheel, door, window, stovepipe, arcSteps } = OUTSIDE.siteTrailer;
+  const x = TENT.side - gap - w / 2;
+  const z = TENT.end - (OPEN_FIELDS[0] + 1 / 2) * TENT.binder.step;
+  const bottom = GROUND + lift;
+  const side = x + w / 2;
+  const name = (part: string): string => `outside-site-trailer-${part}`;
+  // the body seen from its end: square below, an arched roof on top
+  const outline = [
+    { x: -w / 2, y: 0 },
+    { x: w / 2, y: 0 },
+    ...Array.from({ length: arcSteps + 1 }, (_, i) => {
+      const t = i / arcSteps;
+      return { x: w / 2 - t * w, y: h + arch * Math.sin(Math.PI * t) };
+    }),
+  ];
+  return [
+    {
+      kind: "section",
+      name: name("body"),
+      material: "wagonBrown",
+      thickness: l,
+      outline,
+      position: { x, y: bottom, z },
+    },
+    ...[-1, 1].flatMap((sx) =>
+      [-1, 1].map((sz, k): BoxPart => ({
+        kind: "cylinder",
+        name: name(`wheel-${(sx < 0 ? 0 : 2) + k + 1}`),
+        material: "black",
+        axis: "x",
+        radius: wheel.r,
+        length: wheel.w,
+        position: { x: x + sx * (w / 2 - wheel.w / 2), y: GROUND + wheel.r, z: z + (sz * wheel.apart) / 2 },
+      })),
+    ),
+    block(
+      name("door"),
+      "tableWood",
+      { x: side + door.t / 2, y: bottom + door.h / 2, z: z + door.at },
+      { w: door.t, h: door.h, d: door.w },
+    ),
+    ...Array.from({ length: window.count }, (_, k) => window.from + k * window.every).map((at, k) =>
+      block(
+        name(`window-${k + 1}`),
+        "tentWindow",
+        { x: side + window.t / 2, y: bottom + window.up, z: z + at },
+        {
+          w: window.t,
+          h: window.h,
+          d: window.w,
+        },
+      ),
+    ),
+    post(
+      name("stovepipe"),
+      "black",
+      { x: x - w / 2 + stovepipe.x, z: z + stovepipe.at },
+      bottom + h,
+      bottom + h + arch + stovepipe.h,
+      stovepipe.r,
+    ),
+  ];
+}
+
+/** Where the road and the car park are (x across: from the tent's right wall on). */
+const ROAD = (() => {
+  const { road, carPark } = OUTSIDE;
+  const from = TENT.side + TENT.w + road.gap;
+  return { from, to: from + road.w, park: from + road.w + carPark.gap };
+})();
+
+/** The carousel on the car park, in line with the right entrance, turning slowly about its axis. */
+export const FESTIVAL_CAROUSEL: { parts: readonly BoxPart[]; axis: Vec3 } = (() => {
+  const { carousel, carPark } = OUTSIDE;
+  const { platform, column, roof, poles, seats, looks } = carousel;
+  const top = GROUND + carPark.h;
+  const axis = { x: ROAD.park + carousel.x, y: top, z: TENT.end - (OPEN_FIELDS[0] + 1 / 2) * TENT.binder.step };
+  const name = (part: string): string => `outside-carousel-${part}`;
+  const roofFrom = top + platform.h + column.h;
+  return {
+    axis,
+    parts: [
+      {
+        kind: "cylinder",
+        name: name("platform"),
+        material: "tableWood",
+        axis: "y",
+        radius: platform.r,
+        length: platform.h,
+        position: { ...axis, y: top + platform.h / 2 },
+      },
+      {
+        kind: "cylinder",
+        name: name("column"),
+        material: "pennantYellow",
+        axis: "y",
+        radius: column.r,
+        length: column.h,
+        position: { ...axis, y: top + platform.h + column.h / 2 },
+      },
+      {
+        kind: "lathe",
+        name: name("roof"),
+        material: "tagRed",
+        axis: "y",
+        profile: [
+          { r: 0, along: 0 },
+          { r: roof.r, along: 0 },
+          { r: 0, along: roof.h },
+        ],
+        position: { ...axis, y: roofFrom },
+      },
+      {
+        kind: "cylinder",
+        name: name("roof-valance"),
+        material: "pennantYellow",
+        axis: "y",
+        radius: roof.r,
+        length: roof.valance,
+        position: { ...axis, y: roofFrom - roof.valance / 2 },
+      },
+      ...Array.from({ length: poles.count }, (_, k): BoxPart[] => {
+        const angle = (k / poles.count) * 2 * Math.PI;
+        const at = { x: axis.x + poles.out * Math.cos(angle), z: axis.z + poles.out * Math.sin(angle) };
+        return [
+          post(name(`pole-${k + 1}`), "chrome", at, top + platform.h, roofFrom - roof.valance, poles.r),
+          {
+            kind: "lathe",
+            name: name(`seat-${k + 1}`),
+            material: looks[k % looks.length],
+            axis: "y",
+            profile: [
+              { r: 0, along: 0 },
+              { r: seats.r * seats.foot, along: 0 },
+              { r: seats.r, along: seats.h },
+              { r: 0, along: seats.h },
+            ],
+            position: { ...at, y: top + platform.h + seats.up },
+          },
+        ];
+      }).flat(),
+    ],
+  };
+})();
+
+/** How fast the carousel turns: turns per second. */
+export const FESTIVAL_CAROUSEL_SPIN = 0.08;
+
+/** What is outside the tent (see {@link OUTSIDE}), all but the turning carousel. */
+export const FESTIVAL_OUTSIDE_PARTS: readonly BoxPart[] = (() => {
+  const { grass, road, carPark } = OUTSIDE;
+  const tentFar = TENT.end - TENT.d;
+  const near = TENT.end + road.beyond;
+  const far = tentFar - road.beyond;
+  const roadTop = GROUND + road.h;
+  const parkZ = FESTIVAL_CAROUSEL.axis.z;
+  const parkTop = GROUND + carPark.h;
+  const carousel = OUTSIDE.carousel.roof.r;
+  const lines = Array.from(
+    { length: Math.floor(carPark.d / carPark.lines.every) + 1 },
+    (_, k) => parkZ - carPark.d / 2 + k * carPark.lines.every,
+  );
+  return [
+    block(
+      "outside-grass",
+      "grass",
+      { x: TENT_MIDDLE.x, y: GROUND - grass.h / 2, z: TENT_MIDDLE.z },
+      {
+        w: TENT.w + 2 * grass.margin + 2 * (ROAD.park + carPark.w - TENT.side - TENT.w),
+        h: grass.h,
+        d: TENT.d + 2 * grass.margin,
+      },
+    ),
+    ...siteTrailer(),
+    block(
+      "outside-road",
+      "asphalt",
+      { x: (ROAD.from + ROAD.to) / 2, y: GROUND + road.h / 2, z: (near + far) / 2 },
+      { w: road.w, h: road.h, d: near - far },
+    ),
+    ...Array.from({ length: Math.floor((near - far) / road.dash.every) }, (_, k) =>
+      block(
+        `outside-road-dash-${k + 1}`,
+        "sumupWhite",
+        { x: (ROAD.from + ROAD.to) / 2, y: roadTop + road.dash.h / 2, z: near - (k + 1 / 2) * road.dash.every },
+        { w: road.dash.w, h: road.dash.h, d: road.dash.l },
+      ),
+    ),
+    block(
+      "outside-car-park",
+      "asphalt",
+      { x: ROAD.park + carPark.w / 2, y: GROUND + carPark.h / 2, z: parkZ },
+      { w: carPark.w, h: carPark.h, d: carPark.d },
+    ),
+    // its bays' lines from the road, clear of the carousel
+    ...lines
+      .filter((z) => Math.abs(z - parkZ) > carousel + carPark.lines.every / 2)
+      .map((z, k) =>
+        block(
+          `outside-car-park-line-${k + 1}`,
+          "sumupWhite",
+          { x: ROAD.park + carPark.lines.from + carPark.lines.l / 2, y: parkTop + carPark.lines.h / 2, z },
+          { w: carPark.lines.l, h: carPark.lines.h, d: carPark.lines.w },
+        ),
+      ),
   ];
 })();

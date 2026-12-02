@@ -69,7 +69,7 @@ const MULBERRY32 = { step: 0x6d2b79f5, shift: { first: 15, second: 7, third: 14 
  * @param seed - the start
  * @returns the next number in [0, 1) on each call
  */
-function seededRandom(seed: number): () => number {
+export function seededRandom(seed: number): () => number {
   const { step, shift, mix, range } = MULBERRY32;
   let state = seed;
   return () => {
