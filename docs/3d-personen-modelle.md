@@ -119,13 +119,17 @@ oder die Datei größer als etwa **3 MB** ist.
 
 ```text
 website/public/pos-demo/people/
-  woman.glb      Frau mit Bewegungen
-  man.glb        Mann mit Bewegungen
-  LIZENZ.txt     Quelle, Paketname, Lizenz, Download-Datum
+  alica.glb      Bedienung Alica (je Person eine Datei mit Bewegungen)
+  jenny.glb      Bedienung Jenny
+  roland.glb     Bedienung Roland
+  ute.glb        Bedienung Ute
+  LIZENZ.txt     Quelle, Paketname, Lizenz, Download-Datum, Bearbeitungen
 ```
 
 - Ordner `people` unter `website/public/pos-demo/` neu anlegen.
-- Dateinamen klein und ohne Leerzeichen, genau wie oben.
+- Dateinamen klein und ohne Leerzeichen. Neue Dateien bitte zuerst außerhalb
+  des Projekts ablegen (z. B. `C:\Downloads\quaternius\`); ich baue daraus
+  die fertige Person und lege nur diese hier ab.
 - Nicht das ganze entpackte Paket hineinkopieren, nur die ausgewählten Dateien.
   Alles unter `public` wird mit der Seite veröffentlicht und vergrößert das
   Repository dauerhaft.

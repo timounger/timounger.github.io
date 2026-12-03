@@ -11,7 +11,16 @@ import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
 import { type Vec3 } from "./box-model";
 import { FESTIVAL_WALKERS, WAITER_ROUTES, WALK, waiterReach } from "./festival-people";
-import { apronSheet, armPose, gaitTime, PERSON, PERSON_FILES, twoBoneElbow, type PersonFile } from "./person-model";
+import {
+  apronSheet,
+  armPose,
+  gaitTime,
+  PERSON,
+  PERSON_FILES,
+  twoBoneElbow,
+  type PersonFigure,
+  type PersonFile,
+} from "./person-model";
 
 /**
  * Loads one of the people's files from the public folder.
@@ -26,6 +35,56 @@ async function load(file: PersonFile): Promise<GLTF> {
 }
 
 const FILES = Object.keys(PERSON_FILES) as PersonFile[];
+
+/**
+ * The names of a file's materials.
+ *
+ * @param gltf - the file
+ * @returns the names
+ */
+function materialNames(gltf: GLTF): Set<string> {
+  const names = new Set<string>();
+  gltf.scene.traverse((o) => {
+    if (o instanceof THREE.Mesh) for (const m of [o.material].flat() as THREE.Material[]) names.add(m.name);
+  });
+  return names;
+}
+
+/**
+ * Where a file's parts in one material are (in its resting pose).
+ *
+ * @param gltf - the file
+ * @param material - the material's name
+ * @returns their box
+ */
+function partBox(gltf: GLTF, material: string): THREE.Box3 {
+  const box = new THREE.Box3();
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    // one mesh per material as loaded
+    if (([o.material].flat() as THREE.Material[])[0].name !== material) return;
+    // only the points its triangles use (the parts share their points)
+    const position = o.geometry.getAttribute("position");
+    const index = o.geometry.getIndex();
+    const used = Array.from({ length: index ? index.count : position.count }, (_, k) => (index ? index.getX(k) : k));
+    for (const i of used)
+      box.expandByPoint(new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(o.matrixWorld));
+  });
+  return box;
+}
+
+/**
+ * A waiter's figure, by its file.
+ *
+ * @param file - which file
+ * @returns the figure
+ */
+function waiterOf(file: PersonFile): PersonFigure {
+  const figure = FESTIVAL_WALKERS.find((w) => w.figure?.file === file)?.figure;
+  if (!figure) throw new Error(`no ${file}`);
+  return figure;
+}
 const distance = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 describe("bought-in people", () => {
@@ -76,23 +135,17 @@ describe("bought-in people", () => {
   it("dresses each waiter's figure: every material of its file given one of the scene's", async () => {
     const waiters = FESTIVAL_WALKERS.filter((w) => w.figure);
     expect(waiters.length).toBeGreaterThanOrEqual(2);
-    expect(new Set(waiters.map((w) => w.figure?.file))).toEqual(new Set(["woman", "man"]));
+    expect(new Set(waiters.map((w) => w.figure?.file))).toEqual(new Set(["alica", "jenny", "roland", "ute"]));
+    // each with her or his name on a badge and a black leather apron
+    expect(waiters.map((w) => w.figure?.badge).sort()).toEqual(["Alica", "Jenny", "Roland", "Ute"]);
     for (const waiter of waiters) {
       const figure = waiter.figure;
       if (!figure) continue;
-      const gltf = await load(figure.file);
-      const names = new Set<string>();
-      gltf.scene.traverse((o) => {
-        if (o instanceof THREE.Mesh) {
-          for (const m of [o.material].flat() as THREE.Material[]) names.add(m.name);
-        }
-      });
+      const names = materialNames(await load(figure.file));
       for (const name of names) expect(figure.dress[name], `${figure.file} ${name}`).toBeDefined();
-      // all in black but skin, eyes and hair
-      for (const clothes of ["Shirt", "Pants", "Shoes"]) expect(figure.dress[clothes]).toBe("black");
       expect(figure.dress.Skin).toBe("skin");
-      // a black apron worn on the figure
-      expect(figure.apron).toBe("black");
+      expect(figure.dress.Shirt).toBe("black");
+      expect(figure.apron).toBe("leather");
     }
   });
 
@@ -161,5 +214,100 @@ describe("bought-in people", () => {
 
   it("lets the waiters walk briskly", () => {
     expect(WALK.speed).toBeGreaterThanOrEqual(140);
+  });
+
+  it("has Alica waiting: smaller, auburn hair tied back, freckles, a smile, gold hoops and chain, her name badge", async () => {
+    const alica = waiterOf("alica");
+    expect(alica.badge).toBe("Alica");
+    expect(PERSON.height.alica).toBeLessThan(PERSON.height.jenny);
+    // her face and jewelry are drawn in her file
+    const gltf = await load("alica");
+    const names = materialNames(gltf);
+    for (const part of ["Brows", "Lips", "Freckles", "Gold", "Hair"]) expect(names, part).toContain(part);
+    // the ponytail: her hair reaches well behind her head
+    expect(partBox(gltf, "Hair").min.z).toBeLessThan(-55);
+    // dressed as in the photo: auburn hair, black shirt, grey jeans, white trainers, a black leather apron
+    expect(alica.dress.Hair).toBe("hairAuburn");
+    expect(alica.dress.Pants).toBe("denimGrey");
+    expect(alica.dress.Shoes).toBe("sumupWhite");
+    expect(alica.dress.Gold).toBe("brass");
+    expect(alica.dress.Freckles).toBe("freckles");
+  });
+
+  it("has Jenny waiting: of the usual height, light brown braids over her shoulders, gold hoops and chains", async () => {
+    const jenny = waiterOf("jenny");
+    expect(PERSON.height.jenny).toBe(166);
+    const gltf = await load("jenny");
+    const names = materialNames(gltf);
+    for (const part of ["Brows", "Lips", "Gold", "Buttons", "Hair"]) expect(names, part).toContain(part);
+    // the braids hang down in front of her shoulders, below her chin (the eyes at 430)
+    const hair = partBox(gltf, "Hair");
+    expect(hair.min.y).toBeLessThan(360);
+    expect(hair.max.z).toBeGreaterThan(10);
+    // pulled back tight: the hair on the scalp reaches down to her nape (behind, below her eyes)
+    const scalp = new THREE.Box3();
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || (o.material as THREE.Material).name !== "HairBase") return;
+      const position = o.geometry.getAttribute("position");
+      const index = o.geometry.getIndex();
+      for (let k = 0; index && k < index.count; k++) {
+        const p = new THREE.Vector3().fromBufferAttribute(position, index.getX(k)).applyMatrix4(o.matrixWorld);
+        if (p.z < -25) scalp.expandByPoint(p);
+      }
+    });
+    expect(scalp.min.y).toBeLessThan(405);
+    expect(jenny.dress.Hair).toBe("hairLightBrown");
+    expect(jenny.dress.HairBase).toBe("hairLightBrown");
+    expect(jenny.dress.Gold).toBe("brass");
+    expect(jenny.dress.Shoes).toBe("sneakerGrey");
+    expect(jenny.badgeOn ?? "left").toBe("left");
+  });
+
+  it("has Roland waiting: grey hair, black glasses, his badge on his right chest", async () => {
+    const roland = waiterOf("roland");
+    expect(PERSON.height.roland).toBeGreaterThan(PERSON.height.jenny);
+    const gltf = await load("roland");
+    const names = materialNames(gltf);
+    for (const part of ["Brows", "Lips", "Glasses"]) expect(names, part).toContain(part);
+    // the glasses before his eyes (at 447 up, 18 forward)
+    const glasses = partBox(gltf, "Glasses");
+    expect(glasses.min.y).toBeLessThan(447);
+    expect(glasses.max.y).toBeGreaterThan(447);
+    expect(glasses.max.z).toBeGreaterThan(18);
+    // rectangular: the rims' top (above his eyes, at 447) straight
+    const top: THREE.Vector3[] = [];
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || (o.material as THREE.Material).name !== "Glasses") return;
+      const position = o.geometry.getAttribute("position");
+      const index = o.geometry.getIndex();
+      for (let k = 0; index && k < index.count; k++) {
+        const p = new THREE.Vector3().fromBufferAttribute(position, index.getX(k)).applyMatrix4(o.matrixWorld);
+        if (p.y > 450 && p.z > 5) top.push(p);
+      }
+    });
+    // the highest of it (within 1) reaching right across each lens, not only over its middle as an oval's
+    const highest = Math.max(...top.map((p) => p.y));
+    const across = top.filter((p) => p.y > highest - 1).map((p) => Math.abs(p.x));
+    expect(Math.min(...across)).toBeLessThan(5);
+    expect(Math.max(...across)).toBeGreaterThan(18);
+    expect(roland.dress.Hair).toBe("hairGrey");
+    expect(roland.dress.Glasses).toBe("black");
+    expect(roland.badgeOn).toBe("right");
+  });
+
+  it("has Ute waiting: brown hair lightening to blond tips, sunglasses pushed up, silver piercings", async () => {
+    const ute = waiterOf("ute");
+    const gltf = await load("ute");
+    const names = materialNames(gltf);
+    for (const part of ["Brows", "Lips", "HairTips", "Frame", "Lenses", "Silver"]) expect(names, part).toContain(part);
+    // the tips below the rest of her hair, the sunglasses above her eyes (at 430)
+    expect(partBox(gltf, "HairTips").min.y).toBeLessThan(partBox(gltf, "Hair").min.y);
+    expect(partBox(gltf, "Lenses").min.y).toBeGreaterThan(430);
+    expect(ute.dress.Hair).toBe("hairBrown");
+    expect(ute.dress.HairTips).toBe("hairBlond");
+    expect(ute.dress.Lenses).toBe("lensBlue");
+    expect(ute.dress.Silver).toBe("chrome");
   });
 });

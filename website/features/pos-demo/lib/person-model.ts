@@ -10,8 +10,10 @@ import { type BoxMaterial, type BoxPart, type Vec3 } from "./box-model";
 
 /** The files (Quaternius, CC0), under the public folder. */
 export const PERSON_FILES = {
-  woman: "/pos-demo/people/woman.glb",
-  man: "/pos-demo/people/man.glb",
+  alica: "/pos-demo/people/alica.glb",
+  jenny: "/pos-demo/people/jenny.glb",
+  roland: "/pos-demo/people/roland.glb",
+  ute: "/pos-demo/people/ute.glb",
 } as const;
 
 /** Which of the files. */
@@ -22,16 +24,19 @@ export type PersonFile = keyof typeof PERSON_FILES;
  * the file's units) and `height` in the scene (cm); the `stride` (how far the
  * planted foot moves in one walk cycle, in the file's units; the same for
  * both); the `clips` played; the arms' `bones` (shoulder to wrist, the right
- * one at -x as the scene's figures), the head's top and a foot; the files'
+ * one at -x as the scene's figures), the head's top and a foot; the parts
+ * (by their material in the file) that what is worn is fitted onto; the files'
  * largest size; the black `band` on the right wrist (cm: round, wide, how far
  * along the forearm; drawn with so many segments); the `apron` (cm: wide,
  * from the waist's bone to `below` the knee, `gap` off the body (looked for
  * within `reach` across and `band` up and down), drawn in `columns` and
- * `rows`, its top `hips` of it hanging from the hips alone).
+ * `rows`, its top `hips` of it hanging from the hips alone); the name
+ * `badge` (cm: round, `x` to the side, `up` above the torso's bone, `gap` off
+ * the shirt; drawn with so many segments and a texture so many pixels wide).
  */
 export const PERSON = {
-  top: { woman: 457, man: 472 } satisfies Record<PersonFile, number>,
-  height: { woman: 166, man: 176 } satisfies Record<PersonFile, number>,
+  top: { alica: 457, jenny: 457, roland: 472, ute: 457 } satisfies Record<PersonFile, number>,
+  height: { alica: 158, jenny: 166, roland: 176, ute: 166 } satisfies Record<PersonFile, number>,
   stride: 468,
   clips: { walk: "walk", idle: "idle" },
   bones: {
@@ -41,8 +46,10 @@ export const PERSON = {
     foot: "FootL",
     apron: { hips: "Hips", right: "UpperLegR", left: "UpperLegL", waist: "Abdomen", knee: "LowerLegR" },
   },
+  wornOn: ["Skin", "Shirt", "Shirt2", "Jacket", "LightJacket", "Pants"] as readonly string[],
   maxBytes: 600_000,
   band: { r: 3.2, w: 3, along: 0.85, segments: 16 },
+  badge: { r: 3.4, x: 8, up: 16, gap: 0.5, segments: 24, pixels: 128 },
   apron: { w: 36, below: 6, gap: 0.6, columns: 10, rows: 12, hips: 0.2, reach: 9, band: 4 },
 } as const;
 
@@ -54,27 +61,10 @@ export interface PersonFigure {
   dress: Readonly<Record<string, BoxMaterial>>;
   /** An apron worn on it (moving with its hips and thighs), in this material. */
   apron?: BoxMaterial;
-}
-
-/**
- * Dress for someone all in black (the waiters): skin, black eyes, their hair.
- *
- * @param hair - the hair's material
- * @returns the file's material names to the scene's
- */
-export function blackDress(hair: BoxMaterial): Record<string, BoxMaterial> {
-  return {
-    Skin: "skin",
-    Eyes: "black",
-    Hair: hair,
-    HairBase: hair,
-    Hair2: hair,
-    Shirt: "black",
-    Shirt2: "black",
-    Pants: "black",
-    Socks: "black",
-    Shoes: "black",
-  };
+  /** The name on a round badge on its chest. */
+  badge?: string;
+  /** Which side of the chest the badge is on (the left if not said). */
+  badgeOn?: "left" | "right";
 }
 
 /**

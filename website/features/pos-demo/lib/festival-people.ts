@@ -29,7 +29,7 @@ import {
   type FestivalRepeat,
   type Placement,
 } from "./festival-scene";
-import { blackDress, type PersonFigure } from "./person-model";
+import { type PersonFigure } from "./person-model";
 
 /**
  * A person's measures (cm): `hips` (`apart`, `up` above the seat), the
@@ -2259,6 +2259,113 @@ export const WAITER_MAN_MODEL: WaiterModel = (() => {
   };
 })();
 
+/**
+ * Alica, one of the waiters (smaller than the others): auburn hair tied back,
+ * freckles, gold hoops and a gold chain, a black T-shirt, grey jeans, white
+ * trainers, a black leather apron and her name on a badge.
+ */
+const ALICA: PersonFigure = {
+  file: "alica",
+  dress: {
+    Skin: "skin",
+    Eyes: "eyesBlue",
+    Hair: "hairAuburn",
+    HairBase: "hairAuburn",
+    Brows: "browAuburn",
+    Lips: "lips",
+    Freckles: "freckles",
+    Gold: "brass",
+    Shirt: "black",
+    Pants: "denimGrey",
+    Socks: "sumupWhite",
+    Shoes: "sumupWhite",
+  },
+  apron: "leather",
+  badge: "Alica",
+};
+
+/**
+ * Jenny, one of the waiters: light brown hair in two braids over her
+ * shoulders, gold hoops and two gold chains, a black shirt with white buttons,
+ * black jeans, dark grey trainers, a black leather apron and her name badge.
+ */
+const JENNY: PersonFigure = {
+  file: "jenny",
+  dress: {
+    Skin: "skin",
+    Eyes: "black",
+    Hair: "hairLightBrown",
+    HairBase: "hairLightBrown",
+    Brows: "browBrown",
+    Lips: "lips",
+    Gold: "brass",
+    Buttons: "sumupWhite",
+    Shirt: "black",
+    Pants: "black",
+    Socks: "black",
+    Shoes: "sneakerGrey",
+  },
+  apron: "leather",
+  badge: "Jenny",
+};
+
+/**
+ * Roland, one of the waiters: short grey hair, black glasses, a black shirt
+ * and trousers, a black leather apron and his name badge on his right chest.
+ */
+const ROLAND: PersonFigure = {
+  file: "roland",
+  dress: {
+    Skin: "skin",
+    Eyes: "black",
+    Hair: "hairGrey",
+    Hair2: "hairGrey",
+    Brows: "hairGrey",
+    Lips: "lips",
+    Glasses: "black",
+    Shirt: "black",
+    Shirt2: "black",
+    Pants: "black",
+    Socks: "black",
+    Shoes: "black",
+  },
+  apron: "leather",
+  badge: "Roland",
+  badgeOn: "right",
+};
+
+/**
+ * Ute, one of the waiters: brown hair lightening to blond tips, blue
+ * sunglasses pushed up on her head, silver piercings, all in black, a black
+ * leather apron and her name badge.
+ */
+const UTE: PersonFigure = {
+  file: "ute",
+  dress: {
+    Skin: "skin",
+    Eyes: "black",
+    Hair: "hairBrown",
+    HairBase: "hairBrown",
+    HairTips: "hairBlond",
+    Eyebrows: "browBrown",
+    Brows: "browBrown",
+    Lips: "lips",
+    Frame: "black",
+    Lenses: "lensBlue",
+    Silver: "chrome",
+    Shirt: "black",
+    LightJacket: "black",
+    Jacket: "black",
+    Pants: "black",
+    Shoes: "black",
+  },
+  apron: "leather",
+  badge: "Ute",
+};
+
+/** The waiters' figures, one for each route. */
+const WAITER_FIGURES: readonly PersonFigure[] = [ALICA, ROLAND, JENNY, UTE];
+
 /** Everyone who moves about the tent: the waiters and the cooks. */
 export const FESTIVAL_WALKERS: readonly Walker[] = [
   // the waiters: women and men by turns
@@ -2277,11 +2384,7 @@ export const FESTIVAL_WALKERS: readonly Walker[] = [
       ),
     },
     carry: WAITER_MODEL.carry,
-    figure: {
-      file: k % 2 === 0 ? "woman" : "man",
-      dress: blackDress((k % 2 === 0 ? WAITER_LOOK : WAITER_MAN_LOOK).hair),
-      apron: "black",
-    },
+    figure: WAITER_FIGURES[k],
   })),
   ...[WORKER_ROUTES.grill, WORKER_ROUTES.fryer].map((route): Walker => ({
     route,

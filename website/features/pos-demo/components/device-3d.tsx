@@ -1508,6 +1508,19 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     shirtGreen: new THREE.MeshStandardMaterial({ color: 0x5c8a45, roughness: 0.85 }),
     lederhose: new THREE.MeshStandardMaterial({ color: 0x5a3b22, roughness: 0.8 }),
     hairBlond: new THREE.MeshStandardMaterial({ color: 0xc9a35a, roughness: 0.9 }),
+    // Alica's: auburn hair and brows, freckles, blue-grey eyes, grey jeans, a black leather apron
+    hairAuburn: new THREE.MeshStandardMaterial({ color: 0x8f4a2a, roughness: 0.85 }),
+    browAuburn: new THREE.MeshStandardMaterial({ color: 0x5a2c1a, roughness: 0.9 }),
+    freckles: new THREE.MeshStandardMaterial({ color: 0xb27a55, roughness: 0.8 }),
+    eyesBlue: new THREE.MeshStandardMaterial({ color: 0x2e3f4f, roughness: 0.3 }),
+    denimGrey: new THREE.MeshStandardMaterial({ color: 0x3b3d42, roughness: 0.9 }),
+    leather: new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.4 }),
+    // Jenny's light brown hair and dark grey trainers, Ute's brown hair and blue sunglasses, their brows
+    hairLightBrown: new THREE.MeshStandardMaterial({ color: 0xa0703e, roughness: 0.85 }),
+    hairBrown: new THREE.MeshStandardMaterial({ color: 0x6e5a44, roughness: 0.85 }),
+    browBrown: new THREE.MeshStandardMaterial({ color: 0x5e4028, roughness: 0.9 }),
+    sneakerGrey: new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.7 }),
+    lensBlue: new THREE.MeshStandardMaterial({ color: 0x2a7fd4, metalness: 0.3, roughness: 0.1 }),
     hairGrey: new THREE.MeshStandardMaterial({ color: 0x8c8c8c, roughness: 0.9 }),
     // the drinks in the glasses: cola, spezi (cola with orange lemonade), cloudy apple spritzer
     cola: new THREE.MeshStandardMaterial({ color: 0x2b130a, roughness: 0.15 }),
@@ -2078,6 +2091,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     // the people's files, each loaded once (when the tent is first shown); the view may be gone by then
     const personFiles = new Map<PersonFile, Promise<GLTF>>();
     let unmounted = false;
+    // what the figures made for themselves (a badge's texture and material), given back with the view
+    const figureOwned: { dispose(): void }[] = [];
     /**
      * Takes a loaded file over: its geometries disposed with the view's (at once if that is gone), its own
      * materials now (the scene's replace them).
@@ -2296,6 +2311,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
             for (const shape of [...body.children]) if (shape instanceof THREE.Mesh) shape.visible = false;
             for (const shape of [...legs, ...arms.values()]) shape.visible = false;
             body.add(rig.root);
+            figureOwned.push(...rig.owned);
             moving.figure = rig;
           })
           .catch((error: unknown) => console.error(`festival: ${figure.file} not loaded`, error));
@@ -2471,6 +2487,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       observer.disconnect();
       controls.dispose();
       for (const geometry of geometries) geometry.dispose();
+      for (const owned of figureOwned) owned.dispose();
       movingSleeve.mesh.geometry.dispose();
       movingCable.mesh.geometry.dispose();
       for (const material of Object.values(materials)) material.dispose();

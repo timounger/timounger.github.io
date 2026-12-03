@@ -35,6 +35,8 @@ export interface FigureRig {
   arms: [THREE.Bone[], THREE.Bone[]];
   /** The arms in each pose (but hanging down: the animation's), as seen from the walker. */
   poses: Map<string, [ArmPose, ArmPose]>;
+  /** What it made for itself and must give back (its badge's texture and material). */
+  owned: { dispose(): void }[];
 }
 
 /**
@@ -61,6 +63,8 @@ export function rigFigure(
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const dress = (m: THREE.Material): THREE.Material => materials[figure.dress[m.name] ?? "black"];
+    // what it was in the file (the parts are one per material), to know the body from the hair and the jewelry
+    o.userData.part = ([o.material].flat() as THREE.Material[])[0].name;
     o.material = Array.isArray(o.material) ? o.material.map(dress) : dress(o.material);
     o.castShadow = true;
     // skinned: its bounds do not follow the bones
@@ -91,9 +95,11 @@ export function rigFigure(
     poses: new Map(
       Object.entries(arms).flatMap(([pose, parts]) => (parts && pose !== "down" ? [[pose, armPose(parts)]] : [])),
     ),
+    owned: [],
   };
   addBand(rig, materials.black);
   if (figure.apron) addApron(rig, materials[figure.apron]);
+  if (figure.badge) addBadge(rig, figure.badge, figure.badgeOn ?? "left");
   return rig;
 }
 
@@ -118,6 +124,193 @@ function addBand(rig: FigureRig, material: THREE.Material): void {
 /** How many numbers make one item of the apron's attributes: a point's place, its bones and weights. */
 const ITEM_SIZE = { xyz: 3, four: 4 };
 
+/** The figure's trunk and legs, in its own space (its units, standing on the floor, facing +z). */
+interface TrunkSurface {
+  /** A skinned part of it (they share the skeleton), in the file's resting pose. */
+  body: THREE.SkinnedMesh & { parent: THREE.Object3D };
+  /** The trunk's and the legs' points (not the hanging hands'). */
+  surface: THREE.Vector3[];
+  /** How the skeleton moves each point: its four bones (by number) and their weights. */
+  skinOf: { index: number[]; weight: number[] }[];
+  /** Where a bone is. */
+  boneAt: (name: string) => THREE.Vector3;
+  /** From the body part's geometry into the figure's space. */
+  toRoot: THREE.Matrix4;
+}
+
+/**
+ * The figure's trunk and legs, to fit what it wears onto them (all its parts: one per material).
+ *
+ * @param rig - the figure (still in its file's resting pose)
+ * @returns the surface
+ */
+function trunkSurface(rig: FigureRig): TrunkSurface {
+  const parts: THREE.SkinnedMesh[] = [];
+  rig.root.traverse((o) => {
+    if (o instanceof THREE.SkinnedMesh) parts.push(o);
+  });
+  const body = parts.at(0);
+  const parent = body?.parent;
+  if (!body || !parent) throw new Error("no body to wear it on");
+  rig.root.updateMatrixWorld(true);
+  const rootInverse = rig.root.matrixWorld.clone().invert();
+  const surface: THREE.Vector3[] = [];
+  const skinOf: { index: number[]; weight: number[] }[] = [];
+  for (const part of parts) {
+    // only the skin and the clothes (not the hair hanging down the front, nor the jewelry)
+    if (!PERSON.wornOn.includes(part.userData.part)) continue;
+    const { skeleton, geometry } = part;
+    const trunk = new Set(
+      skeleton.bones.flatMap((bone, k) =>
+        /^(Body|Hips|Abdomen|Torso|Shoulder|UpperLeg|LowerLeg)/.test(bone.name) ? [k] : [],
+      ),
+    );
+    const toRoot = rootInverse.clone().multiply(part.matrixWorld);
+    const position = geometry.attributes.position;
+    const bones = geometry.attributes.skinIndex;
+    const weight = geometry.attributes.skinWeight;
+    // the points its triangles use (the parts share their points)
+    const index = geometry.getIndex();
+    const used = new Set(
+      Array.from({ length: index ? index.count : position.count }, (_, k) => (index ? index.getX(k) : k)),
+    );
+    for (const i of used) {
+      // the vertex's main bone
+      let main = 0;
+      for (let j = 1; j < bones.itemSize; j++) if (weight.getComponent(i, j) > weight.getComponent(i, main)) main = j;
+      if (!trunk.has(bones.getComponent(i, main))) continue;
+      surface.push(new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(toRoot));
+      const each = Array.from({ length: bones.itemSize }, (_, j) => j);
+      skinOf.push({
+        index: each.map((j) => bones.getComponent(i, j)),
+        weight: each.map((j) => weight.getComponent(i, j)),
+      });
+    }
+  }
+  return {
+    body: Object.assign(body, { parent }),
+    surface,
+    skinOf,
+    boneAt: (name) => {
+      const bone = rig.root.getObjectByName(name);
+      if (!bone) throw new Error(`no ${name}`);
+      return bone.getWorldPosition(new THREE.Vector3()).applyMatrix4(rootInverse);
+    },
+    toRoot: rootInverse.clone().multiply(body.matrixWorld),
+  };
+}
+
+/**
+ * How far forward a surface is near a point (its foremost point within a box round it).
+ *
+ * @param surface - the surface's points
+ * @param x - across
+ * @param y - up
+ * @param reach - how far across to look
+ * @param band - how far up and down to look
+ * @param least - the least it is (where no point is near)
+ * @returns how far forward
+ */
+function frontOf(
+  surface: readonly THREE.Vector3[],
+  x: number,
+  y: number,
+  reach: number,
+  band: number,
+  least: number,
+): number {
+  return surface.reduce(
+    (most, p) => (Math.abs(p.x - x) < reach && Math.abs(p.y - y) < band ? Math.max(most, p.z) : most),
+    least,
+  );
+}
+
+/**
+ * The name badge on the chest: white, round, the name across it; moved as the
+ * shirt there, so it moves with it.
+ *
+ * @param rig - the figure (still in its file's resting pose)
+ * @param name - the name
+ * @param side - which side of the chest (the left at +x)
+ */
+function addBadge(rig: FigureRig, name: string, side: "left" | "right"): void {
+  const { body, surface, skinOf, boneAt, toRoot } = trunkSurface(rig);
+  const { badge } = PERSON;
+  const unit = (cm: number): number => cm / rig.scale;
+  const x = unit(side === "left" ? badge.x : -badge.x);
+  const y = boneAt("Torso").y + unit(badge.up);
+  const at = new THREE.Vector3(x, y, frontOf(surface, x, y, unit(badge.r), unit(badge.r), 0) + unit(badge.gap));
+  // moved by the skeleton as the shirt is there (by the torso and the shoulder together)
+  let nearest = 0;
+  surface.forEach((p, k) => {
+    if (p.distanceTo(at) < surface[nearest].distanceTo(at)) nearest = k;
+  });
+  const skin = skinOf[nearest];
+  const texture = new THREE.CanvasTexture(badgeCanvas(name, badge.pixels));
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.4 });
+  // facing forward at its place, in the body's geometry space
+  const disc = new THREE.CircleGeometry(unit(badge.r), badge.segments);
+  disc.translate(at.x, at.y, at.z);
+  disc.applyMatrix4(toRoot.clone().invert());
+  const count = disc.getAttribute("position").count;
+  const { four } = ITEM_SIZE;
+  disc.setAttribute(
+    "skinIndex",
+    new THREE.Uint16BufferAttribute(Array.from({ length: count }, () => skin.index).flat(), four),
+  );
+  disc.setAttribute(
+    "skinWeight",
+    new THREE.Float32BufferAttribute(Array.from({ length: count }, () => skin.weight).flat(), four),
+  );
+  const mesh = new THREE.SkinnedMesh(disc, material);
+  mesh.position.copy(body.position);
+  mesh.quaternion.copy(body.quaternion);
+  mesh.scale.copy(body.scale);
+  mesh.castShadow = true;
+  mesh.frustumCulled = false;
+  body.parent.add(mesh);
+  mesh.bind(body.skeleton, body.bindMatrix);
+  rig.owned.push(texture, material);
+}
+
+/**
+ * The badge's face: a white disc with a grey rim, the name in black italics across it.
+ *
+ * @param name - the name
+ * @param size - its width and height in pixels
+ * @returns the canvas
+ */
+function badgeCanvas(name: string, size: number): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const g = canvas.getContext("2d");
+  if (!g) return canvas;
+  const { rim, font, fill } = BADGE_FACE;
+  g.fillStyle = "#fbfbfb";
+  g.beginPath();
+  g.arc(size / 2, size / 2, size / 2 - rim, 0, 2 * Math.PI);
+  g.fill();
+  g.lineWidth = rim;
+  g.strokeStyle = "#b8b8b8";
+  g.stroke();
+  g.fillStyle = "#111111";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  // as large as it fits across
+  let px = size * font;
+  g.font = `italic ${px}px Georgia, serif`;
+  const wide = g.measureText(name).width;
+  if (wide > size * fill) px *= (size * fill) / wide;
+  g.font = `italic ${px}px Georgia, serif`;
+  g.fillText(name, size / 2, size / 2);
+  return canvas;
+}
+
+/** The badge's face: its rim (pixels), the name's size (of the badge) and how much of it the name fills at most. */
+const BADGE_FACE = { rim: 3, font: 0.3, fill: 0.78 };
+
 /**
  * The apron, worn on the figure: shaped close to its body's front (its
  * trunk and legs, not its hanging hands) and bound to its hips and thighs,
@@ -127,45 +320,13 @@ const ITEM_SIZE = { xyz: 3, four: 4 };
  * @param material - the apron's material
  */
 function addApron(rig: FigureRig, material: THREE.Material): void {
-  let body: THREE.SkinnedMesh | undefined;
-  rig.root.traverse((o) => {
-    if (!body && o instanceof THREE.SkinnedMesh) body = o;
-  });
-  if (!body?.parent) throw new Error("no body to wear the apron");
-  const { skeleton, geometry, bindMatrix } = body;
-  rig.root.updateMatrixWorld(true);
-  // the figure's own space (its units, standing on the floor, facing +z), and the body's geometry in it
-  const rootInverse = rig.root.matrixWorld.clone().invert();
-  const toRoot = rootInverse.clone().multiply(body.matrixWorld);
+  const { body, surface, boneAt, toRoot } = trunkSurface(rig);
+  const { skeleton, bindMatrix } = body;
   const named = PERSON.bones.apron;
-  const boneAt = (name: string): THREE.Vector3 => {
-    const bone = rig.root.getObjectByName(name);
-    if (!bone) throw new Error(`no ${name}`);
-    return bone.getWorldPosition(new THREE.Vector3()).applyMatrix4(rootInverse);
-  };
-  const trunk = new Set(
-    skeleton.bones.flatMap((bone, k) => (/^(Body|Hips|Abdomen|Torso|UpperLeg|LowerLeg)/.test(bone.name) ? [k] : [])),
-  );
-  const position = geometry.attributes.position;
-  const bones = geometry.attributes.skinIndex;
-  const weight = geometry.attributes.skinWeight;
-  const surface: THREE.Vector3[] = [];
-  for (let i = 0; i < position.count; i++) {
-    // the vertex's main bone
-    let main = 0;
-    for (let j = 1; j < bones.itemSize; j++) if (weight.getComponent(i, j) > weight.getComponent(i, main)) main = j;
-    if (!trunk.has(bones.getComponent(i, main))) continue;
-    surface.push(new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(toRoot));
-  }
   const { apron } = PERSON;
   const unit = (cm: number): number => cm / rig.scale;
   const hips = boneAt(named.hips);
-  const front = (x: number, y: number): number =>
-    surface.reduce(
-      (most, p) =>
-        Math.abs(p.x - x) < unit(apron.reach) && Math.abs(p.y - y) < unit(apron.band) ? Math.max(most, p.z) : most,
-      hips.z,
-    );
+  const front = (x: number, y: number): number => frontOf(surface, x, y, unit(apron.reach), unit(apron.band), hips.z);
   const sheet = apronSheet(
     {
       w: unit(apron.w),

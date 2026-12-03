@@ -1,7 +1,7 @@
-woman.glb, man.glb
+alica.glb, jenny.glb, roland.glb, ute.glb
 
 Quelle: Quaternius, "Animated Women Characters" (Smooth_Female_Casual) und
-"Animated Men Characters" (Smooth_Male_LongSleeve), Februar 2019
+"Animated Men Characters" (Smooth_Male_Shirt), Februar 2019
 https://quaternius.com
 
 Lizenz: CC0 1.0 Universal (gemeinfrei)
@@ -10,3 +10,17 @@ https://creativecommons.org/publicdomain/zero/1.0/
 Bearbeitet: aus FBX nach glTF (GLB) umgewandelt, nur die Bewegungen
 Gehen (walk), Stehen (idle, stand) behalten, Eckpunkte zusammengefasst und
 glatte Normalen neu berechnet. Heruntergeladen am 03.12.2026.
+
+alica.glb: Smooth_Female_Casual mit der Frisur (Zopf) von
+Smooth_Female_Dress; dazu selbst gezeichnet: Augenbrauen, Mund,
+Sommersprossen, Creolen und Kette mit Anhaenger.
+
+jenny.glb: Smooth_Female_Casual ohne Frisur; dazu selbst gezeichnet:
+Augenbrauen, Mund, zwei Zoepfe, Creolen, zwei Ketten mit Anhaenger, Knoepfe.
+
+roland.glb: Smooth_Male_Shirt; dazu selbst gezeichnet: Augenbrauen, Mund,
+Brille.
+
+ute.glb: Smooth_Female_Alternative mit der Frisur von Smooth_Female_TankTop
+(Spitzen eigenes Material); dazu selbst gezeichnet: Augenbrauen, Mund,
+Sonnenbrille im Haar, Piercings, Knoepfe.

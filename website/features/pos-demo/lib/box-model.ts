@@ -120,7 +120,18 @@ export type BoxMaterial =
   | "hairGrey"
   | "cola"
   | "spezi"
-  | "appleSpritzer";
+  | "appleSpritzer"
+  | "hairAuburn"
+  | "browAuburn"
+  | "freckles"
+  | "eyesBlue"
+  | "denimGrey"
+  | "leather"
+  | "hairLightBrown"
+  | "hairBrown"
+  | "browBrown"
+  | "sneakerGrey"
+  | "lensBlue";
 
 /** A point or size along the three axes. */
 export interface Vec3 {

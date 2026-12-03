@@ -609,14 +609,18 @@ describe("festival people", () => {
     ];
     // a person takes up about this much room round the middle
     const room = 20;
+    // every point inside one (collected, then checked at once: many points, many tables)
+    const inside: string[] = [];
     for (const route of WAITER_ROUTES) {
       for (const q of walkedPoints(route)) {
         for (const b of keepClear) {
-          const inside = q.x > b.min.x - room && q.x < b.max.x + room && q.z > b.min.z - room && q.z < b.max.z + room;
-          expect(inside, `${route.name} at ${q.x.toFixed(0)},${q.z.toFixed(0)}`).toBe(false);
+          if (q.x > b.min.x - room && q.x < b.max.x + room && q.z > b.min.z - room && q.z < b.max.z + room) {
+            inside.push(`${route.name} at ${q.x.toFixed(0)},${q.z.toFixed(0)}`);
+          }
         }
       }
     }
+    expect(inside).toEqual([]);
   });
 
   it("moves a waiter along the route at walking speed, round and round, legs swinging only while walking", () => {
