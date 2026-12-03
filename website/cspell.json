@@ -20,6 +20,8 @@
     "**/*.ini"
   ],
   "words": [
+    "gltf",
+    "quaternius",
     "apdu",
     "asar",
     "asyncio",

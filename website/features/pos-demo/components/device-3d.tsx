@@ -15,6 +15,9 @@ import { View3DLoading } from "./view-3d-loading";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { type FigureRig, poseFigure, rigFigure } from "./person-figure";
+import { PERSON_FILES, type PersonFile } from "../lib/person-model";
 import { T } from "../i18n/translations";
 import {
   BOX_PARTS,
@@ -64,6 +67,7 @@ import {
   FESTIVAL_CAROUSEL,
   FESTIVAL_CAROUSEL_SPIN,
   FESTIVAL_OUTSIDE_PARTS,
+  FESTIVAL_FLOOR,
   holdCameraInTent,
 } from "../lib/festival-scene";
 import {
@@ -2068,7 +2072,28 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       legs: THREE.Group[];
       arms: Map<string, THREE.Group>;
       carry: Map<string, THREE.Group>;
+      // drawn by a figure from a file instead, once that is loaded
+      figure?: FigureRig;
     }[] = [];
+    // the people's files, each loaded once (when the tent is first shown); the view may be gone by then
+    const personFiles = new Map<PersonFile, Promise<GLTF>>();
+    let unmounted = false;
+    /**
+     * Takes a loaded file over: its geometries disposed with the view's (at once if that is gone), its own
+     * materials now (the scene's replace them).
+     *
+     * @param gltf - the loaded file
+     * @returns it
+     */
+    const owned = (gltf: GLTF): GLTF => {
+      gltf.scene.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        for (const material of [o.material].flat() as THREE.Material[]) material.dispose();
+        if (unmounted) o.geometry.dispose();
+        else geometries.push(o.geometry);
+      });
+      return gltf;
+    };
     // the sausage the grill's cook turns and the basket the fryer's cook shakes; the carousel outside
     let turnedSausage: THREE.Group | null = null;
     let carousel: THREE.Group | null = null;
@@ -2252,8 +2277,28 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         );
         const carry = new Map(Object.entries(walker.carry).map(([what, parts]) => [what, pivoted(parts, origin)]));
         body.add(...legs, ...arms.values(), ...carry.values());
-        walkers.push({ route: walker.route, body, legs, arms, carry });
+        const moving: (typeof walkers)[number] = { route: walker.route, body, legs, arms, carry };
+        walkers.push(moving);
         group.add(body);
+        const { figure } = walker;
+        if (!figure) continue;
+        // until its file is there, the walker is drawn from simple shapes
+        const file = personFiles.get(figure.file) ?? new GLTFLoader().loadAsync(PERSON_FILES[figure.file]).then(owned);
+        personFiles.set(figure.file, file);
+        file
+          .then((gltf) => {
+            if (unmounted) return;
+            const rig = rigFigure(gltf, figure, walker.arms, FESTIVAL_FLOOR, materials);
+            // its wrist band's geometry is its own
+            rig.root.traverse((o) => {
+              if (o instanceof THREE.Mesh && !geometries.includes(o.geometry)) geometries.push(o.geometry);
+            });
+            for (const shape of [...body.children]) if (shape instanceof THREE.Mesh) shape.visible = false;
+            for (const shape of [...legs, ...arms.values()]) shape.visible = false;
+            body.add(rig.root);
+            moving.figure = rig;
+          })
+          .catch((error: unknown) => console.error(`festival: ${figure.file} not loaded`, error));
       }
       // what is outside, seen through the open entrances, and the carousel turning there
       for (const { material, geometry } of mergeByLook(FESTIVAL_OUTSIDE_PARTS, new Set())) {
@@ -2393,10 +2438,14 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           const state = waiterAt(walker.route, festivalSeconds + walker.route.offset);
           walker.body.position.set(state.x, 0, state.z);
           walker.body.rotation.y = state.heading;
+          for (const [what, carried] of walker.carry) carried.visible = state.carry.some((c) => c === what);
+          if (walker.figure) {
+            poseFigure(walker.figure, walker.body, state, festivalSeconds + walker.route.offset);
+            continue;
+          }
           const swing = state.walking ? WALK.swing * Math.sin((2 * Math.PI * state.walked) / WALK.stride) : 0;
           walker.legs.forEach((leg, k) => (leg.rotation.x = k === 0 ? swing : -swing));
           for (const [pose, arms] of walker.arms) arms.visible = pose === state.pose;
-          for (const [what, carried] of walker.carry) carried.visible = state.carry.some((c) => c === what);
         }
         if (turnedSausage) turnedSausage.rotation.z = sausageTurn(WORKER_ROUTES.grill, festivalSeconds);
         if (shakenBasket) shakenBasket.position.y = basketLift(WORKER_ROUTES.fryer, festivalSeconds);
@@ -2415,6 +2464,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     });
 
     return () => {
+      unmounted = true;
       renderer.setAnimationLoop(null);
       picker.dispose();
       for (const { mesh } of toggleMeshes) mesh.material.dispose();

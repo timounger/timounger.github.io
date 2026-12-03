@@ -29,6 +29,7 @@ import {
   type FestivalRepeat,
   type Placement,
 } from "./festival-scene";
+import { blackDress, type PersonFigure } from "./person-model";
 
 /**
  * A person's measures (cm): `hips` (`apart`, `up` above the seat), the
@@ -1241,7 +1242,7 @@ export interface WaiterRoute extends Round {
 type Pose = "down" | "carry" | `${"nfc" | "type"}-${number}` | "work" | "tongs";
 
 /** How a waiter walks: `speed` (cm a second), `stride` (cm a step), legs swinging by `swing` (radians). */
-export const WALK = { speed: 110, stride: 70, swing: 0.45 };
+export const WALK = { speed: 140, stride: 70, swing: 0.45 };
 
 /** How long a waiter stands still (seconds): taking the order, at the register, fetching, serving. */
 const WAITS: Record<Exclude<WaiterStop, "queue">, number> = { order: 5, register: 8, drinks: 4, food: 4, serve: 3 };
@@ -2112,6 +2113,8 @@ export interface Walker {
   arms: Partial<Record<Pose, readonly BoxPart[]>>;
   /** What it carries. */
   carry: Partial<Record<Carry, readonly BoxPart[]>>;
+  /** Drawn by a figure from a file instead of its body, legs and arms (once that is loaded). */
+  figure?: PersonFigure;
 }
 
 /**
@@ -2274,6 +2277,11 @@ export const FESTIVAL_WALKERS: readonly Walker[] = [
       ),
     },
     carry: WAITER_MODEL.carry,
+    figure: {
+      file: k % 2 === 0 ? "woman" : "man",
+      dress: blackDress((k % 2 === 0 ? WAITER_LOOK : WAITER_MAN_LOOK).hair),
+      apron: "black",
+    },
   })),
   ...[WORKER_ROUTES.grill, WORKER_ROUTES.fryer].map((route): Walker => ({
     route,
