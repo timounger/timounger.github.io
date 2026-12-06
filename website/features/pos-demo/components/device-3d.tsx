@@ -11,13 +11,15 @@ import { Archive, Cable, Import, PackageOpen, Printer, RotateCcw, Tent, type Luc
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { createTogglePicker, type ToggleHover, type ToggleMesh } from "./toggle-picker";
 import { VIEW_3D_SIZE } from "./view-3d-size";
+import { createTubeGeometry, tubePath } from "./tube-geometry";
 import { View3DLoading } from "./view-3d-loading";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
-import { type FigureRig, poseFigure, rigFigure } from "./person-figure";
-import { PERSON_FILES, type PersonFile } from "../lib/person-model";
+import { type FigureRig, placeFigure, poseFigure, rigFigure } from "./person-figure";
+import { INSTRUMENT_FILES, INSTRUMENT_MODEL, type InstrumentFile } from "../lib/instrument-model";
+import { armPose, PERSON_FILES, type PersonFile } from "../lib/person-model";
 import { T } from "../i18n/translations";
 import {
   BOX_PARTS,
@@ -71,8 +73,10 @@ import {
   holdCameraInTent,
 } from "../lib/festival-scene";
 import {
+  FESTIVAL_MUSICIANS,
   FESTIVAL_PEOPLE_REPEATS,
   FESTIVAL_WALKERS,
+  nearBand,
   WALK,
   WORKER_ROUTES,
   basketLift,
@@ -239,10 +243,6 @@ function createRoundedPlateGeometry(plate: RoundedPlatePart): THREE.BufferGeomet
 
 /** Number of sides used to draw round parts. */
 const CYLINDER_SEGMENTS = 32;
-/** Number of pieces along a tube's path (the cable sleeve), at least. */
-const TUBE_SEGMENTS = 96;
-/** Pieces along a tube's path for each of its points, so long winding cables keep their shape. */
-const TUBE_SEGMENTS_PER_POINT = 4;
 /** Number of steps used to round a profile's edges. */
 const ROUNDING_SEGMENTS = 3;
 
@@ -470,15 +470,12 @@ function createShape(part: BoxPart): THREE.BufferGeometry {
   if (part.kind === "flat") return createFlatGeometry(part);
   if (part.kind === "section") return createSectionGeometry(part);
   if (part.kind === "tube") {
-    const path = new THREE.CatmullRomCurve3(part.points.map((p) => new THREE.Vector3(p.x, p.y, p.z)));
-    // A long, winding cable needs more segments than a short one, or it cuts its corners
-    const segments = Math.max(TUBE_SEGMENTS, part.points.length * TUBE_SEGMENTS_PER_POINT);
-    const tube = new THREE.TubeGeometry(path, segments, part.radius, CYLINDER_SEGMENTS, false);
+    const tube = createTubeGeometry(part);
     if (part.material === "braid") {
       // the weave in its real size: the texture's columns go round the sleeve, its rows along it,
       // so the strands' zigzag ridges ring the sleeve and it looks ribbed (photo)
       const uv = tube.getAttribute("uv");
-      const along = path.getLength() / BRAID.cm;
+      const along = tubePath(part.points).getLength() / BRAID.cm;
       const round = Math.round((2 * Math.PI * part.radius) / BRAID.cm);
       for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * round, uv.getX(i) * along);
     }
@@ -1521,6 +1518,14 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     browBrown: new THREE.MeshStandardMaterial({ color: 0x5e4028, roughness: 0.9 }),
     sneakerGrey: new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.7 }),
     lensBlue: new THREE.MeshStandardMaterial({ color: 0x2a7fd4, metalness: 0.3, roughness: 0.1 }),
+    // the band's players' dark blond and dark brown hair
+    hairDarkBlond: new THREE.MeshStandardMaterial({ color: 0x8a6a42, roughness: 0.85 }),
+    hairDarkBrown: new THREE.MeshStandardMaterial({ color: 0x3e2a1c, roughness: 0.85 }),
+    // and copper, ash blond, grey-brown and white hair
+    hairCopper: new THREE.MeshStandardMaterial({ color: 0xb5703a, roughness: 0.85 }),
+    hairAshBlond: new THREE.MeshStandardMaterial({ color: 0xa8987a, roughness: 0.85 }),
+    hairGreyBrown: new THREE.MeshStandardMaterial({ color: 0x6a6258, roughness: 0.9 }),
+    hairWhite: new THREE.MeshStandardMaterial({ color: 0xd8d8d8, roughness: 0.9 }),
     hairGrey: new THREE.MeshStandardMaterial({ color: 0x8c8c8c, roughness: 0.9 }),
     // the drinks in the glasses: cola, spezi (cola with orange lemonade), cloudy apple spritzer
     cola: new THREE.MeshStandardMaterial({ color: 0x2b130a, roughness: 0.15 }),
@@ -1833,6 +1838,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
   const [unsupported] = useState(() => !supportsWebGL());
   // Whether the first picture is drawn: until then the loading screen covers the view
   const [drawn, setDrawn] = useState(false);
+  // Whether the festival tent is being built and its people loaded: the loading screen covers the view
+  const [festivalLoading, setFestivalLoading] = useState(false);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -2074,6 +2081,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     };
     // Whether the festival tent is shown, and there the register's cable to the power strip
     let festivalOn = false;
+    // whether the tent is being built the first time it is shown
+    let festivalBuilding = false;
     let festivalPower: THREE.Group | null = null;
     // the chicken grill's spits, each turning about its axis
     const spits: THREE.Group[] = [];
@@ -2090,6 +2099,26 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     }[] = [];
     // the people's files, each loaded once (when the tent is first shown); the view may be gone by then
     const personFiles = new Map<PersonFile, Promise<GLTF>>();
+    // and the instruments' files, likewise
+    const instrumentFiles = new Map<InstrumentFile, Promise<GLTF>>();
+    // the scene's materials drawn from both sides, for a file's open single-sheet surfaces (a trumpet's bell)
+    const bothSides = new Map<BoxMaterial, THREE.Material>();
+    /**
+     * The scene's material that dresses a file's part, drawn from both sides where the file's was.
+     *
+     * @param name - the scene's material
+     * @param side - which sides the file's part is drawn from
+     * @returns the material
+     */
+    const dress = (name: BoxMaterial, side: THREE.Side): THREE.Material => {
+      if (side !== THREE.DoubleSide) return materials[name];
+      const known = bothSides.get(name);
+      if (known) return known;
+      const made = materials[name].clone();
+      made.side = THREE.DoubleSide;
+      bothSides.set(name, made);
+      return made;
+    };
     let unmounted = false;
     // what the figures made for themselves (a badge's texture and material), given back with the view
     const figureOwned: { dispose(): void }[] = [];
@@ -2237,6 +2266,10 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     );
     let framing = boxFraming;
     let festival: THREE.Group | null = null;
+    // the waiters' figures, each settled once drawn from its file (or not loaded): the tent is ready to be seen
+    const walkersDrawn: Promise<void>[] = [];
+    // loads the band's players' files, once (when the view first comes near the band)
+    let bandToLoad: (() => void) | null = null;
     const buildFestival = (): THREE.Group => {
       const group = new THREE.Group();
       // Its many parts merged by look, so they take only a few draw calls; only the parts near
@@ -2300,22 +2333,94 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         // until its file is there, the walker is drawn from simple shapes
         const file = personFiles.get(figure.file) ?? new GLTFLoader().loadAsync(PERSON_FILES[figure.file]).then(owned);
         personFiles.set(figure.file, file);
-        file
-          .then((gltf) => {
-            if (unmounted) return;
-            const rig = rigFigure(gltf, figure, walker.arms, FESTIVAL_FLOOR, materials);
-            // its wrist band's geometry is its own
-            rig.root.traverse((o) => {
-              if (o instanceof THREE.Mesh && !geometries.includes(o.geometry)) geometries.push(o.geometry);
-            });
-            for (const shape of [...body.children]) if (shape instanceof THREE.Mesh) shape.visible = false;
-            for (const shape of [...legs, ...arms.values()]) shape.visible = false;
-            body.add(rig.root);
-            figureOwned.push(...rig.owned);
-            moving.figure = rig;
-          })
-          .catch((error: unknown) => console.error(`festival: ${figure.file} not loaded`, error));
+        walkersDrawn.push(
+          file
+            .then((gltf) => {
+              if (unmounted) return;
+              const rig = rigFigure(gltf, figure, walker.arms, FESTIVAL_FLOOR, materials);
+              // its wrist band's geometry is its own
+              rig.root.traverse((o) => {
+                if (o instanceof THREE.Mesh && !geometries.includes(o.geometry)) geometries.push(o.geometry);
+              });
+              for (const shape of [...body.children]) if (shape instanceof THREE.Mesh) shape.visible = false;
+              for (const shape of [...legs, ...arms.values()]) shape.visible = false;
+              body.add(rig.root);
+              figureOwned.push(...rig.owned);
+              moving.figure = rig;
+            })
+            .catch((error: unknown) => console.error(`festival: ${figure.file} not loaded`, error)),
+        );
       }
+      // the band's players drawn from their files: still at their places, sitting or standing, playing
+      // (drawn from simple shapes until their file is there), an instrument they blow moved to their mouth; their
+      // files only loaded once the view comes near the band
+      const sharpen: (() => void)[] = [];
+      for (const musician of FESTIVAL_MUSICIANS) {
+        const place = new THREE.Group();
+        place.position.set(musician.at.x, musician.at.y, musician.at.z);
+        place.rotation.y = musician.at.turn ?? 0;
+        const shapes = pivoted(musician.parts, origin);
+        const played = new THREE.Group();
+        const heldShapes = pivoted(musician.held, origin);
+        played.add(heldShapes);
+        place.add(shapes, played);
+        group.add(place);
+        const { figure, instrumentFile, mouth: mouthpiece } = musician;
+        sharpen.push(() => {
+          // an instrument from its file instead of the simple one: its mouthpiece at the mouth, pointing as that one
+          if (instrumentFile && mouthpiece) {
+            const { file: which, toward } = instrumentFile;
+            const loaded =
+              instrumentFiles.get(which) ?? new GLTFLoader().loadAsync(INSTRUMENT_FILES[which]).then(owned);
+            instrumentFiles.set(which, loaded);
+            loaded
+              .then((gltf) => {
+                if (unmounted) return;
+                const model = gltf.scene.clone();
+                model.traverse((o) => {
+                  if (!(o instanceof THREE.Mesh)) return;
+                  const own = o.material as THREE.Material;
+                  o.material = dress(INSTRUMENT_MODEL.dress[own.name] ?? "brass", own.side);
+                  o.castShadow = true;
+                });
+                model.position.set(mouthpiece.x, mouthpiece.y, mouthpiece.z);
+                const way = INSTRUMENT_MODEL.way[which];
+                model.quaternion.setFromUnitVectors(
+                  new THREE.Vector3(way.x, way.y, way.z),
+                  new THREE.Vector3(
+                    toward.x - mouthpiece.x,
+                    toward.y - mouthpiece.y,
+                    toward.z - mouthpiece.z,
+                  ).normalize(),
+                );
+                heldShapes.visible = false;
+                played.add(model);
+              })
+              .catch((error: unknown) => console.error(`festival: ${which} not loaded`, error));
+          }
+          const file =
+            personFiles.get(figure.file) ?? new GLTFLoader().loadAsync(PERSON_FILES[figure.file]).then(owned);
+          personFiles.set(figure.file, file);
+          file
+            .then((gltf) => {
+              if (unmounted) return;
+              const { sits, mouth } = musician;
+              const { root, shift } = placeFigure(
+                gltf,
+                figure,
+                { floor: FESTIVAL_FLOOR, sits, arms: armPose(musician.parts), mouth },
+                materials,
+              );
+              shapes.visible = false;
+              played.position.copy(shift);
+              place.add(root);
+            })
+            .catch((error: unknown) => console.error(`festival: ${figure.file} not loaded`, error));
+        });
+      }
+      bandToLoad = () => {
+        for (const load of sharpen) load();
+      };
       // what is outside, seen through the open entrances, and the carousel turning there
       for (const { material, geometry } of mergeByLook(FESTIVAL_OUTSIDE_PARTS, new Set())) {
         geometries.push(geometry);
@@ -2394,9 +2499,26 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       placeCamera();
     };
     showFestivalRef.current = (on) => {
-      if (on && !festival) festival = buildFestival();
-      if (festival) festival.visible = on;
       festivalOn = on;
+      if (on && !festival && !festivalBuilding) {
+        // the first time: the loading screen painted before the tent is built (which holds the page a moment),
+        // gone once the waiters are drawn from their files and a picture with them is there
+        festivalBuilding = true;
+        setFestivalLoading(true);
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            if (unmounted) return;
+            festival = buildFestival();
+            festival.visible = festivalOn;
+            void Promise.all(walkersDrawn).then(() =>
+              requestAnimationFrame(() => {
+                if (!unmounted) setFestivalLoading(false);
+              }),
+            );
+          }),
+        );
+      }
+      if (festival) festival.visible = on;
       motions.cable.show();
       // the tent has its own floor; the box's shadow falls on the table
       floor.visible = !on;
@@ -2450,6 +2572,11 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         festivalSeconds += elapsed / MS_PER_SECOND;
       }
       if (festival?.visible) {
+        // the band drawn from its files once the view comes near it
+        if (bandToLoad && nearBand(camera.position)) {
+          bandToLoad();
+          bandToLoad = null;
+        }
         for (const walker of walkers) {
           const state = waiterAt(walker.route, festivalSeconds + walker.route.offset);
           walker.body.position.set(state.x, 0, state.z);
@@ -2491,6 +2618,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       movingSleeve.mesh.geometry.dispose();
       movingCable.mesh.geometry.dispose();
       for (const material of Object.values(materials)) material.dispose();
+      for (const material of bothSides.values()) material.dispose();
       floorMaterial.dispose();
       monitorScreen.dispose();
       nfcMark.dispose();
@@ -2623,6 +2751,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         {t.view3dHint}
       </p>
       <View3DLoading label={t.view3dLoading} done={drawn} />
+      {festivalLoading && <View3DLoading label={t.festivalLoading} />}
     </div>
   );
 }

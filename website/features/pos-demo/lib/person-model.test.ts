@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
 import { type Vec3 } from "./box-model";
-import { FESTIVAL_WALKERS, WAITER_ROUTES, WALK, waiterReach } from "./festival-people";
+import { FESTIVAL_MUSICIANS, FESTIVAL_WALKERS, WAITER_ROUTES, WALK, waiterReach } from "./festival-people";
 import {
   apronSheet,
   armPose,
@@ -147,6 +147,65 @@ describe("bought-in people", () => {
       expect(figure.dress.Shirt).toBe("black");
       expect(figure.apron).toBe("leather");
     }
+  });
+
+  it("dresses the band's players in the uniform, each with their own face and hair, sitting in their file", async () => {
+    // the whole band, the conductor too
+    expect(FESTIVAL_MUSICIANS.length).toBe(38);
+    for (const { figure } of FESTIVAL_MUSICIANS) {
+      const gltf = await load(figure.file);
+      expect(
+        gltf.animations.map((a) => a.name),
+        figure.file,
+      ).toContain(PERSON.clips.sit);
+      const names = materialNames(gltf);
+      for (const name of names) expect(figure.dress[name], `${figure.file} ${name}`).toBeDefined();
+      // the grey jacket, the red vest, the white shirt, the black cords with their silver clasp
+      expect(figure.dress.Jacket).toBe("uniform");
+      expect(figure.dress.Vest).toBe("vestRed");
+      expect(figure.dress.Shirt).toBe("sumupWhite");
+      expect(figure.dress.Cord).toBe("black");
+      expect(figure.dress.Silver).toBe("chrome");
+      expect(figure.dress.Skin).toBe("skin");
+      expect(figure.dress.Lips).toBe("lips");
+      for (const part of ["Vest", "Shirt", "Cord", "Silver", "Lips", "Hair"])
+        expect(names, `${figure.file} ${part}`).toContain(part);
+      // the hands bare: none of the fingers in the jacket's sleeves (at most the thumb's root, at the cuff)
+      gltf.scene.traverse((o) => {
+        if (!(o instanceof THREE.SkinnedMesh) || (o.material as THREE.Material).name !== "Jacket") return;
+        const { skinIndex, skinWeight } = o.geometry.attributes;
+        const index = o.geometry.getIndex();
+        const count = index ? index.count : skinIndex.count;
+        for (let k = 0; k < count; k++) {
+          const i = index ? index.getX(k) : k;
+          let main = 0;
+          for (let j = 1; j < 4; j++) if (skinWeight.getComponent(i, j) > skinWeight.getComponent(i, main)) main = j;
+          expect(o.skeleton.bones[skinIndex.getComponent(i, main)].name, figure.file).not.toMatch(
+            /^(Thumb2|MiddleHand|Fingers)/,
+          );
+        }
+      });
+      // no badge, no apron
+      expect(figure.badge, figure.file).toBeUndefined();
+      expect(figure.apron, figure.file).toBeUndefined();
+    }
+    // the women with glasses, the hair longer than the file's (below the chin, at 409)
+    for (const file of ["maren", "monja", "annalena", "ina", "kathrin", "luisa"] as const) {
+      const gltf = await load(file);
+      expect(materialNames(gltf), file).toContain("Frame");
+      expect(partBox(gltf, "Hair").min.y, file).toBeLessThan(400);
+    }
+    // their beards and brows in their hair's color
+    for (const { figure } of FESTIVAL_MUSICIANS) {
+      if (figure.dress.Beard) expect(figure.dress.Beard, figure.file).toBe(figure.dress.Hair);
+    }
+    // grown-ups, not all of a height
+    const heights = FESTIVAL_MUSICIANS.map((m) => PERSON.height[m.figure.file]);
+    for (const h of heights) {
+      expect(h).toBeGreaterThan(150);
+      expect(h).toBeLessThan(200);
+    }
+    expect(new Set(heights).size).toBeGreaterThan(5);
   });
 
   it("bends the elbow towards the pole, the arm's lengths kept, stretched if the target is too far", () => {

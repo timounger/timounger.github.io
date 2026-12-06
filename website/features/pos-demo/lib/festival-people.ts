@@ -11,6 +11,7 @@
  *
  * @module
  */
+import { drawnInstrument, type SeatedPoint } from "./band-instruments";
 import { BOX_PARTS, modelBounds, partBounds, type BoxMaterial, type BoxPart, type Vec3 } from "./box-model";
 import {
   BEER_SET,
@@ -29,7 +30,8 @@ import {
   type FestivalRepeat,
   type Placement,
 } from "./festival-scene";
-import { type PersonFigure } from "./person-model";
+import { type InstrumentFile } from "./instrument-model";
+import { type PersonFigure, type PersonFile } from "./person-model";
 
 /**
  * A person's measures (cm): `hips` (`apart`, `up` above the seat), the
@@ -289,11 +291,25 @@ function guest(name: string, look: Look): BoxPart[] {
 /** A guest's arms: the elbows (`x` out, `up` above the seat, `z` forward), the hands on the table. */
 const GUEST_ARM = { elbow: { x: 21, up: 30, z: 12 }, hand: { x: 12, z: 34 } };
 
-/** The band's instruments. */
-const KINDS = ["flute", "clarinet", "saxophone", "baritoneSax", "flugelhorn", "trumpet", "tenorHorn", "tuba"] as const;
+/** The band's instruments played sitting on the chairs (blown). */
+const KINDS = [
+  "flute",
+  "clarinet",
+  "saxophone",
+  "baritoneSax",
+  "flugelhorn",
+  "trumpet",
+  "horn",
+  "trombone",
+  "tenorHorn",
+  "tuba",
+] as const;
 
-/** One of the band's instruments. */
+/** One of the band's instruments played sitting on the chairs. */
 type Kind = (typeof KINDS)[number];
+
+/** What the band's players do: blow one of the instruments, play the drums, the rattle, the cymbals, the big drum, or conduct. */
+type Role = Kind | "drums" | "rattle" | "cymbals" | "bassDrum" | "conductor";
 
 /**
  * Who sits in each row, from the front: from the `from`th chair on, the
@@ -302,32 +318,34 @@ type Kind = (typeof KINDS)[number];
  */
 const SEATING: readonly { from: number; groups: readonly { kind: Kind; count: number }[] }[] = [
   {
-    from: 0,
-    groups: [
-      { kind: "flute", count: 3 },
-      { kind: "clarinet", count: 3 },
-    ],
-  },
-  {
     from: 1,
     groups: [
-      { kind: "saxophone", count: 4 },
-      { kind: "clarinet", count: 4 },
+      { kind: "clarinet", count: 3 },
+      { kind: "flute", count: 2 },
     ],
   },
   {
     from: 2,
     groups: [
-      { kind: "baritoneSax", count: 2 },
-      { kind: "trumpet", count: 4 },
-      { kind: "flugelhorn", count: 4 },
+      { kind: "clarinet", count: 2 },
+      { kind: "saxophone", count: 6 },
     ],
   },
   {
-    from: 5,
+    from: 2,
     groups: [
-      { kind: "tenorHorn", count: 3 },
+      { kind: "baritoneSax", count: 1 },
+      { kind: "trumpet", count: 5 },
+      { kind: "flugelhorn", count: 4 },
+      { kind: "horn", count: 1 },
+    ],
+  },
+  {
+    from: 4,
+    groups: [
       { kind: "tuba", count: 3 },
+      { kind: "tenorHorn", count: 4 },
+      { kind: "trombone", count: 2 },
     ],
   },
 ];
@@ -399,16 +417,6 @@ function uniformParts(name: string, look: Look, base: number): BoxPart[] {
   ];
 }
 
-/** A point of a seated person: `x` across, `up` above the seat, `z` forward. */
-interface SeatedPoint {
-  /** Across. */
-  x: number;
-  /** Above the seat. */
-  up: number;
-  /** Forward. */
-  z: number;
-}
-
 /** An arm's elbow and hand. */
 interface ArmAt {
   /** The elbow. */
@@ -423,9 +431,10 @@ const PLAYING: Record<Kind, { right: ArmAt; left: ArmAt }> = {
     right: { elbow: { x: -30, up: 42, z: 6 }, hand: { x: -36, up: 62, z: 14 } },
     left: { elbow: { x: 16, up: 46, z: 12 }, hand: { x: -6, up: 63, z: 13 } },
   },
+  // the clarinet: the left hand on its upper joint, the right on its lower
   clarinet: {
-    right: { elbow: { x: -19, up: 36, z: 10 }, hand: { x: -3, up: 55, z: 15 } },
-    left: { elbow: { x: 19, up: 32, z: 12 }, hand: { x: 3, up: 44, z: 21 } },
+    right: { elbow: { x: -18, up: 22, z: 14 }, hand: { x: -1.5, up: 32, z: 33 } },
+    left: { elbow: { x: 19, up: 36, z: 10 }, hand: { x: 1.5, up: 46.5, z: 22 } },
   },
   saxophone: {
     right: { elbow: { x: -18, up: 28, z: 10 }, hand: { x: 3, up: 30, z: 21 } },
@@ -435,21 +444,33 @@ const PLAYING: Record<Kind, { right: ArmAt; left: ArmAt }> = {
     right: { elbow: { x: -16, up: 24, z: 12 }, hand: { x: 12, up: 20, z: 26 } },
     left: { elbow: { x: 22, up: 36, z: 12 }, hand: { x: 10, up: 40, z: 24 } },
   },
+  // the flugelhorn: the right hand's fingers on the valves' levers, the left round the valves from below
   flugelhorn: {
-    right: { elbow: { x: -20, up: 42, z: 12 }, hand: { x: 2, up: 57, z: 24 } },
-    left: { elbow: { x: 20, up: 42, z: 12 }, hand: { x: -3, up: 58, z: 30 } },
+    right: { elbow: { x: -20, up: 44, z: 12 }, hand: { x: -3, up: 62, z: 29 } },
+    left: { elbow: { x: 20, up: 42, z: 14 }, hand: { x: 3, up: 56.5, z: 30 } },
   },
   trumpet: {
     right: { elbow: { x: -20, up: 44, z: 12 }, hand: { x: -3, up: 61, z: 30 } },
     left: { elbow: { x: 20, up: 44, z: 12 }, hand: { x: 2, up: 60, z: 24 } },
   },
+  // the horn's bell beside the right thigh, the right hand in it, the left on the valves
+  horn: {
+    right: { elbow: { x: -30, up: 34, z: -8 }, hand: { x: -24, up: 24, z: 5 } },
+    left: { elbow: { x: 20, up: 38, z: 12 }, hand: { x: 6, up: 47, z: 27 } },
+  },
+  // the trombone's slide pushed with the right hand, the left holding it by the bell's pipe
+  trombone: {
+    right: { elbow: { x: -20, up: 32, z: 18 }, hand: { x: 1, up: 47.5, z: 39 } },
+    left: { elbow: { x: 20, up: 42, z: 6 }, hand: { x: 7, up: 59, z: 16 } },
+  },
+  // the tenor horn and the tuba: the right hand's fingers on the valves' levers, the left round their slides
   tenorHorn: {
-    right: { elbow: { x: -19, up: 38, z: 12 }, hand: { x: 2, up: 44, z: 26 } },
-    left: { elbow: { x: 20, up: 38, z: 14 }, hand: { x: 14, up: 46, z: 24 } },
+    right: { elbow: { x: -19, up: 32, z: 14 }, hand: { x: 0.5, up: 41, z: 29 } },
+    left: { elbow: { x: 22, up: 34, z: 12 }, hand: { x: 12, up: 40, z: 25 } },
   },
   tuba: {
-    right: { elbow: { x: -19, up: 40, z: 16 }, hand: { x: 0, up: 48, z: 30 } },
-    left: { elbow: { x: 22, up: 42, z: 18 }, hand: { x: 20, up: 48, z: 28 } },
+    right: { elbow: { x: -19, up: 32, z: 16 }, hand: { x: 0.5, up: 39, z: 31 } },
+    left: { elbow: { x: 24, up: 34, z: 14 }, hand: { x: 16, up: 42, z: 28 } },
   },
 };
 
@@ -475,7 +496,7 @@ function instrument(kind: Kind, name: string): BoxPart[] {
   const n = `${name}-instrument`;
   const lathe = (
     part: string,
-    axis: "y" | "z",
+    axis: "x" | "y" | "z",
     from: Vec3,
     profile: readonly { r: number; along: number }[],
   ): BoxPart => ({
@@ -496,121 +517,55 @@ function instrument(kind: Kind, name: string): BoxPart[] {
   });
   const valves = (v: { up: number; z: number; w: number; h: number; d: number }): BoxPart =>
     block(`${n}-valves`, "brass", seated(0, v.up - v.h / 2, v.z), { w: v.w, h: v.h, d: v.d });
-  const { flute, clarinet, saxophone, trumpet, flugelhorn, tenorHorn, tuba } = INSTRUMENT;
+  const { trumpet, horn } = INSTRUMENT;
   switch (kind) {
-    case "flute":
-      return [pipe("body", "chrome", flute.r, [at(flute.from), at(flute.to)])];
-    case "clarinet":
+    case "trumpet": {
+      const end = seated(0, trumpet.end.up, trumpet.end.z);
       return [
-        pipe("body", "black", clarinet.r, [mouth, seated(0, clarinet.end.up, clarinet.end.z)]),
-        ellipsoid(
-          `${n}-bell`,
-          "black",
-          seated(0, clarinet.end.up - clarinet.bell, clarinet.end.z),
-          clarinet.bell,
-          clarinet.bell,
-        ),
+        pipe("body", "brass", trumpet.r, [mouth, seated(0, trumpet.valves.up, trumpet.valves.z), end]),
+        valves(trumpet.valves),
+        lathe("bell", "z", end, trumpet.bell),
       ];
-    case "saxophone":
-    case "baritoneSax": {
-      const { neck, body, lower, bow, bell, keys, baritone } = saxophone;
-      // the baritone's the same, only bigger (from the mouth on) and beside the leg
-      const scale = kind === "baritoneSax" ? baritone.scale : 1;
-      const aside = kind === "baritoneSax" ? baritone.aside : 0;
-      const sax = (q: SeatedPoint): Vec3 => {
-        const p = at(q);
+    }
+    case "horn": {
+      // the coil slanted before the chest (as the one from its file), the bell opening backwards beside the thigh
+      const { coil, bell } = horn;
+      const middle = at(coil);
+      const ring = Array.from({ length: coil.points + 1 }, (_, k) => {
+        const angle = (k / coil.points) * 2 * Math.PI;
+        const [a, b] = [coil.r * Math.cos(angle), coil.r * Math.sin(angle)];
         return {
-          x: mouth.x + (p.x - mouth.x) * scale + aside,
-          y: mouth.y + (p.y - mouth.y) * scale,
-          z: mouth.z + (p.z - mouth.z) * scale,
+          x: middle.x + a * coil.across.x + b * coil.along.x,
+          y: middle.y + a * coil.across.y + b * coil.along.y,
+          z: middle.z + a * coil.across.z + b * coil.along.z,
         };
-      };
-      const top = sax(neck.end);
-      const bottom = sax(body.to);
+      });
+      const narrow = bell.profile[bell.profile.length - 1].along;
       return [
-        pipe("neck", "brass", neck.r * scale, [mouth, sax(neck.bend), top]),
-        pipe("body", "brass", body.r * scale, [top, bottom]),
-        pipe("lower", "brass", lower.r * scale, [bottom, sax(lower.to)]),
-        pipe("bow", "brass", bow.r * scale, [sax(lower.to), sax(bow.mid), sax(bow.to)]),
-        lathe(
-          "bell",
-          "y",
-          sax(bow.to),
-          bell.map((q) => ({ r: q.r * scale, along: q.along * scale })),
-        ),
-        // its keys down the body's front
-        ...Array.from({ length: keys.count }, (_, k): BoxPart => {
-          const f = (k + 1) / (keys.count + 1);
-          return {
-            kind: "cylinder",
-            name: `${n}-key-${k + 1}`,
-            material: "chrome",
-            axis: "z",
-            radius: keys.r,
-            length: keys.t,
-            position: {
-              x: top.x + (bottom.x - top.x) * f,
-              y: top.y + (bottom.y - top.y) * f,
-              z: top.z + (bottom.z - top.z) * f + body.r * scale + keys.t / 2,
-            },
-          };
-        }),
-      ];
-    }
-    case "trumpet":
-    case "flugelhorn": {
-      const horn = kind === "trumpet" ? trumpet : flugelhorn;
-      const end = seated(0, horn.end.up, horn.end.z);
-      return [
-        pipe("body", "brass", horn.r, [mouth, seated(0, horn.valves.up, horn.valves.z), end]),
+        pipe("coil", "brass", horn.r, ring),
+        pipe("mouth-pipe", "brass", INSTRUMENT.mouthPipe, [mouth, ring[0]]),
+        pipe("bell-pipe", "brass", horn.r, [ring[coil.points / 2], seated(bell.x, bell.up, bell.z + narrow)]),
+        lathe("bell", "z", at(bell), bell.profile),
         valves(horn.valves),
-        lathe("bell", "z", end, horn.bell),
       ];
     }
-    default: {
-      const big = kind === "tenorHorn" ? tenorHorn : tuba;
-      return [
-        lathe("body", "y", seated(big.x, big.from, big.z), [{ r: 0, along: 0 }, ...big.profile]),
-        pipe("mouth-pipe", "brass", INSTRUMENT.mouthPipe, [
-          mouth,
-          seated(big.x / 2, big.pipe.up, big.pipe.z),
-          seated(big.x, big.pipe.end, big.z),
-        ]),
-        valves(big.valves),
-      ];
-    }
+    default:
+      return drawnInstrument(kind, n, at, INSTRUMENT.mouth);
   }
 }
 
 /**
- * The instruments' measures (cm, above the seat and forward): the `mouth`
- * (where they are played); the flute held out to the right `from` and `to`;
- * the clarinet (`r` round to its `end`, a `bell`); the saxophone (its
- * `neck`, `body`, `lower` body, the `bow` at the bottom, the `bell` turned
- * up, `keys` down its front; the `baritone` one bigger); the trumpet and the flugelhorn (their
- * `valves`, their `bell`s: radius `r` at `along`); the tenor horn and the tuba
- * (upright, `x` beside the middle, their `profile` (radius `r` at height
- * `along`) from `from` up, the mouthPipe from the mouth via `pipe`).
+ * The measures of the instruments not drawn elsewhere (cm, above the seat and
+ * forward): the `mouth` (where they are played); the trumpet (its `valves`,
+ * its `bell`: radius `r` at `along`); the horn (its `coil` of `r` round its
+ * middle drawn with so many `points`, in the plane of the ways `across` (to
+ * where the mouth pipe joins it) and `along`; the `bell`'s rim's middle, it
+ * opening backwards, its narrow end towards +z). The others in the band's
+ * instruments.
  */
 const INSTRUMENT = {
   mouth: { x: 0, up: 64, z: 9 },
   mouthPipe: 0.8,
-  flute: { r: 1, from: { x: 8, up: 65, z: 10 }, to: { x: -58, up: 62, z: 13 } },
-  clarinet: { r: 1.4, end: { up: 30, z: 30 }, bell: 3 },
-  saxophone: {
-    neck: { r: 0.9, bend: { x: 0, up: 60, z: 14 }, end: { x: 2, up: 56, z: 16 } },
-    body: { r: 1.8, to: { x: 4, up: 30, z: 19 } },
-    lower: { r: 2.4, to: { x: 5, up: 18, z: 19 } },
-    bow: { r: 2.8, mid: { x: 9, up: 11, z: 19 }, to: { x: 13, up: 16, z: 18 } },
-    bell: [
-      { r: 3, along: 0 },
-      { r: 4, along: 6 },
-      { r: 6.5, along: 11 },
-    ],
-    keys: { count: 6, r: 1.1, t: 0.6 },
-    // the baritone saxophone: `scale` times as big, `aside` beside the leg
-    baritone: { scale: 1.6, aside: 8 },
-  },
   trumpet: {
     r: 0.9,
     end: { up: 63, z: 38 },
@@ -620,78 +575,77 @@ const INSTRUMENT = {
       { r: 6, along: 10 },
     ],
   },
-  flugelhorn: {
-    r: 1,
-    end: { up: 58, z: 32 },
-    valves: { up: 60, z: 22, w: 3, h: 7, d: 4 },
-    bell: [
-      { r: 1.2, along: 0 },
-      { r: 3, along: 8 },
-      { r: 8.5, along: 16 },
-    ],
-  },
-  tenorHorn: {
-    x: 8,
-    from: 20,
-    z: 22,
-    profile: [
-      { r: 4, along: 0 },
-      { r: 6, along: 12 },
-      { r: 8, along: 24 },
-      { r: 13, along: 36 },
-    ],
-    pipe: { up: 60, z: 14, end: 50 },
-    valves: { up: 44, z: 30, w: 3, h: 8, d: 4 },
-  },
-  tuba: {
-    x: 10,
-    from: 0,
-    z: 28,
-    profile: [
-      { r: 12, along: 0 },
-      { r: 10, along: 35 },
-      { r: 15, along: 62 },
-      { r: 27, along: 86 },
-    ],
-    pipe: { up: 58, z: 14, end: 50 },
-    valves: { up: 50, z: 42, w: 4, h: 10, d: 5 },
+  horn: {
+    r: 1.1,
+    coil: {
+      x: -0.3,
+      up: 45.8,
+      z: 20,
+      r: 15,
+      points: 16,
+      across: { x: -0.196, y: 0.774, z: -0.602 },
+      along: { x: 0.649, y: 0.562, z: 0.513 },
+    },
+    valves: { up: 49, z: 20, w: 3, h: 6, d: 4 },
+    bell: {
+      x: -24.7,
+      up: 23.6,
+      z: 4.7,
+      profile: [
+        { r: 15, along: 0 },
+        { r: 6, along: 7 },
+        { r: 1.5, along: 20 },
+      ],
+    },
   },
 };
+
+/** A player of the band drawn from simple shapes, facing +z: their body (with the arms) and what they hold. */
+interface Drawn {
+  /** Their body and arms. */
+  parts: BoxPart[];
+  /** What they hold: the instrument, sticks, mallets, cymbals or baton. */
+  held: BoxPart[];
+}
 
 /**
  * A musician of the band sitting on a chair, facing +z, playing.
  *
  * @param kind - the instrument
- * @returns its parts
+ * @returns them
  */
-function musician(kind: Kind): BoxPart[] {
+function musician(kind: Kind): Drawn {
   const name = `musician-${kind}`;
   const { right, left } = PLAYING[kind];
-  return [
-    ...seatedLegs(name, BAND_LOOK),
-    ...upperBody(name, BAND_LOOK, FESTIVAL_FLOOR + FIGURE.seat, [
-      [at(right.elbow), at(right.hand)],
-      [at(left.elbow), at(left.hand)],
-    ]),
-    ...instrument(kind, name),
-  ];
+  return {
+    parts: [
+      ...seatedLegs(name, BAND_LOOK),
+      ...upperBody(name, BAND_LOOK, FESTIVAL_FLOOR + FIGURE.seat, [
+        [at(right.elbow), at(right.hand)],
+        [at(left.elbow), at(left.hand)],
+      ]),
+    ],
+    held: instrument(kind, name),
+  };
 }
 
 /**
  * The drummer sitting on his stool at the kit, facing +z: his sticks on the
  * snare and towards the hi-hat (on his right).
  *
- * @returns his parts
+ * @returns him
  */
-function drummer(): BoxPart[] {
+function drummer(): Drawn {
   const { right, left, stick } = DRUMMER;
-  return [
-    ...seatedLegs("drummer", BAND_LOOK),
-    ...upperBody("drummer", BAND_LOOK, FESTIVAL_FLOOR + FIGURE.seat, [
-      [at(right.elbow), at(right.hand)],
-      [at(left.elbow), at(left.hand)],
-    ]),
-    ...[right, left].map((arm, k): BoxPart => ({
+  return {
+    parts: [
+      ...seatedLegs("drummer", BAND_LOOK),
+      ...upperBody("drummer", BAND_LOOK, FESTIVAL_FLOOR + FIGURE.seat, [
+        [at(right.elbow), at(right.hand)],
+        [at(left.elbow), at(left.hand)],
+      ]),
+    ],
+    held: [right, left].map((arm, k): BoxPart => ({
       kind: "tube",
       name: `drummer-stick-${k + 1}`,
       material: "beechWood",
@@ -699,90 +653,15 @@ function drummer(): BoxPart[] {
       points: [at(arm.hand), at(arm.tip)],
       position: ORIGIN,
     })),
-  ];
+  };
 }
 
 /** The drummer's arms (the right towards the hi-hat, the left on the snare) and his sticks' `tip`s, `stick` round. */
 const DRUMMER = {
-  right: { elbow: { x: -20, up: 10, z: 14 }, hand: { x: -32, up: 16, z: 38 }, tip: { x: -50, up: 30, z: 52 } },
-  left: { elbow: { x: 20, up: 10, z: 14 }, hand: { x: -14, up: 16, z: 40 }, tip: { x: -28, up: 19, z: 52 } },
+  right: { elbow: { x: -24, up: 22, z: 10 }, hand: { x: -26, up: 32, z: 28 }, tip: { x: -50, up: 40, z: 48 } },
+  left: { elbow: { x: 16, up: 22, z: 12 }, hand: { x: -8, up: 30, z: 30 }, tip: { x: -28, up: 20, z: 44 } },
   stick: 0.6,
 };
-
-/**
- * The timpanist standing behind the timpani, facing +z, a mallet in each hand
- * over its head.
- *
- * @returns his parts
- */
-function timpanist(): BoxPart[] {
-  const { elbow, hand, tip, mallet, felt } = TIMPANIST;
-  const point = (q: StandingPoint, side: number): Vec3 => ({ x: side * q.x, y: FESTIVAL_FLOOR + q.up, z: q.z });
-  return [
-    ...standingLegs("timpanist", BAND_LOOK),
-    ...upperBody(
-      "timpanist",
-      BAND_LOOK,
-      STANDING_BASE,
-      [-1, 1].map((side): Arm => [point(elbow, side), point(hand, side)]),
-    ),
-    ...[-1, 1].flatMap((side, k): BoxPart[] => [
-      {
-        kind: "tube",
-        name: `timpanist-mallet-${k + 1}`,
-        material: "beechWood",
-        radius: mallet,
-        points: [point(hand, side), point(tip, side)],
-        position: ORIGIN,
-      },
-      ellipsoid(
-        `timpanist-felt-${k + 1}`,
-        "sumupWhite",
-        { ...point(tip, side), y: point(tip, side).y - felt },
-        felt,
-        2 * felt,
-      ),
-    ]),
-  ];
-}
-
-/** The timpanist's arms (`x` out, `up` above the floor, `z` forward), his mallets (to their `tip`, `mallet` round, a `felt` head). */
-const TIMPANIST = {
-  elbow: { x: 20, up: 112, z: 12 },
-  hand: { x: 14, up: 98, z: 34 },
-  tip: { x: 12, up: 92, z: 52 },
-  mallet: 0.6,
-  felt: 2.2,
-};
-
-/**
- * The conductor standing, facing +z, dressed like the band, his arms
- * raised, the baton in his right hand.
- *
- * @returns his parts
- */
-function conductor(): BoxPart[] {
-  // dressed like the band
-  const look: Look = { ...BAND_LOOK, hair: "hairGrey" };
-  const { right, left, baton } = CONDUCTOR;
-  const at = (q: StandingPoint): Vec3 => ({ x: q.x, y: FESTIVAL_FLOOR + q.up, z: q.z });
-  const hand = at(right.hand);
-  return [
-    ...standingLegs("conductor", look),
-    ...upperBody("conductor", look, STANDING_BASE, [
-      [at(right.elbow), hand],
-      [at(left.elbow), at(left.hand)],
-    ]),
-    {
-      kind: "tube",
-      name: "conductor-baton",
-      material: "sumupWhite",
-      radius: baton.r,
-      points: [hand, at(baton.tip)],
-      position: ORIGIN,
-    },
-  ];
-}
 
 /** A point of a standing person: `x` across, `up` above the floor, `z` forward. */
 interface StandingPoint {
@@ -794,7 +673,171 @@ interface StandingPoint {
   z: number;
 }
 
-/** The conductor's arms and his baton (`r` round, to its `tip`). */
+/**
+ * A player of the band standing, facing +z, dressed like the band.
+ *
+ * @param name - the start of their parts' names
+ * @param arms - the right and the left arm's elbow and hand
+ * @param look - what they wear (the band's uniform if not said)
+ * @returns their body
+ */
+function standingPlayer(
+  name: string,
+  arms: readonly { elbow: StandingPoint; hand: StandingPoint }[],
+  look: Look = BAND_LOOK,
+): BoxPart[] {
+  return [
+    ...standingLegs(name, look),
+    ...upperBody(
+      name,
+      look,
+      STANDING_BASE,
+      arms.map((arm): Arm => [standingPoint(arm.elbow, 1), standingPoint(arm.hand, 1)]),
+    ),
+  ];
+}
+
+/**
+ * The rattle's player standing, facing +z, holding the rattle upright before
+ * the belly in both hands (the right above the left).
+ *
+ * @returns him
+ */
+function rattlePlayer(): Drawn {
+  const { right, left, handle, head } = RATTLE;
+  const top = standingPoint(handle.to, 1);
+  return {
+    parts: standingPlayer("rattle-player", [right, left]),
+    held: [
+      {
+        kind: "tube",
+        name: "rattle-player-rattle",
+        material: "beechWood",
+        radius: handle.r,
+        points: [standingPoint(handle.from, 1), top],
+        position: ORIGIN,
+      },
+      ellipsoid("rattle-player-rattle-head", "leather", { ...top, y: top.y + head.h / 2 }, head.r, head.h),
+    ],
+  };
+}
+
+/** The rattle's player's arms, the rattle's `handle` (`r` round, `from` its end `to` its top) and its `head`. */
+const RATTLE = {
+  right: { elbow: { x: -20, up: 100, z: 4 }, hand: { x: -1, up: 104, z: 24 } },
+  left: { elbow: { x: 20, up: 94, z: 6 }, hand: { x: 1, up: 96, z: 24 } },
+  handle: { r: 1, from: { x: 0, up: 90, z: 24 }, to: { x: 0, up: 114, z: 25 } },
+  head: { r: 3.5, h: 7 },
+};
+
+/**
+ * The cymbal player standing, facing +z, the two cymbals upright before the
+ * chest, facing each other, a hand at each (holding it by its strap).
+ *
+ * @returns him
+ */
+function cymbalist(): Drawn {
+  const { right, left, plate } = CYMBALIST;
+  return {
+    parts: standingPlayer("cymbalist", [right, left]),
+    held: [right, left].flatMap((arm, k): BoxPart[] => {
+      // the plate just inside the hand, its dome towards the hand
+      const side = Math.sign(arm.hand.x);
+      const middle = standingPoint({ ...arm.hand, x: arm.hand.x - side * plate.inside }, 1);
+      return [
+        {
+          kind: "cylinder",
+          name: `cymbalist-cymbal-${k + 1}`,
+          material: "brass",
+          axis: "x",
+          radius: plate.r,
+          length: plate.t,
+          position: middle,
+        },
+        ellipsoid(
+          `cymbalist-dome-${k + 1}`,
+          "brass",
+          { ...middle, x: middle.x + (side * plate.t) / 2 },
+          plate.dome,
+          plate.dome,
+        ),
+      ];
+    }),
+  };
+}
+
+/** The cymbal player's arms and the cymbals (`r` round, `t` thick, a `dome` in the middle, `inside` the hands). */
+const CYMBALIST = {
+  right: { elbow: { x: -24, up: 108, z: 10 }, hand: { x: -12, up: 118, z: 42 } },
+  left: { elbow: { x: 24, up: 108, z: 10 }, hand: { x: 12, up: 118, z: 42 } },
+  plate: { r: 19, t: 0.8, dome: 3.5, inside: 5 },
+};
+
+/**
+ * The big drum's player standing behind it (the drum on its legs on the
+ * stage, its heads to the sides), facing +z: the left hand on its rim, the
+ * right beating its right head with the mallet.
+ *
+ * @returns him
+ */
+function bassDrummer(): Drawn {
+  const { right, left, mallet, behind } = BASS_DRUMMER;
+  const drum = sceneBounds("stage-big-drum");
+  const head = sceneBounds("stage-big-drum-head-1");
+  // the drum's middle as he sees it, the arms round it
+  const middle = { x: 0, up: (drum.min.y + drum.max.y) / 2 - sceneBounds("stage-deck").max.y, z: behind };
+  const round = (q: StandingPoint): StandingPoint => ({ x: middle.x + q.x, up: middle.up + q.up, z: middle.z + q.z });
+  const arms = [right, left].map((arm) => ({ elbow: round(arm.elbow), hand: round(arm.hand) }));
+  // the felt against the right head
+  const tip = standingPoint({ ...middle, x: head.min.x - (drum.min.x + drum.max.x) / 2 - mallet.felt }, 1);
+  return {
+    parts: standingPlayer("bass-drummer", arms),
+    held: [
+      {
+        kind: "tube",
+        name: "bass-drummer-mallet",
+        material: "beechWood",
+        radius: mallet.r,
+        points: [standingPoint(arms[0].hand, 1), tip],
+        position: ORIGIN,
+      },
+      ellipsoid("bass-drummer-felt", "sumupWhite", tip, mallet.felt, mallet.felt),
+    ],
+  };
+}
+
+/** The big drum's player: `behind` its middle; his arms (round its middle) and the mallet (`r` round, a `felt` head). */
+const BASS_DRUMMER = {
+  behind: 46,
+  right: { elbow: { x: -24, up: -8, z: -38 }, hand: { x: -30, up: 4, z: -6 } },
+  left: { elbow: { x: 22, up: 8, z: -36 }, hand: { x: 6, up: 30, z: -6 } },
+  mallet: { r: 0.8, felt: 3 },
+};
+
+/**
+ * The conductor standing, facing +z, dressed like the band, her arms
+ * raised, the baton in her right hand.
+ *
+ * @returns her
+ */
+function conductor(): Drawn {
+  const { right, left, baton } = CONDUCTOR;
+  return {
+    parts: standingPlayer("conductor", [right, left], { ...BAND_LOOK, hair: "hairDarkBlond" }),
+    held: [
+      {
+        kind: "tube",
+        name: "conductor-baton",
+        material: "sumupWhite",
+        radius: baton.r,
+        points: [standingPoint(right.hand, 1), standingPoint(baton.tip, 1)],
+        position: ORIGIN,
+      },
+    ],
+  };
+}
+
+/** The conductor's arms and her baton (`r` round, to its `tip`). */
 const CONDUCTOR: {
   right: { elbow: StandingPoint; hand: StandingPoint };
   left: { elbow: StandingPoint; hand: StandingPoint };
@@ -1146,16 +1189,224 @@ const DRUMMER_PLACE: Placement = (() => {
   };
 })();
 
-/** The timpanist: behind the timpani, facing the hall. */
-const TIMPANIST_PLACE: Placement = (() => {
+/**
+ * Those standing beside the drum kit, facing the hall: the rattle's player
+ * `rattle` beside the timpani (on the hall's right), the big drum's behind
+ * it, the cymbals' `cymbals` beside him (towards the hall's left).
+ */
+const PERCUSSION = { rattle: 45, cymbals: -110 };
+
+/** Where those standing beside the drum kit stand. */
+const PERCUSSION_PLACES: Record<"rattle" | "cymbals" | "bassDrum", Placement> = (() => {
   const kettle = sceneBounds("stage-timpani-kettle");
-  const deck = sceneBounds("stage-deck");
+  const drum = sceneBounds("stage-big-drum");
+  const y = sceneBounds("stage-deck").max.y - FESTIVAL_FLOOR;
+  const bassDrum = { x: (drum.min.x + drum.max.x) / 2, y, z: (drum.min.z + drum.max.z) / 2 - BASS_DRUMMER.behind };
   return {
-    x: (kettle.min.x + kettle.max.x) / 2,
-    y: deck.max.y - FESTIVAL_FLOOR,
-    z: kettle.min.z - HELPER.behind,
+    rattle: { x: kettle.max.x + PERCUSSION.rattle, y, z: (kettle.min.z + kettle.max.z) / 2 },
+    bassDrum,
+    cymbals: { ...bassDrum, x: bassDrum.x + PERCUSSION.cymbals },
   };
 })();
+
+/**
+ * The band's own uniform as worn in the files: the grey jacket over the red
+ * vest, the white shirt, the black cords with their silver clasp, black
+ * trousers and shoes; skin and lips (the face and hair are each player's).
+ */
+const BAND_DRESS: Readonly<Record<string, BoxMaterial>> = {
+  Skin: "skin",
+  Lips: "lips",
+  Eyes: "black",
+  Jacket: "uniform",
+  Vest: "vestRed",
+  Shirt: "sumupWhite",
+  Cord: "black",
+  Silver: "chrome",
+  Pants: "black",
+  Shoes: "black",
+  Socks: "black",
+};
+
+/**
+ * The band's players, each drawn from their own file: who, what they play
+ * (or do), their hair, brows and beard, and their glasses' frames (none: no
+ * glasses); in order, their seats among those of their instrument.
+ */
+const BAND_PLAYERS: readonly {
+  file: PersonFile;
+  kind: Role;
+  hair: BoxMaterial;
+  frame?: BoxMaterial;
+  pearl?: BoxMaterial;
+}[] = [
+  { file: "maren", kind: "flute", hair: "hairDarkBlond", frame: "black" },
+  { file: "monja", kind: "flute", hair: "hairDarkBlond", frame: "black", pearl: "sumupWhite" },
+  { file: "annalena", kind: "clarinet", hair: "hairLightBrown", frame: "brass" },
+  { file: "ina", kind: "clarinet", hair: "hairDarkBrown", frame: "brass" },
+  { file: "kathrin", kind: "clarinet", hair: "hairAuburn", frame: "black" },
+  { file: "luisa", kind: "clarinet", hair: "hairBlond", frame: "brass" },
+  { file: "stefan", kind: "clarinet", hair: "hairDarkBrown" },
+  { file: "alicia", kind: "saxophone", hair: "hairDarkBrown" },
+  { file: "elke", kind: "saxophone", hair: "hairBlond" },
+  { file: "eva", kind: "saxophone", hair: "hairDarkBrown" },
+  { file: "kim", kind: "saxophone", hair: "hairDarkBrown" },
+  { file: "pia", kind: "saxophone", hair: "hairCopper" },
+  { file: "steffenSax", kind: "saxophone", hair: "hairGrey", frame: "black" },
+  { file: "steffi", kind: "baritoneSax", hair: "hairAshBlond" },
+  { file: "dennis", kind: "trumpet", hair: "hairBrown" },
+  { file: "matthiasG", kind: "trumpet", hair: "hairGrey", frame: "chrome" },
+  { file: "matthiasW", kind: "trumpet", hair: "hairDarkBrown" },
+  { file: "maex", kind: "trumpet", hair: "hairGreyBrown" },
+  { file: "sofie", kind: "trumpet", hair: "hairAuburn" },
+  { file: "achim", kind: "flugelhorn", hair: "hairGreyBrown", frame: "black" },
+  { file: "andreas", kind: "flugelhorn", hair: "hairBrown", frame: "black" },
+  { file: "steffenFlugel", kind: "flugelhorn", hair: "hairGrey", frame: "black" },
+  { file: "timo", kind: "flugelhorn", hair: "hairDarkBrown" },
+  { file: "robin", kind: "horn", hair: "hairLightBrown" },
+  { file: "marcel", kind: "trombone", hair: "hairBrown", frame: "black" },
+  { file: "martin", kind: "trombone", hair: "hairDarkBrown", frame: "black" },
+  { file: "florian", kind: "tenorHorn", hair: "hairBrown" },
+  { file: "markusB", kind: "tenorHorn", hair: "hairDarkBrown", frame: "black" },
+  { file: "markusS", kind: "tenorHorn", hair: "hairDarkBrown", frame: "black" },
+  { file: "steffenTenor", kind: "tenorHorn", hair: "hairDarkBrown" },
+  { file: "guenter", kind: "tuba", hair: "hairBrown", frame: "black" },
+  { file: "hans", kind: "tuba", hair: "hairWhite" },
+  { file: "markus", kind: "tuba", hair: "hairDarkBrown", frame: "black" },
+  { file: "felix", kind: "drums", hair: "hairBrown" },
+  { file: "matthias", kind: "rattle", hair: "hairBrown", frame: "black" },
+  { file: "alexander", kind: "cymbals", hair: "hairDarkBrown", frame: "black" },
+  { file: "maxi", kind: "bassDrum", hair: "hairDarkBlond", frame: "black" },
+  { file: "dirigentin", kind: "conductor", hair: "hairDarkBlond" },
+];
+
+/** A player of the band drawn from their own file, sitting or standing at their place, playing. */
+export interface BandPlayer {
+  /** What they play (or do). */
+  kind: Role;
+  /** Where they are: their chair's, stool's or own place (turned as they face). */
+  at: Placement;
+  /** Sitting: the seat's top and the front of the chair's back (a stool has none); standing: none. */
+  sits?: { seat: number; back?: number };
+  /** Drawn so (from simple shapes) until their file is there; their arms holding what they play. */
+  parts: readonly BoxPart[];
+  /** What they hold: their instrument, sticks, mallets, cymbals or baton. */
+  held: readonly BoxPart[];
+  /** Where the instrument's mouthpiece is (none: they blow nothing). */
+  mouth?: Vec3;
+  /**
+   * Their instrument from a file (drawn instead of the simple one once it is there): its mouthpiece at the
+   * `mouth`, its bell's way `toward` a point.
+   */
+  instrumentFile?: { file: InstrumentFile; toward: Vec3 };
+  /** Their figure. */
+  figure: PersonFigure;
+}
+
+/**
+ * How a player of the band is drawn from simple shapes.
+ *
+ * @param kind - what they play (or do)
+ * @returns them
+ */
+function drawn(kind: Role): Drawn {
+  switch (kind) {
+    case "drums":
+      return drummer();
+    case "rattle":
+      return rattlePlayer();
+    case "cymbals":
+      return cymbalist();
+    case "bassDrum":
+      return bassDrummer();
+    case "conductor":
+      return conductor();
+    default:
+      return musician(kind);
+  }
+}
+
+/** The band's players drawn from their files: those who blow on the chairs, the others at their places. */
+export const FESTIVAL_MUSICIANS: readonly BandPlayer[] = (() => {
+  const chair = (name: string): ReturnType<typeof partBounds> => {
+    const found = sceneRepeat("stage-chair").parts.find((p) => p.name === name);
+    if (!found) throw new Error(`the stage's chairs have no ${name}`);
+    return partBounds(found);
+  };
+  const onChair = { seat: chair("stage-chair-seat").max.y, back: chair("stage-chair-back").max.z };
+  const stool = sceneBounds("stage-drums-throne-seat");
+  const places: Record<Role, readonly Placement[]> = {
+    ...MUSICIAN_SEATS,
+    drums: [DRUMMER_PLACE],
+    rattle: [PERCUSSION_PLACES.rattle],
+    cymbals: [PERCUSSION_PLACES.cymbals],
+    bassDrum: [PERCUSSION_PLACES.bassDrum],
+    conductor: [CONDUCTOR_PLACE],
+  };
+  const blows = (kind: Role): kind is Kind => (KINDS as readonly string[]).includes(kind);
+  return BAND_PLAYERS.map((player): BandPlayer => {
+    const { file, kind, hair, frame, pearl } = player;
+    const place = places[kind][BAND_PLAYERS.filter((p) => p.kind === kind).indexOf(player)];
+    const { parts, held } = drawn(kind);
+    const sits = blows(kind) ? onChair : kind === "drums" ? { seat: stool.max.y - place.y } : undefined;
+    return {
+      kind,
+      at: place,
+      ...(sits ? { sits } : {}),
+      parts,
+      held,
+      ...(blows(kind) ? { mouth: at(INSTRUMENT.mouth) } : {}),
+      // the trumpet and the horn from their files, pointing as the drawn ones: along the trumpet, to the horn's bell
+      ...(kind === "trumpet"
+        ? {
+            instrumentFile: { file: "trumpet", toward: seated(0, INSTRUMENT.trumpet.end.up, INSTRUMENT.trumpet.end.z) },
+          }
+        : {}),
+      ...(kind === "horn" ? { instrumentFile: { file: "horn", toward: at(INSTRUMENT.horn.bell) } } : {}),
+      figure: {
+        file,
+        dress: {
+          ...BAND_DRESS,
+          Hair: hair,
+          HairBase: hair,
+          Brows: hair,
+          Beard: hair,
+          ...(frame ? { Frame: frame } : {}),
+          ...(pearl ? { Pearl: pearl } : {}),
+        },
+      },
+    };
+  });
+})();
+
+/** How near (cm) the view must come to the band's places before its players are drawn from their files. */
+const BAND_SHARP_WITHIN = 1200;
+
+/** The corners of the box round the band's places. */
+const BAND_PLACES = (() => {
+  const places = FESTIVAL_MUSICIANS.map((m) => m.at);
+  const corner = (pick: (...values: number[]) => number): Vec3 => ({
+    x: pick(...places.map((q) => q.x)),
+    y: pick(...places.map((q) => q.y)),
+    z: pick(...places.map((q) => q.z)),
+  });
+  return { min: corner(Math.min), max: corner(Math.max) };
+})();
+
+/**
+ * Whether a point (the camera) is near enough to the band for its players
+ * to be drawn from their files (many and large: loaded only when looked at
+ * from near, until then they are drawn from simple shapes).
+ *
+ * @param p - the point
+ * @returns whether it is within {@link BAND_SHARP_WITHIN} of the players' places
+ */
+export function nearBand(p: Vec3): boolean {
+  const [x, y, z] = (["x", "y", "z"] as const).map((k) =>
+    Math.max(BAND_PLACES.min[k] - p[k], 0, p[k] - BAND_PLACES.max[k]),
+  );
+  return Math.hypot(x, y, z) < BAND_SHARP_WITHIN;
+}
 
 /** The people sitting and standing in the tent, each kind drawn once and repeated where they are. */
 export const FESTIVAL_PEOPLE_REPEATS: readonly FestivalRepeat[] = [
@@ -1164,10 +1415,6 @@ export const FESTIVAL_PEOPLE_REPEATS: readonly FestivalRepeat[] = [
     parts: guest(`guest-${k + 1}`, look),
     at: GUEST_SEATS.filter((s) => s.look === k).map(({ x, y, z, turn }) => ({ x, y, z, turn })),
   })),
-  ...KINDS.map((kind) => ({ name: `musician-${kind}`, parts: musician(kind), at: MUSICIAN_SEATS[kind] })),
-  { name: "conductor", parts: conductor(), at: [CONDUCTOR_PLACE] },
-  { name: "drummer", parts: drummer(), at: [DRUMMER_PLACE] },
-  { name: "timpanist", parts: timpanist(), at: [TIMPANIST_PLACE] },
   ...(["beer", "cola", "spezi", "apple"] as const).map((kind) => ({
     name: `guest-drink-${kind}`,
     parts: drink(`guest-drink-${kind}`, kind, ORIGIN),

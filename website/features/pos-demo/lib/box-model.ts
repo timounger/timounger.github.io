@@ -131,7 +131,13 @@ export type BoxMaterial =
   | "hairBrown"
   | "browBrown"
   | "sneakerGrey"
-  | "lensBlue";
+  | "lensBlue"
+  | "hairDarkBlond"
+  | "hairDarkBrown"
+  | "hairCopper"
+  | "hairAshBlond"
+  | "hairGreyBrown"
+  | "hairWhite";
 
 /** A point or size along the three axes. */
 export interface Vec3 {
@@ -237,6 +243,12 @@ interface TubePart {
   points: Vec3[];
   /** Offset of the points. */
   position: Vec3;
+  /** Its radius at each of the points instead (an instrument's widening tube, its bell). */
+  radii?: number[];
+  /** Drawn hollow with this wall (an open bell, seen into). */
+  wall?: number;
+  /** Segments along its path and round it (fewer for the many small tubes of the band's instruments). */
+  segments?: { along: number; round: number };
 }
 
 /** A turned part: a side profile revolved round an axis along z, x or upright along y (the mains plug, a head). */
@@ -5331,8 +5343,8 @@ export function partBounds(part: BoxPart): Bounds {
     return { min: { x: x - r, y: y - r, z: z + from }, max: { x: x + r, y: y + r, z: z + to } };
   }
   if (part.kind === "tube") {
-    // The smooth path stays close to its points: their box, widened by the radius
-    const r = part.radius;
+    // The smooth path stays close to its points: their box, widened by the (largest) radius
+    const r = Math.max(part.radius, ...(part.radii ?? []));
     return {
       min: {
         x: x + Math.min(...part.points.map((p) => p.x)) - r,

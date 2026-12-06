@@ -177,7 +177,8 @@ const BINDER = { step: 500, w: 20.2, d: 12.2 };
  * thick) crosses the roof's end fields; the second and the last but one
  * field of both side walls are open as entrances, their canvas drawn aside and
  * gathered at both edges (`gathered`: round at its `foot`, tied in to its
- * `waist` at `tie`, full at the `top`), every other field has an arched window (`window`: `w` wide, `h` high to the arch's top,
+ * `waist` at `tie`, full at the `top`), every other field of the right one (towards the road) has an arched window
+ * (`window`: `w` wide, `h` high to the arch's top,
  * from `sill` above the floor, a cross of `bar` thick bars).
  */
 const TENT = {
@@ -312,7 +313,7 @@ function outOfTrailer(p: Vec3): Vec3 {
  *   apart);
  * - `stage`: at the far end, from `fromEnd` to `toEnd` (from the end wall)
  *   and from `fromSide` to `toSide` (from the side wall), 10 m deep, `h`
- *   high, with a stair at each side, two speakers, a microphone stand, the
+ *   high, with a stair at each side, two speakers, the conductor's music stand, the
  *   orchestra's chairs round the conductor's podium (`orchestra`), a flower
  *   bed at each side of its front edge (`flowers`), a drum kit at the back
  *   (`drums`) and a little linden
@@ -523,7 +524,19 @@ const LAYOUT = {
     // a wide stair at each side, where the tent's side is open: `count` steps, each `h` high and `d` deep, `w` wide
     step: { w: 200, h: 25, d: 30, count: 4 },
     speaker: { w: 50, h: 90, d: 45, in: 140, back: 40 },
-    mic: { r: 1, h: 150, ball: 2.5, back: 80 },
+    // the conductor's music stand on the deck, `before` her podium's middle towards the band: three `legs`
+    // (`out` from its foot, joining the post `lift` up), the post `r` round up to the desk's middle `h` high,
+    // the black desk (`w` × `h`, `t` thick, leaning back by `lean`) facing her, its `ledge` at the bottom, the
+    // white `score` on it
+    musicStand: {
+      before: 60,
+      h: 112,
+      r: 1,
+      legs: { count: 3, out: 28, lift: 10, r: 0.8 },
+      desk: { w: 50, h: 36, t: 0.8, lean: 0.5 },
+      ledge: { h: 3, d: 3 },
+      score: { w: 42, h: 30, t: 0.2 },
+    },
     // a flower bed at the front edge on the left and on the right: a wooden box (`w` × `d`, `h` high), `in`
     // from the stage's side and `from` its front edge, soil on it, `leaves` (mounds) and `flower`s on them
     flowers: {
@@ -537,13 +550,16 @@ const LAYOUT = {
       flower: { count: 8, r: 3, up: 8, apart: 6, looks: ["tagRed", "pennantYellow", "sumupWhite"] as BoxMaterial[] },
     },
     // the drum kit at the back, in the middle, `from` the back edge (to the kit's middle): the drummer's stool
-    // behind it, the bass drum on its side facing the hall, two toms on it, the snare and the hi-hat on the
-    // left, the floor tom on the right, two cymbals over them (all sizes in cm)
+    // behind it, two toms on their stand before it (their bottoms `up` high, `z` forward), the snare and the
+    // hi-hat on the left, the floor tom on the right, two cymbals over them (all sizes in cm); beside it on the
+    // left the big drum upright on its legs (`x`, `z` from the kit's middle, its middle `up` high, `r` round,
+    // `w` wide, its heads within a `rim`; four `leg`s round, at either end, `spread` of its radius before and
+    // behind its bottom)
     drums: {
       from: 150,
       throne: { r: 18, t: 8, h: 46, leg: 2, back: 70 },
-      bass: { r: 28, d: 40, head: 1, front: 10 },
-      tom: { r: 12, h: 14, apart: 14, up: 6, front: 5 },
+      tom: { r: 12, h: 14, apart: 14, up: 62, z: 5 },
+      bigDrum: { x: -150, z: 20, up: 104, r: 29, w: 34, head: 0.6, rim: 1.5, spread: 0.5, leg: 1.2 },
       snare: { r: 18, h: 14, top: 64, x: -35, z: -30 },
       floorTom: { r: 22, h: 40, lift: 12, legs: 3, x: 40, z: -25 },
       hiHat: { r: 18, t: 0.6, top: 88, gap: 1.5, x: -65, z: -15 },
@@ -571,18 +587,19 @@ const LAYOUT = {
       },
     },
     // the orchestra's chairs in arcs round the conductor's podium (`from` behind the front edge), each arc
-    // `r` round with `count` chairs, spread `spread` (in parts of a turn) to either side
+    // `r` round with `count` chairs, `apart` from each other along it; the rows wide apart, room for the
+    // music stands between them
     orchestra: {
       from: 130,
-      spread: 0.18,
+      apart: 70,
       rows: [
         { r: 200, count: 7 },
-        { r: 300, count: 11 },
-        { r: 400, count: 14 },
-        { r: 500, count: 17 },
+        { r: 330, count: 11 },
+        { r: 460, count: 14 },
+        { r: 590, count: 17 },
       ],
       podium: { w: 60, h: 15, d: 60 },
-      chair: { w: 42, d: 42, seat: 46, t: 3, leg: 1.8, back: { h: 38, t: 2, low: 16 } },
+      chair: { w: 42, d: 42, seat: 42, t: 3, leg: 1.8, back: { h: 38, t: 2, low: 16 } },
     },
     // a little linden tree at each corner, `inset` from it: a short trunk, from it leafy branches like a
     // bunch of cut linden boughs (each from `from` up the trunk, `angle` in parts of a turn, reaching `out`
@@ -638,8 +655,9 @@ const MUG = {
 };
 
 /**
- * The lit emergency exit signs over the exits by the counter: hanging from
- * the first purlin up the roof from the side wall, over the exit's field,
+ * The lit emergency exit signs over the two exits on the chicken grill's
+ * side (the one by the counter, the one by the stage): hanging from the
+ * first purlin up the roof from the side wall, over the exit's field,
  * across it, their lit face (`print` thick) towards the tent's middle; `w`
  * wide, `h` high, `d` deep, `hang` below the purlin on two wires (`wire`
  * thick, `inset` from the sign's ends).
@@ -655,15 +673,18 @@ function exitSigns(): BoxPart[] {
   const { w, h, d, hang, wire, inset, print } = EXIT_SIGN;
   const { binder, slopePurlin } = TENT;
   const mid = TENT_MIDDLE.x;
-  const z = TENT.end - (OPEN_FIELDS[0] + 1 / 2) * binder.step;
+  // on the right, the chicken grill's side
+  const eave = TENT.side + TENT.w - binder.w / 2;
+  const inward = -1;
+  // the first purlin up the roof from the wall
+  const x = eave + (mid - eave) / (TENT.slopePurlins + 1);
+  const under = FESTIVAL_FLOOR + roofHeight(x) - binder.w - slopePurlin;
+  const top = under - hang;
   return [
-    { side: "left", eave: TENT.side + binder.w / 2, inward: 1 },
-    { side: "right", eave: TENT.side + TENT.w - binder.w / 2, inward: -1 },
-  ].flatMap(({ side, eave, inward }): BoxPart[] => {
-    // the first purlin up the roof from the wall
-    const x = eave + (mid - eave) / (TENT.slopePurlins + 1);
-    const under = FESTIVAL_FLOOR + roofHeight(x) - binder.w - slopePurlin;
-    const top = under - hang;
+    { side: "counter", field: OPEN_FIELDS[0] },
+    { side: "stage", field: OPEN_FIELDS[1] },
+  ].flatMap(({ side, field }): BoxPart[] => {
+    const z = TENT.end - (field + 1 / 2) * binder.step;
     const middle = { x, y: top - h / 2, z };
     return [
       block(`exit-sign-${side}`, "sumupWhite", middle, { w: d, h, d: w }),
@@ -1962,8 +1983,9 @@ function tentFrame(): BoxPart[] {
 }
 
 /**
- * The arched windows in the side walls, one in the middle of every field,
- * with a cross of bars.
+ * The arched windows in the right side wall (towards the road; the left one,
+ * towards the site trailer, is plain canvas), one in the middle of every
+ * field, with a cross of bars.
  *
  * @returns their parts
  */
@@ -1976,10 +1998,10 @@ function tentWindows(): BoxPart[] {
     return { dz: r * Math.cos(angle), dy: straight + r * Math.sin(angle) };
   });
   return Array.from({ length: FIELDS }, (_, k) => TENT.end - (k + 1 / 2) * binder.step).flatMap((z, k) =>
-    [TENT.side, TENT.side + TENT.w].flatMap((x, s): BoxPart[] => {
+    [TENT.side + TENT.w].flatMap((x): BoxPart[] => {
       // none in the open fields, nor in the end fields (their walls are braced)
       if (OPEN_FIELDS.includes(k) || k === 0 || k === FIELDS - 1) return [];
-      const name = `tent-window-${k}-${s === 0 ? "left" : "right"}`;
+      const name = `tent-window-${k}-right`;
       const bottom = FESTIVAL_FLOOR + win.sill;
       return [
         {
@@ -3538,12 +3560,12 @@ function woodenBar(): BoxPart[] {
 
 /**
  * The stage at the far end: the deck, stairs at its front, two speakers and
- * a microphone stand.
+ * the conductor's music stand.
  *
  * @returns its parts
  */
 function stage(): BoxPart[] {
-  const { fromEnd, toEnd, fromSide, toSide, h, step, speaker, mic, linden } = LAYOUT.stage;
+  const { fromEnd, toEnd, fromSide, toSide, h, step, speaker, musicStand: musicStandSpot, linden } = LAYOUT.stage;
   const front = TENT.end - fromEnd;
   const back = TENT.end - toEnd;
   const left = TENT.side + fromSide;
@@ -3582,8 +3604,7 @@ function stage(): BoxPart[] {
     ...[left + speaker.in, right - speaker.in].map((x, i) =>
       block(`stage-speaker-${i + 1}`, "black", { x, y: deck + speaker.h / 2, z: front - speaker.back }, speaker),
     ),
-    post("stage-mic-stand", "chrome", { x: middle, z: front - mic.back }, deck, deck + mic.h, mic.r),
-    ellipsoid("stage-mic", "black", { x: middle, y: deck + mic.h, z: front - mic.back }, mic.ball, 2 * mic.ball),
+    ...musicStand({ x: middle, y: deck, z: front - LAYOUT.stage.orchestra.from - musicStandSpot.before }),
     // the conductor's podium in front of the orchestra (its chairs: see FESTIVAL_REPEATS)
     block(
       "stage-podium",
@@ -3678,15 +3699,15 @@ function flowerBed(side: string, x: number, deck: number, front: number): BoxPar
 
 /**
  * The drum kit at the back of the stage (see {@link LAYOUT}): the drummer's
- * stool, the bass drum on its side facing the hall with two toms on it, the
- * snare and the hi-hat on the left, the floor tom on three legs on the right,
- * two cymbals on stands.
+ * stool, two toms on their stand, the snare and the hi-hat on the left, the
+ * floor tom on three legs on the right, two cymbals on stands; beside it the
+ * big drum upright on its legs.
  *
  * @param at - the kit's middle on the stage
  * @returns its parts
  */
 function drumKit(at: Vec3): BoxPart[] {
-  const { throne, bass, tom, snare, floorTom, hiHat, cymbals, stand } = LAYOUT.stage.drums;
+  const { throne, tom, snare, floorTom, hiHat, cymbals, stand, bigDrum } = LAYOUT.stage.drums;
   const name = (part: string): string => `stage-drums-${part}`;
   const drum = (part: string, r: number, h: number, middle: Vec3): BoxPart => ({
     kind: "cylinder",
@@ -3706,8 +3727,8 @@ function drumKit(at: Vec3): BoxPart[] {
     length: t,
     position: middle,
   });
-  const bassZ = at.z + bass.front;
   const floorTomAt = { x: at.x + floorTom.x, z: at.z + floorTom.z };
+  const big = { x: at.x + bigDrum.x, y: at.y + bigDrum.up, z: at.z + bigDrum.z };
   return [
     // the stool behind the kit
     post(name("throne"), "chrome", { x: at.x, z: at.z - throne.back }, at.y, at.y + throne.h - throne.t, throne.leg),
@@ -3720,30 +3741,13 @@ function drumKit(at: Vec3): BoxPart[] {
       length: throne.t,
       position: { x: at.x, y: at.y + throne.h - throne.t / 2, z: at.z - throne.back },
     },
-    // the bass drum, its front head towards the hall
-    {
-      kind: "cylinder",
-      name: name("bass"),
-      material: "tagRed",
-      axis: "z",
-      radius: bass.r,
-      length: bass.d,
-      position: { x: at.x, y: at.y + bass.r, z: bassZ },
-    },
-    {
-      kind: "cylinder",
-      name: name("bass-head"),
-      material: "sumupWhite",
-      axis: "z",
-      radius: bass.r - bass.head,
-      length: bass.head,
-      position: { x: at.x, y: at.y + bass.r, z: bassZ + bass.d / 2 + bass.head / 2 },
-    },
+    // the toms on their stand
+    post(name("tom-stand"), "chrome", { x: at.x, z: at.z + tom.z }, at.y, at.y + tom.up, stand),
     ...[-1, 1].map((s, k) =>
       drum(`tom-${k + 1}`, tom.r, tom.h, {
         x: at.x + s * tom.apart,
-        y: at.y + 2 * bass.r + tom.up + tom.h / 2,
-        z: bassZ - tom.front,
+        y: at.y + tom.up + tom.h / 2,
+        z: at.z + tom.z,
       }),
     ),
     drum("snare", snare.r, snare.h, { x: at.x + snare.x, y: at.y + snare.top - snare.h / 2, z: at.z + snare.z }),
@@ -3786,6 +3790,99 @@ function drumKit(at: Vec3): BoxPart[] {
       post(name(`cymbal-${k + 1}-stand`), "chrome", { x: at.x + c.x, z: at.z + c.z }, at.y, at.y + c.top, stand),
       disc(`cymbal-${k + 1}`, c.r, c.t, { x: at.x + c.x, y: at.y + c.top, z: at.z + c.z }),
     ]),
+    // the big drum beside it, upright on its legs, its heads to the sides
+    {
+      kind: "cylinder",
+      name: "stage-big-drum",
+      material: "tagRed",
+      axis: "x",
+      radius: bigDrum.r,
+      length: bigDrum.w,
+      position: big,
+    },
+    ...[-1, 1].map((side, k): BoxPart => ({
+      kind: "cylinder",
+      name: `stage-big-drum-head-${k + 1}`,
+      material: "sumupWhite",
+      axis: "x",
+      radius: bigDrum.r - bigDrum.rim,
+      length: bigDrum.head,
+      position: { ...big, x: big.x + side * (bigDrum.w / 2 + bigDrum.head / 2) },
+    })),
+    // its legs up into its shell, at either end, before and behind its bottom
+    ...[-1, 1]
+      .flatMap((side) =>
+        [-1, 1].map((way) => ({
+          x: big.x + side * (bigDrum.w / 2 - bigDrum.rim),
+          z: big.z + way * bigDrum.spread * bigDrum.r,
+        })),
+      )
+      .map((foot, k) =>
+        post(
+          `stage-big-drum-leg-${k + 1}`,
+          "chrome",
+          foot,
+          at.y,
+          big.y - bigDrum.r * Math.sqrt(1 - bigDrum.spread ** 2) + bigDrum.rim,
+          bigDrum.leg,
+        ),
+      ),
+  ];
+}
+
+/**
+ * The conductor's music stand (see {@link LAYOUT}): on three legs, a post up
+ * to the desk leaning back, facing her (+z), the score on it.
+ *
+ * @param foot - where it stands on the stage
+ * @returns its parts
+ */
+function musicStand(foot: Vec3): BoxPart[] {
+  const { h, r, legs, desk, ledge, score } = LAYOUT.stage.musicStand;
+  const tilt = -desk.lean;
+  // the desk's way up and the way its face looks (towards the conductor, a little up)
+  const up = { y: Math.cos(tilt), z: Math.sin(tilt) };
+  const facing = { y: -Math.sin(tilt), z: Math.cos(tilt) };
+  const middle = { x: foot.x, y: foot.y + h, z: foot.z };
+  const off = (out: number, along = 0): Vec3 => ({
+    x: middle.x,
+    y: middle.y + facing.y * out + up.y * along,
+    z: middle.z + facing.z * out + up.z * along,
+  });
+  const plate = (name: string, material: BoxMaterial, at: Vec3, size: Size): BoxPart => ({
+    name,
+    material,
+    size,
+    position: at,
+    tilt,
+  });
+  return [
+    post("stage-music-stand-post", "black", foot, foot.y, middle.y, r),
+    ...Array.from({ length: legs.count }, (_, k): BoxPart => {
+      const angle = (k / legs.count) * 2 * Math.PI;
+      return {
+        kind: "tube",
+        name: `stage-music-stand-leg-${k + 1}`,
+        material: "black",
+        radius: legs.r,
+        points: [
+          { x: foot.x, y: foot.y + legs.lift, z: foot.z },
+          { x: foot.x + legs.out * Math.sin(angle), y: foot.y + legs.r, z: foot.z + legs.out * Math.cos(angle) },
+        ],
+        position: ORIGIN,
+      };
+    }),
+    plate("stage-music-stand-desk", "black", off(r + desk.t / 2), { w: desk.w, h: desk.h, d: desk.t }),
+    plate("stage-music-stand-ledge", "black", off(r + desk.t + ledge.d / 2, -desk.h / 2), {
+      w: desk.w,
+      h: ledge.h,
+      d: ledge.d,
+    }),
+    plate("stage-music-stand-score", "sumupWhite", off(r + desk.t + score.t / 2, ledge.h / 2), {
+      w: score.w,
+      h: score.h,
+      d: score.t,
+    }),
   ];
 }
 
@@ -3873,10 +3970,9 @@ function orchestraChair(): BoxPart[] {
 function orchestraSeats(): Placement[] {
   const { fromEnd, fromSide, toSide, h, orchestra } = LAYOUT.stage;
   const centre = { x: TENT.side + (fromSide + toSide) / 2, z: TENT.end - fromEnd - orchestra.from };
-  const spread = orchestra.spread * 2 * Math.PI;
   return orchestra.rows.flatMap((row) =>
     Array.from({ length: row.count }, (_, i) => {
-      const angle = -spread + (2 * spread * i) / (row.count - 1);
+      const angle = ((i - (row.count - 1) / 2) * orchestra.apart) / row.r;
       return {
         x: centre.x + row.r * Math.sin(angle),
         y: h,

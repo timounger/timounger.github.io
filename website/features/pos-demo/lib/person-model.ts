@@ -14,6 +14,44 @@ export const PERSON_FILES = {
   jenny: "/pos-demo/people/jenny.glb",
   roland: "/pos-demo/people/roland.glb",
   ute: "/pos-demo/people/ute.glb",
+  maren: "/pos-demo/people/maren.glb",
+  monja: "/pos-demo/people/monja.glb",
+  annalena: "/pos-demo/people/annalena.glb",
+  ina: "/pos-demo/people/ina.glb",
+  kathrin: "/pos-demo/people/kathrin.glb",
+  luisa: "/pos-demo/people/luisa.glb",
+  stefan: "/pos-demo/people/stefan.glb",
+  alicia: "/pos-demo/people/alicia.glb",
+  elke: "/pos-demo/people/elke.glb",
+  eva: "/pos-demo/people/eva.glb",
+  pia: "/pos-demo/people/pia.glb",
+  steffi: "/pos-demo/people/steffi.glb",
+  sofie: "/pos-demo/people/sofie.glb",
+  dirigentin: "/pos-demo/people/dirigentin.glb",
+  kim: "/pos-demo/people/kim.glb",
+  steffenSax: "/pos-demo/people/steffen-sax.glb",
+  achim: "/pos-demo/people/achim.glb",
+  andreas: "/pos-demo/people/andreas.glb",
+  steffenFlugel: "/pos-demo/people/steffen-flugel.glb",
+  timo: "/pos-demo/people/timo.glb",
+  robin: "/pos-demo/people/robin.glb",
+  marcel: "/pos-demo/people/marcel.glb",
+  martin: "/pos-demo/people/martin.glb",
+  alexander: "/pos-demo/people/alexander.glb",
+  felix: "/pos-demo/people/felix.glb",
+  matthias: "/pos-demo/people/matthias.glb",
+  maxi: "/pos-demo/people/maxi.glb",
+  florian: "/pos-demo/people/florian.glb",
+  markusB: "/pos-demo/people/markus-b.glb",
+  markusS: "/pos-demo/people/markus-s.glb",
+  steffenTenor: "/pos-demo/people/steffen-tenor.glb",
+  dennis: "/pos-demo/people/dennis.glb",
+  matthiasG: "/pos-demo/people/matthias-g.glb",
+  matthiasW: "/pos-demo/people/matthias-w.glb",
+  maex: "/pos-demo/people/maex.glb",
+  guenter: "/pos-demo/people/guenter.glb",
+  hans: "/pos-demo/people/hans.glb",
+  markus: "/pos-demo/people/markus.glb",
 } as const;
 
 /** Which of the files. */
@@ -24,7 +62,15 @@ export type PersonFile = keyof typeof PERSON_FILES;
  * the file's units) and `height` in the scene (cm); the `stride` (how far the
  * planted foot moves in one walk cycle, in the file's units; the same for
  * both); the `clips` played; the arms' `bones` (shoulder to wrist, the right
- * one at -x as the scene's figures), the head's top and a foot; the parts
+ * one at -x as the scene's figures), the fingers' tips (the right's, the
+ * left's), the legs' (hip to ankle), the hips',
+ * the head's top and a foot; sitting
+ * (`sit`: the moment of its clip shown, the thighs `on` the seat and the
+ * back `back` before the chair's (cm, its points more than `above` over the
+ * thighs); legs too short for the seat: sitting `forward` cm further forward
+ * for each cm they lack, the thighs sloping down; the feet pointed at
+ * most `tiptoe` (radians, found in so many `steps`) to reach the floor, the
+ * lips' part and the mouthpiece `mouth` cm in front of them); the parts
  * (by their material in the file) that what is worn is fitted onto; the files'
  * largest size; the black `band` on the right wrist (cm: round, wide, how far
  * along the forearm; drawn with so many segments); the `apron` (cm: wide,
@@ -35,22 +81,172 @@ export type PersonFile = keyof typeof PERSON_FILES;
  * the shirt; drawn with so many segments and a texture so many pixels wide).
  */
 export const PERSON = {
-  top: { alica: 457, jenny: 457, roland: 472, ute: 457 } satisfies Record<PersonFile, number>,
-  height: { alica: 158, jenny: 166, roland: 176, ute: 166 } satisfies Record<PersonFile, number>,
+  top: {
+    alica: 457,
+    jenny: 457,
+    roland: 472,
+    ute: 457,
+    maren: 457,
+    monja: 457,
+    annalena: 457,
+    ina: 457,
+    kathrin: 457,
+    luisa: 457,
+    stefan: 472,
+    alicia: 457,
+    elke: 457,
+    eva: 457,
+    pia: 457,
+    steffi: 457,
+    sofie: 457,
+    dirigentin: 457,
+    kim: 472,
+    steffenSax: 472,
+    achim: 472,
+    andreas: 472,
+    steffenFlugel: 472,
+    timo: 472,
+    robin: 472,
+    marcel: 472,
+    martin: 472,
+    alexander: 472,
+    felix: 472,
+    matthias: 472,
+    maxi: 472,
+    florian: 472,
+    markusB: 472,
+    markusS: 472,
+    steffenTenor: 472,
+    dennis: 472,
+    matthiasG: 472,
+    matthiasW: 472,
+    maex: 472,
+    guenter: 472,
+    hans: 472,
+    markus: 472,
+  } satisfies Record<PersonFile, number>,
+  height: {
+    alica: 158,
+    jenny: 166,
+    roland: 176,
+    ute: 166,
+    maren: 168,
+    monja: 168,
+    annalena: 172,
+    ina: 168,
+    kathrin: 170,
+    luisa: 165,
+    stefan: 178,
+    alicia: 165,
+    elke: 166,
+    eva: 163,
+    pia: 167,
+    steffi: 170,
+    sofie: 164,
+    dirigentin: 168,
+    kim: 178,
+    steffenSax: 180,
+    achim: 176,
+    andreas: 182,
+    steffenFlugel: 177,
+    timo: 184,
+    robin: 181,
+    marcel: 179,
+    martin: 183,
+    alexander: 180,
+    felix: 182,
+    matthias: 186,
+    maxi: 178,
+    florian: 185,
+    markusB: 179,
+    markusS: 177,
+    steffenTenor: 181,
+    dennis: 183,
+    matthiasG: 176,
+    matthiasW: 184,
+    maex: 179,
+    guenter: 175,
+    hans: 172,
+    markus: 180,
+  } satisfies Record<PersonFile, number>,
   stride: 468,
-  clips: { walk: "walk", idle: "idle" },
+  clips: { walk: "walk", idle: "idle", sit: "sit" },
+  sit: { at: 1, on: 0.3, back: 1, above: 10, forward: 1.5, tiptoe: 1, steps: 12, lips: "Lips", mouth: 1 },
   bones: {
     right: ["UpperArmR", "LowerArmR", "PalmR"],
     left: ["UpperArmL", "LowerArmL", "PalmL"],
+    fingers: ["FingersR_end", "FingersL_end"],
     top: "Head_end",
     foot: "FootL",
+    legs: { right: ["UpperLegR", "LowerLegR", "FootR"], left: ["UpperLegL", "LowerLegL", "FootL"] },
+    hips: "Hips",
     apron: { hips: "Hips", right: "UpperLegR", left: "UpperLegL", waist: "Abdomen", knee: "LowerLegR" },
   },
   wornOn: ["Skin", "Shirt", "Shirt2", "Jacket", "LightJacket", "Pants"] as readonly string[],
-  maxBytes: 600_000,
+  maxBytes: 700_000,
   band: { r: 3.2, w: 3, along: 0.85, segments: 16 },
   badge: { r: 3.4, x: 8, up: 16, gap: 0.5, segments: 24, pixels: 128 },
   apron: { w: 36, below: 6, gap: 0.6, columns: 10, rows: 12, hips: 0.2, reach: 9, band: 4 },
+} as const;
+
+/** How a person is built, against the file's body (as the files' people, after photos of them). */
+export interface PersonBuild {
+  /** How much wider the trunk is round its spine and the thighs round their bones (1: as the file's). */
+  girth: number;
+  /** How much further the belly stands out in front (a share of how far it does in the file). */
+  belly: number;
+}
+
+/**
+ * The people built otherwise than the file's body (the others are as it):
+ * slimmer (`girth` under 1), sturdier, broader, with a belly. The bones it
+ * goes by: the trunk's (`trunk`, round an upright line through them, its
+ * `back` only by that share of it, as it leans against a chair's), the
+ * belly's (`belly`, its weight there pushing it forward, the hips' `hips` of
+ * it), the thighs' (`thighs`: each from its bone to the next, by `thigh` of
+ * the girth).
+ */
+export const PERSON_BUILD = {
+  bones: {
+    trunk: ["Hips", "Abdomen", "Torso"],
+    belly: "Abdomen",
+    hips: "Hips",
+    thighs: [
+      ["UpperLegL", "LowerLegL"],
+      ["UpperLegR", "LowerLegR"],
+    ],
+  },
+  hipsShare: 0.5,
+  back: 0.3,
+  thigh: 0.4,
+  people: {
+    maren: { girth: 0.96, belly: 0 },
+    monja: { girth: 1.08, belly: 0.05 },
+    annalena: { girth: 0.95, belly: 0 },
+    ina: { girth: 0.94, belly: 0 },
+    kathrin: { girth: 1.12, belly: 0.1 },
+    luisa: { girth: 0.94, belly: 0 },
+    alicia: { girth: 0.94, belly: 0 },
+    elke: { girth: 1.05, belly: 0.05 },
+    eva: { girth: 0.97, belly: 0 },
+    kim: { girth: 0.96, belly: 0 },
+    pia: { girth: 0.94, belly: 0 },
+    steffenSax: { girth: 1.05, belly: 0.08 },
+    steffi: { girth: 0.95, belly: 0 },
+    sofie: { girth: 0.94, belly: 0 },
+    dennis: { girth: 0.96, belly: 0 },
+    matthiasG: { girth: 1.04, belly: 0.06 },
+    matthiasW: { girth: 1.05, belly: 0.03 },
+    robin: { girth: 1.06, belly: 0.05 },
+    martin: { girth: 1.08, belly: 0.08 },
+    alexander: { girth: 1.1, belly: 0.08 },
+    matthias: { girth: 1.07, belly: 0.04 },
+    markusS: { girth: 1.05, belly: 0.06 },
+    steffenTenor: { girth: 1.08, belly: 0.08 },
+    hans: { girth: 0.95, belly: 0.03 },
+    markus: { girth: 1.16, belly: 0.14 },
+    dirigentin: { girth: 1.1, belly: 0.05 },
+  } satisfies Partial<Record<PersonFile, PersonBuild>>,
 } as const;
 
 /** A figure from a file: which, its dress (the file's material names to the scene's), parts drawn with it. */

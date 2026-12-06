@@ -103,6 +103,7 @@
   "view3dReset": "Reset view",
   "festivalShowAction": "Show festival tent",
   "festivalHideAction": "Hide festival tent",
+  "festivalLoading": "Loading the festival tent …",
   "view3dUnsupported": "Unfortunately, this browser does not support the 3D view.",
   "viewSwitch": "View",
   "printerOpenAction": "Open printer",

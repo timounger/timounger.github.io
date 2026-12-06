@@ -103,6 +103,7 @@
   "view3dReset": "Ansicht zurücksetzen",
   "festivalShowAction": "Festzelt einblenden",
   "festivalHideAction": "Festzelt ausblenden",
+  "festivalLoading": "Festzelt wird geladen …",
   "view3dUnsupported": "Die 3D-Ansicht wird von diesem Browser leider nicht unterstützt.",
   "viewSwitch": "Ansicht",
   "printerOpenAction": "Drucker öffnen",

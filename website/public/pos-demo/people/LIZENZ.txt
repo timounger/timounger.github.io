@@ -1,14 +1,17 @@
-alica.glb, jenny.glb, roland.glb, ute.glb
+alica.glb, jenny.glb, roland.glb, ute.glb und das Orchester (alle uebrigen
+.glb-Dateien in diesem Ordner)
 
 Quelle: Quaternius, "Animated Women Characters" (Smooth_Female_Casual) und
-"Animated Men Characters" (Smooth_Male_Shirt), Februar 2019
+"Animated Men Characters" (Smooth_Male_Shirt, Smooth_Male_LongSleeve,
+Smooth_Male_Casual, Smooth_Male_Suit),
+Februar 2019
 https://quaternius.com
 
 Lizenz: CC0 1.0 Universal (gemeinfrei)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Bearbeitet: aus FBX nach glTF (GLB) umgewandelt, nur die Bewegungen
-Gehen (walk), Stehen (idle, stand) behalten, Eckpunkte zusammengefasst und
+Gehen (walk), Stehen (idle, stand) bzw. Sitzen (sit) behalten, Eckpunkte zusammengefasst und
 glatte Normalen neu berechnet. Heruntergeladen am 03.12.2026.
 
 alica.glb: Smooth_Female_Casual mit der Frisur (Zopf) von
@@ -24,3 +27,19 @@ Brille.
 ute.glb: Smooth_Female_Alternative mit der Frisur von Smooth_Female_TankTop
 (Spitzen eigenes Material); dazu selbst gezeichnet: Augenbrauen, Mund,
 Sonnenbrille im Haar, Piercings, Knoepfe.
+
+Orchester (maren.glb, monja.glb, annalena.glb, ina.glb, kathrin.glb,
+luisa.glb: Smooth_Female_Casual; stefan.glb: Smooth_Male_LongSleeve), je mit
+einer der Frisuren von Smooth_Female_TankTop, Smooth_Female_Dress oder
+Smooth_Female_Casual (verlaengert); dazu selbst gezeichnet: Uniform (Weste,
+Hemd, Kordeln mit Spange, Knoepfe, Stickerei, Taschen), Brillen, Mund,
+Augenbrauen, Ohrstecker.
+
+Uebriges Orchester (alicia.glb, elke.glb, eva.glb, pia.glb, steffi.glb,
+sofie.glb, dirigentin.glb: Smooth_Female_Casual mit einer der Frisuren von
+Smooth_Female_TankTop, Smooth_Female_Casual, Smooth_Female_Alternative oder
+Smooth_Female_Dress; alle anderen: Smooth_Male_LongSleeve mit den Haaren
+von Smooth_Male_LongSleeve, Smooth_Male_Casual, Smooth_Male_Shirt oder
+Smooth_Male_Suit, teils gekuerzt, und dem Bart von Smooth_Male_Suit, teils
+gekuerzt); dazu selbst gezeichnet wie oben: Uniform, Brillen, Mund,
+Augenbrauen, Ohrstecker.
