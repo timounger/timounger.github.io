@@ -10,12 +10,21 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
 import { type Vec3 } from "./box-model";
-import { FESTIVAL_MUSICIANS, FESTIVAL_WALKERS, WAITER_ROUTES, WALK, waiterReach } from "./festival-people";
+import {
+  FESTIVAL_CASHIER,
+  FESTIVAL_FIGURE_REPEATS,
+  FESTIVAL_MUSICIANS,
+  FESTIVAL_WALKERS,
+  WAITER_ROUTES,
+  WALK,
+  waiterReach,
+} from "./festival-people";
 import {
   apronSheet,
   armPose,
   gaitTime,
   PERSON,
+  PERSON_BUILD,
   PERSON_FILES,
   twoBoneElbow,
   type PersonFigure,
@@ -133,7 +142,7 @@ describe("bought-in people", () => {
   });
 
   it("dresses each waiter's figure: every material of its file given one of the scene's", async () => {
-    const waiters = FESTIVAL_WALKERS.filter((w) => w.figure);
+    const waiters = FESTIVAL_WALKERS.filter((w) => w.figure?.badge);
     expect(waiters.length).toBeGreaterThanOrEqual(2);
     expect(new Set(waiters.map((w) => w.figure?.file))).toEqual(new Set(["alica", "jenny", "roland", "ute"]));
     // each with her or his name on a badge and a black leather apron
@@ -144,14 +153,74 @@ describe("bought-in people", () => {
       const names = materialNames(await load(figure.file));
       for (const name of names) expect(figure.dress[name], `${figure.file} ${name}`).toBeDefined();
       expect(figure.dress.Skin).toBe("skin");
+      // in a black T-shirt and black trousers
       expect(figure.dress.Shirt).toBe("black");
+      expect(figure.dress.Pants).toBe("black");
       expect(figure.apron).toBe("leather");
     }
   });
 
+  it("draws the guests, the helpers, the cooks and me from the templates: every material dressed, the clips there", async () => {
+    const figures = [
+      ...FESTIVAL_FIGURE_REPEATS.map((r) => ({ figure: r.figure, sits: r.sits !== undefined })),
+      ...FESTIVAL_WALKERS.flatMap((w) => (w.figure ? [{ figure: w.figure, sits: false }] : [])),
+      { figure: FESTIVAL_CASHIER.figure, sits: true },
+    ];
+    for (const { figure, sits } of figures) {
+      const gltf = await load(figure.file);
+      const names = materialNames(gltf);
+      for (const name of names) expect(figure.dress[name], `${figure.file} ${name}`).toBeDefined();
+      const clips = gltf.animations.map((a) => a.name);
+      expect(clips, figure.file).toEqual(
+        expect.arrayContaining([PERSON.clips.walk, PERSON.clips.idle, ...(sits ? [PERSON.clips.sit] : [])]),
+      );
+    }
+    // the templates in their own clothes, not the band's uniform; some with glasses, some with a beard
+    const templates = (Object.keys(PERSON_FILES) as PersonFile[]).filter((f) => f.startsWith("guest"));
+    expect(templates.length).toBeGreaterThanOrEqual(8);
+    const parts = await Promise.all(templates.map(async (f) => materialNames(await load(f))));
+    for (const [k, names] of parts.entries()) {
+      expect(names, templates[k]).not.toContain("Vest");
+      expect(names, templates[k]).toContain("Lips");
+    }
+    expect(parts.filter((names) => names.has("Frame")).length).toBeGreaterThanOrEqual(3);
+    expect(parts.filter((names) => names.has("Beard")).length).toBeGreaterThanOrEqual(2);
+    // faces of different shapes: the face's width (the skin in front, not the ears) at the eyes' height, `below`
+    // the head's top, within `band` of it
+    const face = { below: 28, band: 4 };
+    const widths = await Promise.all(
+      templates.map(async (f) => {
+        const gltf = await load(f);
+        const eyes = PERSON.top[f] - face.below;
+        gltf.scene.updateMatrixWorld(true);
+        let wide = 0;
+        gltf.scene.traverse((o) => {
+          if (!(o instanceof THREE.Mesh) || (o.material as THREE.Material).name !== "Skin") return;
+          const position = o.geometry.getAttribute("position");
+          for (let i = 0; i < position.count; i++) {
+            const q = new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(o.matrixWorld);
+            if (Math.abs(q.y - eyes) < face.band && q.z > 0) wide = Math.max(wide, Math.abs(q.x));
+          }
+        });
+        return { woman: f.startsWith("guestWoman"), wide };
+      }),
+    );
+    for (const woman of [true, false]) {
+      const alike = widths.filter((w) => w.woman === woman).map((w) => w.wide);
+      expect(Math.max(...alike) / Math.min(...alike)).toBeGreaterThan(1.05);
+    }
+    // grown-ups, not all of a height
+    const heights = templates.map((f) => PERSON.height[f]);
+    for (const h of heights) {
+      expect(h).toBeGreaterThan(150);
+      expect(h).toBeLessThan(200);
+    }
+    expect(new Set(heights).size).toBeGreaterThanOrEqual(6);
+  });
+
   it("dresses the band's players in the uniform, each with their own face and hair, sitting in their file", async () => {
     // the whole band, the conductor too
-    expect(FESTIVAL_MUSICIANS.length).toBe(38);
+    expect(FESTIVAL_MUSICIANS.length).toBe(47);
     for (const { figure } of FESTIVAL_MUSICIANS) {
       const gltf = await load(figure.file);
       expect(
@@ -206,6 +275,95 @@ describe("bought-in people", () => {
       expect(h).toBeLessThan(200);
     }
     expect(new Set(heights).size).toBeGreaterThan(5);
+  });
+
+  it("has the new players as in their photos: Julia's hair tied back, Christiane's round glasses, Tanja's and Ute's hair to the shoulders", async () => {
+    const player = (file: PersonFile): PersonFigure => {
+      const found = FESTIVAL_MUSICIANS.find((m) => m.figure.file === file);
+      if (!found) throw new Error(`${file} plays in the band`);
+      return found.figure;
+    };
+    // Julia: the flute, her hair tied back in a ponytail (reaching well behind the head)
+    const julia = await load("julia");
+    expect(FESTIVAL_MUSICIANS.find((m) => m.figure.file === "julia")?.kind).toBe("flute");
+    expect(partBox(julia, "Hair").min.z).toBeLessThan(-55);
+    expect(materialNames(julia)).not.toContain("Frame");
+    // Christiane: thin round glasses in a bronze frame, pearl studs
+    const christiane = await load("christiane");
+    expect(materialNames(christiane)).toContain("Frame");
+    expect(materialNames(christiane)).toContain("Pearl");
+    expect(player("christiane").dress.Frame).toBe("brass");
+    // Tanja and Ute: no glasses, the hair down to the shoulders (below the chin, at 409); Tanja sturdier
+    for (const file of ["tanja", "uteClarinet"] as const) {
+      const gltf = await load(file);
+      expect(materialNames(gltf), file).not.toContain("Frame");
+      expect(partBox(gltf, "Hair").min.y, file).toBeLessThan(400);
+    }
+    expect(PERSON_BUILD.people.tanja.girth).toBeGreaterThan(1.08);
+    // the three clarinets and the flute in the band's uniform, in their hair's color
+    for (const file of ["julia", "christiane", "tanja", "uteClarinet"] as const) {
+      expect(player(file).dress.Jacket, file).toBe("uniform");
+    }
+    expect(player("tanja").dress.Hair).toBe("hairLightBrown");
+    expect(player("uteClarinet").dress.Hair).toBe("hairDarkBrown");
+  });
+
+  it("has Carolin, Daniel and Eckhard as in their photos: long dark blond hair, swept-up hair, grey hair and glasses", async () => {
+    const player = (file: PersonFile): { kind: string; figure: PersonFigure } => {
+      const found = FESTIVAL_MUSICIANS.find((m) => m.figure.file === file);
+      if (!found) throw new Error(`${file} plays in the band`);
+      return found;
+    };
+    // Carolin: a saxophone, long dark blond hair (well below the chin, at 409), no glasses, slim
+    const carolin = await load("carolin");
+    expect(player("carolin").kind).toBe("saxophone");
+    expect(player("carolin").figure.dress.Hair).toBe("hairDarkBlond");
+    expect(partBox(carolin, "Hair").min.y).toBeLessThan(390);
+    expect(materialNames(carolin)).not.toContain("Frame");
+    expect(PERSON_BUILD.people.carolin.girth).toBeLessThan(1);
+    // Daniel: a flugelhorn, young, his light brown hair full and swept up, no glasses, no beard
+    const daniel = await load("daniel");
+    expect(player("daniel").kind).toBe("flugelhorn");
+    expect(player("daniel").figure.dress.Hair).toBe("hairLightBrown");
+    expect(materialNames(daniel)).not.toContain("Frame");
+    expect(materialNames(daniel)).not.toContain("Beard");
+    // (higher than the same hair unstyled, Felix's)
+    expect(partBox(daniel, "Hair").max.y).toBeGreaterThan(partBox(await load("felix"), "Hair").max.y + 4);
+    // Eckhard: a flugelhorn, grey hair receding, thin glasses, a belly
+    const eckhard = await load("eckhard");
+    expect(player("eckhard").kind).toBe("flugelhorn");
+    expect(player("eckhard").figure.dress.Hair).toBe("hairGrey");
+    expect(materialNames(eckhard)).toContain("Frame");
+    expect(PERSON_BUILD.people.eckhard.belly).toBeGreaterThan(0.08);
+    // all three in the band's uniform
+    for (const file of ["carolin", "daniel", "eckhard"] as const) {
+      expect(player(file).figure.dress.Jacket, file).toBe("uniform");
+    }
+  });
+
+  it("has Markus at the horn as in his photo: bald on top, dark brown hair round the sides, no glasses", async () => {
+    const markus = FESTIVAL_MUSICIANS.find((m) => m.figure.file === "markusHorn");
+    if (!markus) throw new Error("Markus plays the horn in the band");
+    expect(markus.kind).toBe("horn");
+    expect(markus.figure.dress.Hair).toBe("hairDarkBrown");
+    expect(markus.figure.dress.Jacket).toBe("uniform");
+    const model = await load("markusHorn");
+    expect(materialNames(model)).not.toContain("Frame");
+    expect(materialNames(model)).not.toContain("Beard");
+    // the crown bare: his hair lower than Robin's, whose forehead is free but not his crown
+    expect(partBox(model, "Hair").max.y).toBeLessThan(partBox(await load("robin"), "Hair").max.y - 2);
+  });
+
+  it("has Christoph at the timpani as in his photo: short brown hair, a short beard, no glasses", async () => {
+    const christoph = FESTIVAL_MUSICIANS.find((m) => m.figure.file === "christoph");
+    if (!christoph) throw new Error("Christoph plays in the band");
+    expect(christoph.kind).toBe("timpani");
+    expect(christoph.figure.dress.Hair).toBe("hairBrown");
+    expect(christoph.figure.dress.Jacket).toBe("uniform");
+    const model = await load("christoph");
+    expect(materialNames(model)).not.toContain("Frame");
+    expect(materialNames(model)).toContain("Beard");
+    expect(christoph.figure.dress.Beard).toBe("hairBrown");
   });
 
   it("bends the elbow towards the pole, the arm's lengths kept, stretched if the target is too far", () => {
@@ -285,9 +443,10 @@ describe("bought-in people", () => {
     for (const part of ["Brows", "Lips", "Freckles", "Gold", "Hair"]) expect(names, part).toContain(part);
     // the ponytail: her hair reaches well behind her head
     expect(partBox(gltf, "Hair").min.z).toBeLessThan(-55);
-    // dressed as in the photo: auburn hair, black shirt, grey jeans, white trainers, a black leather apron
+    // dressed as in the photo (but in the waiters' black T-shirt and black trousers): auburn hair, white trainers,
+    // a black leather apron
     expect(alica.dress.Hair).toBe("hairAuburn");
-    expect(alica.dress.Pants).toBe("denimGrey");
+    expect(alica.dress.Pants).toBe("black");
     expect(alica.dress.Shoes).toBe("sumupWhite");
     expect(alica.dress.Gold).toBe("brass");
     expect(alica.dress.Freckles).toBe("freckles");

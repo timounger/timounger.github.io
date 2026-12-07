@@ -137,7 +137,15 @@ export type BoxMaterial =
   | "hairCopper"
   | "hairAshBlond"
   | "hairGreyBrown"
-  | "hairWhite";
+  | "hairWhite"
+  // the guests' clothes and skin (festival-people.ts)
+  | "shirtPink"
+  | "shirtYellow"
+  | "shirtTeal"
+  | "jeansBlue"
+  | "trousersBeige"
+  | "skinTan"
+  | "skinBrown";
 
 /** A point or size along the three axes. */
 export interface Vec3 {

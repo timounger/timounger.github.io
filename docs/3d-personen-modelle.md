@@ -123,6 +123,9 @@ website/public/pos-demo/people/
   jenny.glb      Bedienung Jenny
   roland.glb     Bedienung Roland
   ute.glb        Bedienung Ute
+  guest-woman-1.glb … guest-woman-4.glb   Vorlagen für Gäste (Frauen)
+  guest-man-1.glb … guest-man-4.glb       Vorlagen für Gäste (Männer)
+  timo-register.glb                       ich an der Kasse (ohne Uniform)
   LIZENZ.txt     Quelle, Paketname, Lizenz, Download-Datum, Bearbeitungen
 ```
 
@@ -172,3 +175,38 @@ Das übernehme ich, sobald die Dateien liegen:
     wiederholt, weil das deutlich weniger Rechenleistung kostet.
 - Plätze, Laufwege und Abstände kommen weiter aus der bestehenden Planung; die
   Tests dafür bleiben unverändert.
+
+## Gäste, Personal und ich: feste Vorlagen
+
+Die Gäste werden nicht einzeln gebaut, sondern aus **8 Vorlagen** (4 Frauen,
+4 Männer) zusammengesetzt:
+
+- Die Vorlagen unterscheiden sich in Frisur, Bart, Brille, Kopfform (breiter,
+  schmaler, länger) und Körperbau.
+- Jede Vorlage gibt es in **zwei Aussehen**: andere Haarfarbe, Kleidungsfarben
+  und teils Hautfarbe. So entstehen 16 verschiedene Gäste.
+- Die Aussehen wechseln von Platz zu Platz. Am selben Tisch sitzen nie zwei
+  gleiche.
+- Jedes Aussehen wird einmal sitzend gestellt, "eingefroren" und dann an allen
+  seinen Plätzen wiederholt. Das hält das Festzelt mit rund 170 Gästen flüssig.
+- Die zwei Kunden an der Kasse sind ebenfalls Gäste-Vorlagen.
+
+Die Bedienungen (Alica, Jenny, Roland, Ute) tragen ein **schwarzes T-Shirt
+und eine schwarze Hose**, dazu Schürze und Namensschild.
+
+Das übrige Personal und ich tragen ein **weißes Oberteil und eine schwarze
+Hose**:
+
+- die Helfer an Theke, Bar und Spülwagen (Gäste-Vorlagen in Personalkleidung);
+- die zwei Köche (laufen und arbeiten; die Grillzange bleibt in der Hand);
+- ich an der Kasse (eigene Datei `timo-register.glb`, rechte Hand am
+  Bildschirm, linke auf dem Tisch).
+
+Bis die Dateien geladen sind, sind weiter die einfachen Figuren zu sehen.
+
+Wo das im Code steht:
+
+- Vorlagen und Aussehen: `GUEST_FIGURES`, `HELPER_FIGURES`, `COOK_FIGURES` und
+  `FESTIVAL_FIGURE_REPEATS` in `lib/festival-people.ts`;
+- ich an der Kasse: `FESTIVAL_CASHIER`;
+- das Einfrieren: `bakeFigure` in `components/person-figure.ts`.

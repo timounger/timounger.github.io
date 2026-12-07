@@ -10,11 +10,11 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
 import { partBounds } from "../lib/box-model";
-import { FESTIVAL_MUSICIANS, FESTIVAL_WALKERS, type Walker } from "../lib/festival-people";
+import { FESTIVAL_FIGURE_REPEATS, FESTIVAL_MUSICIANS, FESTIVAL_WALKERS, type Walker } from "../lib/festival-people";
 import { FESTIVAL_FLOOR } from "../lib/festival-scene";
 import { part, repeat } from "../lib/festival-test-helpers";
 import { armPose, PERSON, PERSON_BUILD, PERSON_FILES, type PersonBuild, type PersonFile } from "../lib/person-model";
-import { placeFigure, rigFigure } from "./person-figure";
+import { bakeFigure, placeFigure, rigFigure } from "./person-figure";
 
 /**
  * Where the skeleton puts a point of a (skinned) mesh.
@@ -76,6 +76,15 @@ function pointsOf(root: THREE.Object3D, which: RegExp | string): THREE.Vector3[]
 
 /** How far the eyes are over the lips (cm). */
 const LIPS_TO_EYES = 7;
+
+/**
+ * How straight the band's jackets are cut, in the files' own space (arms
+ * out along x, z up): the hem looked at beyond a little more than half the
+ * front `opening`, the sleeves' ends on the arms (beyond `arm` from the
+ * middle); all of the hem within `straight` of one height, each sleeve's end
+ * within `square` across its arm.
+ */
+const UNIFORM_CUT = { opening: 0.12, arm: 1, straight: 0.01, square: 0.03 };
 
 /** The materials of the shirt in the files (the men's chest is in the second). */
 const SHIRTS = new Set(["Shirt", "Shirt2"]);
@@ -160,6 +169,56 @@ function badgeGap(shirt: readonly THREE.SkinnedMesh[], badge: THREE.Mesh): numbe
 }
 
 describe("person figure", () => {
+  it("bakes a posed figure into still shapes, one for each of the scene's materials, where its skin puts them", async () => {
+    const guest = FESTIVAL_FIGURE_REPEATS.find((r) => r.sits);
+    if (!guest) throw new Error("no guest sitting");
+    // each of the scene's materials its own
+    const own = new Map<PropertyKey, THREE.Material>();
+    const materials = new Proxy(
+      {},
+      {
+        get: (_, key) => {
+          const known = own.get(key) ?? new THREE.MeshBasicMaterial();
+          own.set(key, known);
+          return known;
+        },
+      },
+    ) as Parameters<typeof placeFigure>[3];
+    const { root } = placeFigure(
+      await load(guest.figure.file),
+      guest.figure,
+      { floor: FESTIVAL_FLOOR, sits: guest.sits, arms: guest.arms },
+      materials,
+    );
+    const baked = bakeFigure(root);
+    const dressed = new Set<THREE.Material>();
+    let triangles = 0;
+    root.traverse((o) => {
+      if (!(o instanceof THREE.SkinnedMesh)) return;
+      dressed.add(o.material as THREE.Material);
+      triangles += (o.geometry.getIndex()?.count ?? 0) / 3;
+    });
+    expect(baked.map((b) => b.material).sort()).toEqual([...dressed].sort());
+    expect(baked.reduce((sum, b) => sum + (b.geometry.getIndex()?.count ?? 0) / 3, 0)).toBe(triangles);
+    // its points where the skeleton puts them, the normals of unit length
+    const skinned = new THREE.Box3().setFromPoints(pointsOf(root, /./));
+    const still = new THREE.Box3();
+    for (const { geometry } of baked) {
+      geometry.computeBoundingBox();
+      if (geometry.boundingBox) still.union(geometry.boundingBox);
+      const normal = geometry.getAttribute("normal");
+      for (let i = 0; i < normal.count; i += 97) {
+        expect(new THREE.Vector3().fromBufferAttribute(normal, i).length()).toBeCloseTo(1, 3);
+      }
+    }
+    for (const end of ["min", "max"] as const) {
+      expect(still[end].distanceTo(skinned[end])).toBeLessThan(0.01);
+    }
+    // sitting: the feet on the floor, the head well over the seat
+    expect(still.min.y).toBeGreaterThan(FESTIVAL_FLOOR - 1);
+    expect(still.max.y).toBeGreaterThan((guest.sits?.seat ?? 0) + 70);
+  });
+
   it.each(BADGED.map((w) => [w.figure?.badge, w] as const))(
     "pins %s's name badge on the chest, on the side wanted, just in front of the shirt",
     async (_, walker) => {
@@ -197,6 +256,47 @@ describe("person figure", () => {
           expect(gap, `${action.getClip().name} ${k}`).toBeGreaterThan(0);
           expect(gap, `${action.getClip().name} ${k}`).toBeLessThan(2);
         }
+      }
+    },
+  );
+
+  it.each([...new Set(FESTIVAL_MUSICIANS.map((m) => m.figure.file))])(
+    "cuts %s's uniform jacket straight: its hem at one height, its sleeves square at the wrists",
+    async (file) => {
+      // the points (in the file's own space: x across, z up; arms out along x) of each part, by where they are
+      const parts = new Map<string, Map<string, THREE.Vector3>>();
+      (await load(file)).scene.traverse((o) => {
+        if (!(o instanceof THREE.SkinnedMesh)) return;
+        const position = o.geometry.getAttribute("position");
+        const index = o.geometry.getIndex();
+        const name = (o.material as THREE.Material).name;
+        const points = parts.get(name) ?? new Map<string, THREE.Vector3>();
+        parts.set(name, points);
+        for (let k = 0; k < (index?.count ?? 0); k++) {
+          const p = new THREE.Vector3().fromBufferAttribute(position, index?.getX(k) ?? k);
+          points.set(
+            p
+              .toArray()
+              .map((c) => c.toFixed(3))
+              .join(),
+            p,
+          );
+        }
+      });
+      const border = (a: string, b: string): THREE.Vector3[] => {
+        const other = parts.get(b);
+        return [...(parts.get(a) ?? new Map<string, THREE.Vector3>())].filter(([k]) => other?.has(k)).map(([, p]) => p);
+      };
+      const spread = (values: number[]): number => Math.max(...values) - Math.min(...values);
+      // the hem: where the jacket meets the trousers, beside the front opening, all at one height
+      const hem = border("Jacket", "Pants").filter((p) => Math.abs(p.x) > UNIFORM_CUT.opening);
+      expect(hem.length).toBeGreaterThan(10);
+      expect(spread(hem.map((p) => p.z))).toBeLessThan(UNIFORM_CUT.straight);
+      // the sleeves' ends: where the jacket meets the hands, across each arm
+      for (const side of [-1, 1]) {
+        const cuff = border("Jacket", "Skin").filter((p) => side * p.x > UNIFORM_CUT.arm);
+        expect(cuff.length, `side ${side}`).toBeGreaterThan(6);
+        expect(spread(cuff.map((p) => p.x)), `side ${side}`).toBeLessThan(UNIFORM_CUT.square);
       }
     },
   );
@@ -252,9 +352,10 @@ describe("person figure", () => {
       const before = waist(await load(file));
       const gltf = await load(file);
       const musician = FESTIVAL_MUSICIANS.find((m) => m.figure.file === file);
-      if (!musician) throw new Error(`${file} plays in the band`);
-      const { figure } = musician;
-      const arms = armPose(musician.parts);
+      const template = FESTIVAL_FIGURE_REPEATS.find((r) => r.figure.file === file);
+      const figure = musician?.figure ?? template?.figure;
+      const arms = musician ? armPose(musician.parts) : template?.arms;
+      if (!figure || !arms) throw new Error(`${file} plays in the band or is a guest`);
       const plain = new THREE.MeshBasicMaterial();
       const materials = new Proxy({}, { get: () => plain }) as Parameters<typeof placeFigure>[3];
       placeFigure(gltf, figure, { floor: 0, arms }, materials);

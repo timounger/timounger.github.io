@@ -12,10 +12,12 @@
  * @module
  */
 import { drawnInstrument, type SeatedPoint } from "./band-instruments";
+import { drawnTrumpet } from "./trumpet";
 import { BOX_PARTS, modelBounds, partBounds, type BoxMaterial, type BoxPart, type Vec3 } from "./box-model";
 import {
   BEER_SET,
   block,
+  FESTIVAL_CASHIER_SEAT,
   dish,
   drink,
   ellipsoid,
@@ -31,7 +33,7 @@ import {
   type Placement,
 } from "./festival-scene";
 import { type InstrumentFile } from "./instrument-model";
-import { type PersonFigure, type PersonFile } from "./person-model";
+import { armPose, type ArmPose, type PersonFigure, type PersonFile } from "./person-model";
 
 /**
  * A person's measures (cm): `hips` (`apart`, `up` above the seat), the
@@ -308,8 +310,11 @@ const KINDS = [
 /** One of the band's instruments played sitting on the chairs. */
 type Kind = (typeof KINDS)[number];
 
-/** What the band's players do: blow one of the instruments, play the drums, the rattle, the cymbals, the big drum, or conduct. */
-type Role = Kind | "drums" | "rattle" | "cymbals" | "bassDrum" | "conductor";
+/**
+ * What the band's players do: blow one of the instruments, play the drums,
+ * the xylophone, the timpani, the cymbals, the big drum, or conduct.
+ */
+type Role = Kind | "drums" | "xylophone" | "timpani" | "cymbals" | "bassDrum" | "conductor";
 
 /**
  * Who sits in each row, from the front: from the `from`th chair on, the
@@ -318,26 +323,26 @@ type Role = Kind | "drums" | "rattle" | "cymbals" | "bassDrum" | "conductor";
  */
 const SEATING: readonly { from: number; groups: readonly { kind: Kind; count: number }[] }[] = [
   {
-    from: 1,
+    from: 0,
     groups: [
-      { kind: "clarinet", count: 3 },
-      { kind: "flute", count: 2 },
+      { kind: "clarinet", count: 4 },
+      { kind: "flute", count: 3 },
     ],
   },
   {
-    from: 2,
+    from: 0,
     groups: [
-      { kind: "clarinet", count: 2 },
-      { kind: "saxophone", count: 6 },
+      { kind: "clarinet", count: 4 },
+      { kind: "saxophone", count: 7 },
     ],
   },
   {
-    from: 2,
+    from: 0,
     groups: [
       { kind: "baritoneSax", count: 1 },
       { kind: "trumpet", count: 5 },
-      { kind: "flugelhorn", count: 4 },
-      { kind: "horn", count: 1 },
+      { kind: "flugelhorn", count: 6 },
+      { kind: "horn", count: 2 },
     ],
   },
   {
@@ -444,10 +449,11 @@ const PLAYING: Record<Kind, { right: ArmAt; left: ArmAt }> = {
     right: { elbow: { x: -16, up: 24, z: 12 }, hand: { x: 12, up: 20, z: 26 } },
     left: { elbow: { x: 22, up: 36, z: 12 }, hand: { x: 10, up: 40, z: 24 } },
   },
-  // the flugelhorn: the right hand's fingers on the valves' levers, the left round the valves from below
+  // the flugelhorn (rotary valves, lying flat): the right hand over its oval, the fingers on the levers' pads from
+  // above, the left holding it from below, under the valves and the bell's pipe
   flugelhorn: {
-    right: { elbow: { x: -20, up: 44, z: 12 }, hand: { x: -3, up: 62, z: 29 } },
-    left: { elbow: { x: 20, up: 42, z: 14 }, hand: { x: 3, up: 56.5, z: 30 } },
+    right: { elbow: { x: -26, up: 46, z: 12 }, hand: { x: -8, up: 63.5, z: 32 } },
+    left: { elbow: { x: 20, up: 40, z: 14 }, hand: { x: 2.5, up: 54.5, z: 32 } },
   },
   trumpet: {
     right: { elbow: { x: -20, up: 44, z: 12 }, hand: { x: -3, up: 61, z: 30 } },
@@ -463,11 +469,13 @@ const PLAYING: Record<Kind, { right: ArmAt; left: ArmAt }> = {
     right: { elbow: { x: -20, up: 32, z: 18 }, hand: { x: 1, up: 47.5, z: 39 } },
     left: { elbow: { x: 20, up: 42, z: 6 }, hand: { x: 7, up: 59, z: 16 } },
   },
-  // the tenor horn and the tuba: the right hand's fingers on the valves' levers, the left round their slides
+  // the oval tenor horn at the player's right, its oval facing the hall: the right hand behind it, the fingers
+  // on the levers' pads; the left reaching across before it, holding it by the bell's pipe and the oval
   tenorHorn: {
-    right: { elbow: { x: -19, up: 32, z: 14 }, hand: { x: 0.5, up: 41, z: 29 } },
-    left: { elbow: { x: 22, up: 34, z: 12 }, hand: { x: 12, up: 40, z: 25 } },
+    right: { elbow: { x: -28, up: 30, z: 4 }, hand: { x: -16, up: 38.5, z: 14 } },
+    left: { elbow: { x: 14, up: 32, z: 12 }, hand: { x: -8, up: 40, z: 24.5 } },
   },
+  // the tuba: the right hand's fingers on the valves' levers, the left round their slides
   tuba: {
     right: { elbow: { x: -19, up: 32, z: 16 }, hand: { x: 0.5, up: 39, z: 31 } },
     left: { elbow: { x: 24, up: 34, z: 14 }, hand: { x: 16, up: 42, z: 28 } },
@@ -517,16 +525,10 @@ function instrument(kind: Kind, name: string): BoxPart[] {
   });
   const valves = (v: { up: number; z: number; w: number; h: number; d: number }): BoxPart =>
     block(`${n}-valves`, "brass", seated(0, v.up - v.h / 2, v.z), { w: v.w, h: v.h, d: v.d });
-  const { trumpet, horn } = INSTRUMENT;
+  const { horn } = INSTRUMENT;
   switch (kind) {
-    case "trumpet": {
-      const end = seated(0, trumpet.end.up, trumpet.end.z);
-      return [
-        pipe("body", "brass", trumpet.r, [mouth, seated(0, trumpet.valves.up, trumpet.valves.z), end]),
-        valves(trumpet.valves),
-        lathe("bell", "z", end, trumpet.bell),
-      ];
-    }
+    case "trumpet":
+      return drawnTrumpet(n, at, INSTRUMENT.mouth);
     case "horn": {
       // the coil slanted before the chest (as the one from its file), the bell opening backwards beside the thigh
       const { coil, bell } = horn;
@@ -556,25 +558,15 @@ function instrument(kind: Kind, name: string): BoxPart[] {
 
 /**
  * The measures of the instruments not drawn elsewhere (cm, above the seat and
- * forward): the `mouth` (where they are played); the trumpet (its `valves`,
- * its `bell`: radius `r` at `along`); the horn (its `coil` of `r` round its
+ * forward): the `mouth` (where they are played); the horn (its `coil` of `r` round its
  * middle drawn with so many `points`, in the plane of the ways `across` (to
  * where the mouth pipe joins it) and `along`; the `bell`'s rim's middle, it
- * opening backwards, its narrow end towards +z). The others in the band's
- * instruments.
+ * opening backwards, its narrow end towards +z). The trumpet in its own
+ * module, the others in the band's instruments.
  */
 const INSTRUMENT = {
   mouth: { x: 0, up: 64, z: 9 },
   mouthPipe: 0.8,
-  trumpet: {
-    r: 0.9,
-    end: { up: 63, z: 38 },
-    valves: { up: 64, z: 24, w: 3, h: 7, d: 4 },
-    bell: [
-      { r: 0.9, along: 0 },
-      { r: 6, along: 10 },
-    ],
-  },
   horn: {
     r: 1.1,
     coil: {
@@ -698,36 +690,91 @@ function standingPlayer(
 }
 
 /**
- * The rattle's player standing, facing +z, holding the rattle upright before
- * the belly in both hands (the right above the left).
+ * The xylophone's player standing behind it, facing +z, a mallet in each
+ * hand, their heads resting on two of the naturals before him.
  *
  * @returns him
  */
-function rattlePlayer(): Drawn {
-  const { right, left, handle, head } = RATTLE;
-  const top = standingPoint(handle.to, 1);
+function xylophonist(): Drawn {
+  const { right, left, heads, mallet } = XYLOPHONIST;
   return {
-    parts: standingPlayer("rattle-player", [right, left]),
-    held: [
-      {
-        kind: "tube",
-        name: "rattle-player-rattle",
-        material: "beechWood",
-        radius: handle.r,
-        points: [standingPoint(handle.from, 1), top],
-        position: ORIGIN,
-      },
-      ellipsoid("rattle-player-rattle-head", "leather", { ...top, y: top.y + head.h / 2 }, head.r, head.h),
-    ],
+    parts: standingPlayer("xylophonist", [right, left]),
+    held: [right, left].flatMap((arm, k): BoxPart[] => {
+      const head = standingPoint(heads[k], 1);
+      return [
+        {
+          kind: "tube",
+          name: `xylophonist-mallet-${k + 1}`,
+          material: "beechWood",
+          radius: mallet.r,
+          points: [standingPoint(arm.hand, 1), { ...head, y: head.y + mallet.head }],
+          position: ORIGIN,
+        },
+        ellipsoid(`xylophonist-mallet-head-${k + 1}`, "felt", head, mallet.head, 2 * mallet.head),
+      ];
+    }),
   };
 }
 
-/** The rattle's player's arms, the rattle's `handle` (`r` round, `from` its end `to` its top) and its `head`. */
-const RATTLE = {
-  right: { elbow: { x: -20, up: 100, z: 4 }, hand: { x: -1, up: 104, z: 24 } },
-  left: { elbow: { x: 20, up: 94, z: 6 }, hand: { x: 1, up: 96, z: 24 } },
-  handle: { r: 1, from: { x: 0, up: 90, z: 24 }, to: { x: 0, up: 114, z: 25 } },
-  head: { r: 3.5, h: 7 },
+/**
+ * The xylophone's player: `behind` the naturals' middle, his arms, where his
+ * mallets' heads rest (on the naturals' tops, see the scene's xylophone: the
+ * right on the high side, the left on the low), the mallets' sticks `r`
+ * round, their heads `head` round.
+ */
+const XYLOPHONIST = {
+  behind: 50,
+  right: { elbow: { x: -22, up: 102, z: 4 }, hand: { x: -16, up: 96, z: 26 } },
+  left: { elbow: { x: 22, up: 102, z: 4 }, hand: { x: 16, up: 96, z: 26 } },
+  heads: [
+    { x: -11.2, up: 88, z: 53 },
+    { x: 16.8, up: 88, z: 51 },
+  ],
+  mallet: { r: 0.5, head: 1.4 },
+};
+
+/**
+ * The timpani's player standing behind it, facing +z, a mallet in each hand,
+ * their felt heads resting on the drum's head before him.
+ *
+ * @returns him
+ */
+function timpanist(): Drawn {
+  const { right, left, heads, mallet } = TIMPANIST;
+  return {
+    parts: standingPlayer("timpanist", [right, left]),
+    held: [right, left].flatMap((arm, k): BoxPart[] => {
+      const head = standingPoint(heads[k], 1);
+      return [
+        {
+          kind: "tube",
+          name: `timpanist-mallet-${k + 1}`,
+          material: "beechWood",
+          radius: mallet.r,
+          points: [standingPoint(arm.hand, 1), { ...head, y: head.y + mallet.head }],
+          position: ORIGIN,
+        },
+        ellipsoid(`timpanist-mallet-head-${k + 1}`, "felt", head, mallet.head, 2 * mallet.head),
+      ];
+    }),
+  };
+}
+
+/**
+ * The timpani's player: `behind` the drum's middle, his arms, where his
+ * mallets' heads rest (on the drum's head, see the scene's timpani, on the
+ * near half to either side), the mallets' sticks `r` round, their felt heads
+ * `head` round.
+ */
+const TIMPANIST = {
+  behind: 70,
+  right: { elbow: { x: -22, up: 100, z: 4 }, hand: { x: -15, up: 93, z: 24 } },
+  left: { elbow: { x: 22, up: 100, z: 4 }, hand: { x: 15, up: 93, z: 24 } },
+  heads: [
+    { x: -11, up: 83.6, z: 50 },
+    { x: 11, up: 83.6, z: 50 },
+  ],
+  mallet: { r: 0.5, head: 1.8 },
 };
 
 /**
@@ -1129,7 +1176,7 @@ const QUEUE_SPOTS: readonly Placement[] = (() => {
 
 /**
  * The helpers: serving behind the food counter (two at the food, one at the
- * chicken) and behind the bar's tables; at work at the tap counter, before
+ * chicken) and behind the bar's tables; at work at the taps (one at each), before
  * the chicken grill and at the dish trailer by the dishwasher; each facing its
  * work (the cooks at the grill and the fryer move: see {@link WORKER_ROUTES}).
  */
@@ -1172,7 +1219,13 @@ const HELPER_SPOTS: { serving: readonly Placement[]; working: readonly Placement
   return {
     serving: [...counter, ...bar],
     working: [
-      { x: taps.min.x - behind, y: 0, z: middle(taps).z, turn: towardsBar },
+      // one behind each tap
+      ...FESTIVAL_PARTS.filter((q) => /^bar-tap-\d+-post$/.test(q.name)).map((q) => ({
+        x: taps.min.x - behind,
+        y: 0,
+        z: middle(partBounds(q)).z,
+        turn: towardsBar,
+      })),
       { x: chickenGrill.min.x - behind, y: 0, z: middle(chickenGrill).z, turn: towardsBar },
       dishes,
     ],
@@ -1190,20 +1243,31 @@ const DRUMMER_PLACE: Placement = (() => {
 })();
 
 /**
- * Those standing beside the drum kit, facing the hall: the rattle's player
- * `rattle` beside the timpani (on the hall's right), the big drum's behind
- * it, the cymbals' `cymbals` beside him (towards the hall's left).
+ * Those standing beside the drum kit, facing the hall: the xylophone's
+ * player behind it (on the hall's right), the timpani's behind it (beyond
+ * the xylophone), the big drum's behind it, the cymbals' `cymbals` beside him
+ * (towards the hall's left).
  */
-const PERCUSSION = { rattle: 45, cymbals: -110 };
+const PERCUSSION = { cymbals: -110 };
 
 /** Where those standing beside the drum kit stand. */
-const PERCUSSION_PLACES: Record<"rattle" | "cymbals" | "bassDrum", Placement> = (() => {
-  const kettle = sceneBounds("stage-timpani-kettle");
+const PERCUSSION_PLACES: Record<"xylophone" | "timpani" | "cymbals" | "bassDrum", Placement> = (() => {
+  const naturals = modelBounds(FESTIVAL_PARTS.filter((p) => p.name.startsWith("stage-xylophone-bar-")));
   const drum = sceneBounds("stage-big-drum");
+  const kettle = sceneBounds("stage-timpani-kettle");
   const y = sceneBounds("stage-deck").max.y - FESTIVAL_FLOOR;
   const bassDrum = { x: (drum.min.x + drum.max.x) / 2, y, z: (drum.min.z + drum.max.z) / 2 - BASS_DRUMMER.behind };
   return {
-    rattle: { x: kettle.max.x + PERCUSSION.rattle, y, z: (kettle.min.z + kettle.max.z) / 2 },
+    xylophone: {
+      x: (naturals.min.x + naturals.max.x) / 2,
+      y,
+      z: (naturals.min.z + naturals.max.z) / 2 - XYLOPHONIST.behind,
+    },
+    timpani: {
+      x: (kettle.min.x + kettle.max.x) / 2,
+      y,
+      z: (kettle.min.z + kettle.max.z) / 2 - TIMPANIST.behind,
+    },
     bassDrum,
     cymbals: { ...bassDrum, x: bassDrum.x + PERCUSSION.cymbals },
   };
@@ -1241,18 +1305,23 @@ const BAND_PLAYERS: readonly {
   pearl?: BoxMaterial;
 }[] = [
   { file: "maren", kind: "flute", hair: "hairDarkBlond", frame: "black" },
+  { file: "julia", kind: "flute", hair: "hairDarkBlond" },
   { file: "monja", kind: "flute", hair: "hairDarkBlond", frame: "black", pearl: "sumupWhite" },
   { file: "annalena", kind: "clarinet", hair: "hairLightBrown", frame: "brass" },
   { file: "ina", kind: "clarinet", hair: "hairDarkBrown", frame: "brass" },
   { file: "kathrin", kind: "clarinet", hair: "hairAuburn", frame: "black" },
   { file: "luisa", kind: "clarinet", hair: "hairBlond", frame: "brass" },
   { file: "stefan", kind: "clarinet", hair: "hairDarkBrown" },
+  { file: "christiane", kind: "clarinet", hair: "hairBrown", frame: "brass", pearl: "sumupWhite" },
+  { file: "tanja", kind: "clarinet", hair: "hairLightBrown" },
+  { file: "uteClarinet", kind: "clarinet", hair: "hairDarkBrown" },
   { file: "alicia", kind: "saxophone", hair: "hairDarkBrown" },
   { file: "elke", kind: "saxophone", hair: "hairBlond" },
   { file: "eva", kind: "saxophone", hair: "hairDarkBrown" },
   { file: "kim", kind: "saxophone", hair: "hairDarkBrown" },
   { file: "pia", kind: "saxophone", hair: "hairCopper" },
   { file: "steffenSax", kind: "saxophone", hair: "hairGrey", frame: "black" },
+  { file: "carolin", kind: "saxophone", hair: "hairDarkBlond" },
   { file: "steffi", kind: "baritoneSax", hair: "hairAshBlond" },
   { file: "dennis", kind: "trumpet", hair: "hairBrown" },
   { file: "matthiasG", kind: "trumpet", hair: "hairGrey", frame: "chrome" },
@@ -1263,7 +1332,10 @@ const BAND_PLAYERS: readonly {
   { file: "andreas", kind: "flugelhorn", hair: "hairBrown", frame: "black" },
   { file: "steffenFlugel", kind: "flugelhorn", hair: "hairGrey", frame: "black" },
   { file: "timo", kind: "flugelhorn", hair: "hairDarkBrown" },
+  { file: "daniel", kind: "flugelhorn", hair: "hairLightBrown" },
+  { file: "eckhard", kind: "flugelhorn", hair: "hairGrey", frame: "black" },
   { file: "robin", kind: "horn", hair: "hairLightBrown" },
+  { file: "markusHorn", kind: "horn", hair: "hairDarkBrown" },
   { file: "marcel", kind: "trombone", hair: "hairBrown", frame: "black" },
   { file: "martin", kind: "trombone", hair: "hairDarkBrown", frame: "black" },
   { file: "florian", kind: "tenorHorn", hair: "hairBrown" },
@@ -1274,7 +1346,8 @@ const BAND_PLAYERS: readonly {
   { file: "hans", kind: "tuba", hair: "hairWhite" },
   { file: "markus", kind: "tuba", hair: "hairDarkBrown", frame: "black" },
   { file: "felix", kind: "drums", hair: "hairBrown" },
-  { file: "matthias", kind: "rattle", hair: "hairBrown", frame: "black" },
+  { file: "matthias", kind: "xylophone", hair: "hairBrown", frame: "black" },
+  { file: "christoph", kind: "timpani", hair: "hairBrown" },
   { file: "alexander", kind: "cymbals", hair: "hairDarkBrown", frame: "black" },
   { file: "maxi", kind: "bassDrum", hair: "hairDarkBlond", frame: "black" },
   { file: "dirigentin", kind: "conductor", hair: "hairDarkBlond" },
@@ -1313,8 +1386,10 @@ function drawn(kind: Role): Drawn {
   switch (kind) {
     case "drums":
       return drummer();
-    case "rattle":
-      return rattlePlayer();
+    case "xylophone":
+      return xylophonist();
+    case "timpani":
+      return timpanist();
     case "cymbals":
       return cymbalist();
     case "bassDrum":
@@ -1324,6 +1399,18 @@ function drawn(kind: Role): Drawn {
     default:
       return musician(kind);
   }
+}
+
+/**
+ * The middle of the rim of a drawn instrument's bell (its tube's last point).
+ *
+ * @param held - what the player holds
+ * @returns the rim's middle
+ */
+function bellRim(held: readonly BoxPart[]): Vec3 {
+  const bell = held.find((p) => p.name.endsWith("-instrument-bell"));
+  if (bell?.kind !== "tube") throw new Error("the drawn instrument has no bell");
+  return bell.points[bell.points.length - 1];
 }
 
 /** The band's players drawn from their files: those who blow on the chairs, the others at their places. */
@@ -1338,7 +1425,8 @@ export const FESTIVAL_MUSICIANS: readonly BandPlayer[] = (() => {
   const places: Record<Role, readonly Placement[]> = {
     ...MUSICIAN_SEATS,
     drums: [DRUMMER_PLACE],
-    rattle: [PERCUSSION_PLACES.rattle],
+    xylophone: [PERCUSSION_PLACES.xylophone],
+    timpani: [PERCUSSION_PLACES.timpani],
     cymbals: [PERCUSSION_PLACES.cymbals],
     bassDrum: [PERCUSSION_PLACES.bassDrum],
     conductor: [CONDUCTOR_PLACE],
@@ -1356,12 +1444,9 @@ export const FESTIVAL_MUSICIANS: readonly BandPlayer[] = (() => {
       parts,
       held,
       ...(blows(kind) ? { mouth: at(INSTRUMENT.mouth) } : {}),
-      // the trumpet and the horn from their files, pointing as the drawn ones: along the trumpet, to the horn's bell
-      ...(kind === "trumpet"
-        ? {
-            instrumentFile: { file: "trumpet", toward: seated(0, INSTRUMENT.trumpet.end.up, INSTRUMENT.trumpet.end.z) },
-          }
-        : {}),
+      // the clarinet and the horn from their files, pointing as the drawn ones: along the clarinet, to the horn's
+      // bell
+      ...(kind === "clarinet" ? { instrumentFile: { file: "clarinet", toward: bellRim(held) } } : {}),
       ...(kind === "horn" ? { instrumentFile: { file: "horn", toward: at(INSTRUMENT.horn.bell) } } : {}),
       figure: {
         file,
@@ -1429,6 +1514,198 @@ export const FESTIVAL_PEOPLE_REPEATS: readonly FestivalRepeat[] = [
   { name: "helper-serving", parts: helper("helper-serving", true), at: HELPER_SPOTS.serving },
   { name: "customer", parts: standingPerson("customer", CUSTOMER_LOOK, ARMS_DOWN), at: QUEUE_SPOTS },
 ];
+
+// ------------------------------------------------------------------ the people drawn from the templates
+
+/** What the staff wear (and I at the register): a white shirt, black trousers. */
+const STAFF_CLOTHES = { Shirt: "sumupWhite", Pants: "black" } as const satisfies Record<string, BoxMaterial>;
+
+/** What the waiters wear: a black T-shirt, the staff's black trousers. */
+const WAITER_CLOTHES = { Shirt: "black", Pants: STAFF_CLOTHES.Pants } as const satisfies Record<string, BoxMaterial>;
+
+/**
+ * A look of one of the templates (see {@link PERSON_FILES}): its hair (and
+ * beard, if it has one; the brows a shade darker if wanted), its glasses'
+ * frame (if it wears glasses), its skin, what it wears.
+ *
+ * @param file - the template
+ * @param look - its hair, clothes and so on
+ * @param look.hair - the hair's color
+ * @param look.shirt - the shirt's
+ * @param look.pants - the trousers'
+ * @param look.brows - the brows' (the hair's if not said)
+ * @param look.frame - the glasses' frame (none: it wears none)
+ * @param look.beard - whether it has a beard (in the hair's color)
+ * @param look.skin - the skin's (the usual if not said)
+ * @returns the figure
+ */
+function templateLook(
+  file: PersonFile,
+  look: {
+    hair: BoxMaterial;
+    shirt: BoxMaterial;
+    pants: BoxMaterial;
+    brows?: BoxMaterial;
+    frame?: BoxMaterial;
+    beard?: boolean;
+    skin?: BoxMaterial;
+  },
+): PersonFigure {
+  return {
+    file,
+    dress: {
+      Skin: look.skin ?? "skin",
+      Lips: "lips",
+      Eyes: "black",
+      Hair: look.hair,
+      HairBase: look.hair,
+      Brows: look.brows ?? look.hair,
+      ...(look.beard ? { Beard: look.hair } : {}),
+      ...(look.frame ? { Frame: look.frame } : {}),
+      Shirt: look.shirt,
+      Pants: look.pants,
+      Shoes: "black",
+      Socks: "sumupWhite",
+    },
+  };
+}
+
+/**
+ * The guests' looks: the templates (women and men by turns) each in two
+ * looks, other hair and clothes, so the few files make many people.
+ */
+const GUEST_FIGURES: readonly PersonFigure[] = [
+  templateLook("guestWoman1", { hair: "hairBlond", brows: "browBrown", shirt: "shirtRed", pants: "jeansBlue" }),
+  templateLook("guestMan1", { hair: "hairDarkBrown", shirt: "shirtGreen", pants: "trousers" }),
+  templateLook("guestWoman2", { hair: "hairDarkBrown", shirt: "shirtTeal", pants: "trousersBeige", frame: "black" }),
+  templateLook("guestMan2", { hair: "hairGreyBrown", shirt: "shirt", pants: "jeansBlue", frame: "black", beard: true }),
+  templateLook("guestWoman3", { hair: "hairAuburn", shirt: "shirtYellow", pants: "denimGrey", frame: "brass" }),
+  templateLook("guestMan3", { hair: "hairWhite", shirt: "shirtPink", pants: "lederhose", frame: "chrome" }),
+  templateLook("guestWoman4", { hair: "hairDarkBrown", shirt: "shirtPink", pants: "trousers", skin: "skinBrown" }),
+  templateLook("guestMan4", { hair: "hairDarkBlond", shirt: "shirtRed", pants: "lederhose", beard: true }),
+  templateLook("guestWoman1", { hair: "hairCopper", brows: "browAuburn", shirt: "shirtGreen", pants: "denimGrey" }),
+  templateLook("guestMan1", { hair: "hairDarkBrown", shirt: "shirtYellow", pants: "jeansBlue", skin: "skinTan" }),
+  templateLook("guestWoman2", { hair: "hairAshBlond", shirt: "shirtRed", pants: "trousers", frame: "brass" }),
+  templateLook("guestMan2", {
+    hair: "hairDarkBrown",
+    shirt: "shirtTeal",
+    pants: "trousersBeige",
+    frame: "black",
+    beard: true,
+    skin: "skinTan",
+  }),
+  templateLook("guestWoman3", { hair: "hairDarkBrown", shirt: "shirt", pants: "jeansBlue", frame: "black" }),
+  templateLook("guestMan3", { hair: "hairGrey", shirt: "shirtGreen", pants: "trousers", frame: "brass" }),
+  templateLook("guestWoman4", { hair: "hairLightBrown", shirt: "shirtYellow", pants: "trousersBeige" }),
+  templateLook("guestMan4", { hair: "hairBrown", shirt: "shirt", pants: "lederhose", beard: true, skin: "skinBrown" }),
+];
+
+/**
+ * How the guests' looks follow one another round the benches: each seat
+ * `step` looks on from the one before (prime to their number, so a table's
+ * guests all look different).
+ */
+const GUEST_LOOK_STEP = 5;
+
+/** The customers queueing before my register: which of the guests' looks. */
+const CUSTOMER_FIGURES: readonly PersonFigure[] = [GUEST_FIGURES[3], GUEST_FIGURES[8]];
+
+/** The helpers' looks (from the templates, in the staff's clothes), by turns at their places. */
+const HELPER_FIGURES: readonly PersonFigure[] = [
+  templateLook("guestWoman4", { hair: "hairBlond", brows: "browBrown", ...shirtAndPants() }),
+  templateLook("guestMan1", { hair: "hairBrown", ...shirtAndPants() }),
+  templateLook("guestWoman3", { hair: "hairDarkBrown", frame: "black", skin: "skinTan", ...shirtAndPants() }),
+  templateLook("guestMan4", { hair: "hairGreyBrown", beard: true, ...shirtAndPants() }),
+];
+
+/** The cooks' looks (from the templates, in the staff's clothes): at the grill, at the fryer. */
+const COOK_FIGURES: { grill: PersonFigure; fryer: PersonFigure } = {
+  grill: templateLook("guestMan2", { hair: "hairDarkBrown", frame: "black", beard: true, ...shirtAndPants() }),
+  fryer: templateLook("guestWoman1", { hair: "hairCopper", brows: "browAuburn", ...shirtAndPants() }),
+};
+
+/**
+ * The staff's shirt and trousers, for a template's look.
+ *
+ * @returns the shirt's and the trousers' material
+ */
+function shirtAndPants(): { shirt: BoxMaterial; pants: BoxMaterial } {
+  return { shirt: STAFF_CLOTHES.Shirt, pants: STAFF_CLOTHES.Pants };
+}
+
+/** People drawn from one of the templates' looks, still, where each copy is. */
+export interface FigureRepeat {
+  /** The look. */
+  figure: PersonFigure;
+  /** Sitting: the seat's top (a bench: no back); standing: none. */
+  sits?: { seat: number; back?: number };
+  /** The right and the left arm (elbow and hand's middle), as seen from its place. */
+  arms: [ArmPose, ArmPose];
+  /** Where each copy is. */
+  at: readonly Placement[];
+  /** The people's repeats (drawn from simple shapes) it stands in for, once drawn. */
+  replaces: readonly string[];
+}
+
+/**
+ * The repeats of the looks at some places: the looks each where it is picked.
+ *
+ * @param figures - the looks
+ * @param places - the places
+ * @param pick - which look is at the place with this number
+ * @param how - how they sit or stand and hold their arms, and what they stand in for
+ * @returns one repeat for each look picked somewhere
+ */
+function byLook(
+  figures: readonly PersonFigure[],
+  places: readonly Placement[],
+  pick: (i: number) => number,
+  how: Omit<FigureRepeat, "figure" | "at">,
+): FigureRepeat[] {
+  return figures.flatMap((figure, k) => {
+    const at = places.filter((_, i) => pick(i) === k);
+    return at.length > 0 ? [{ figure, at, ...how }] : [];
+  });
+}
+
+/**
+ * The guests, the customers and the helpers drawn from the templates (once
+ * their files are there; until then from simple shapes): the guests sitting
+ * on the benches as the drawn ones, their hands on the table, a look picked
+ * for each seat in turn; the customers and the helpers standing at their
+ * places.
+ */
+export const FESTIVAL_FIGURE_REPEATS: readonly FigureRepeat[] = (() => {
+  const guests = GUEST_LOOKS.map((_, k) => `guest-${k + 1}`);
+  const seats = GUEST_SEATS.map(({ x, y, z, turn }): Placement => ({ x, y, z, turn }));
+  const drawn = (name: string): BoxPart[] => {
+    const found = FESTIVAL_PEOPLE_REPEATS.find((r) => r.name === name);
+    if (!found) throw new Error(`no ${name}`);
+    return [...found.parts];
+  };
+  return [
+    ...byLook(GUEST_FIGURES, seats, (i) => (i * GUEST_LOOK_STEP) % GUEST_FIGURES.length, {
+      sits: { seat: FESTIVAL_FLOOR + FIGURE.seat },
+      arms: armPose(drawn(guests[0])),
+      replaces: guests,
+    }),
+    ...byLook(CUSTOMER_FIGURES, QUEUE_SPOTS, (i) => i, { arms: armPose(drawn("customer")), replaces: ["customer"] }),
+    ...(["helper", "helper-serving"] as const).flatMap((name, n) => {
+      const spots = n === 0 ? HELPER_SPOTS.working : HELPER_SPOTS.serving;
+      // the serving ones not starting with the same look as those at work
+      return byLook(HELPER_FIGURES, spots, (i) => (i + n) % HELPER_FIGURES.length, {
+        arms: armPose(drawn(name)),
+        replaces: [name],
+      });
+    }),
+  ];
+})();
+
+/** Me at my register, drawn from my own file: in the staff's white shirt and black trousers. */
+export const FESTIVAL_CASHIER: typeof FESTIVAL_CASHIER_SEAT & { figure: PersonFigure } = {
+  ...FESTIVAL_CASHIER_SEAT,
+  figure: templateLook("timoRegister", { hair: "hairDarkBrown", beard: true, ...shirtAndPants() }),
+};
 
 // ------------------------------------------------------------------ the waiters
 
@@ -2360,6 +2637,8 @@ export interface Walker {
   arms: Partial<Record<Pose, readonly BoxPart[]>>;
   /** What it carries. */
   carry: Partial<Record<Carry, readonly BoxPart[]>>;
+  /** What it holds in a pose (shown with it, also once drawn by a figure). */
+  tools?: Partial<Record<Pose, readonly BoxPart[]>>;
   /** Drawn by a figure from a file instead of its body, legs and arms (once that is loaded). */
   figure?: PersonFigure;
 }
@@ -2453,22 +2732,32 @@ export const WORKER_MODEL = {
   ] as readonly BoxPart[],
   /**
    * The grill cook's arms turning the sausage: the right hand holding the
-   * tongs, their tips at the sausage; the left at work.
+   * tongs, their tips at the sausage; the left at work. The tongs apart from
+   * the arms (they stay when the cook is drawn from a file).
    *
    * @param route - the grill cook's round (where the tongs reach)
-   * @returns the arms' and the tongs' parts
+   * @returns the arms' parts and the tongs'
    */
-  tongs(route: WorkerRoute): BoxPart[] {
+  tongs(route: WorkerRoute): { arms: BoxPart[]; tongs: BoxPart[] } {
     const tip = route.tongs ?? ORIGIN;
     const shoulder = shoulderAt(STANDING_BASE, 0);
     const to = { x: shoulder.x - tip.x, y: shoulder.y - tip.y, z: shoulder.z - tip.z };
     const d = Math.hypot(to.x, to.y, to.z);
     const { length, r, apart } = COOKS.tongs;
     const hand = { x: tip.x + (to.x / d) * length, y: tip.y + (to.y / d) * length, z: tip.z + (to.z / d) * length };
-    return [
-      ...armParts("worker", COOK_LOOK, STANDING_BASE, 0, elbowFor(hand), hand),
-      ...armParts("worker", COOK_LOOK, STANDING_BASE, 1, standingPoint(HELPER.elbow, 1), standingPoint(HELPER.hand, 1)),
-      ...[-1, 1].map((side, k): BoxPart => ({
+    return {
+      arms: [
+        ...armParts("worker", COOK_LOOK, STANDING_BASE, 0, elbowFor(hand), hand),
+        ...armParts(
+          "worker",
+          COOK_LOOK,
+          STANDING_BASE,
+          1,
+          standingPoint(HELPER.elbow, 1),
+          standingPoint(HELPER.hand, 1),
+        ),
+      ],
+      tongs: [-1, 1].map((side, k): BoxPart => ({
         kind: "tube",
         name: `worker-tongs-${k + 1}`,
         material: "chrome",
@@ -2476,7 +2765,7 @@ export const WORKER_MODEL = {
         points: [hand, { ...tip, x: tip.x + (side * apart) / 2 }],
         position: ORIGIN,
       })),
-    ];
+    };
   },
 };
 
@@ -2508,8 +2797,8 @@ export const WAITER_MAN_MODEL: WaiterModel = (() => {
 
 /**
  * Alica, one of the waiters (smaller than the others): auburn hair tied back,
- * freckles, gold hoops and a gold chain, a black T-shirt, grey jeans, white
- * trainers, a black leather apron and her name on a badge.
+ * freckles, gold hoops and a gold chain, in the waiters' black T-shirt and
+ * trousers, white trainers, a black leather apron and her name on a badge.
  */
 const ALICA: PersonFigure = {
   file: "alica",
@@ -2522,8 +2811,8 @@ const ALICA: PersonFigure = {
     Lips: "lips",
     Freckles: "freckles",
     Gold: "brass",
-    Shirt: "black",
-    Pants: "denimGrey",
+    Shirt: WAITER_CLOTHES.Shirt,
+    Pants: WAITER_CLOTHES.Pants,
     Socks: "sumupWhite",
     Shoes: "sumupWhite",
   },
@@ -2533,8 +2822,8 @@ const ALICA: PersonFigure = {
 
 /**
  * Jenny, one of the waiters: light brown hair in two braids over her
- * shoulders, gold hoops and two gold chains, a black shirt with white buttons,
- * black jeans, dark grey trainers, a black leather apron and her name badge.
+ * shoulders, gold hoops and two gold chains, in the waiters' black T-shirt and
+ * trousers, dark grey trainers, a black leather apron and her name badge.
  */
 const JENNY: PersonFigure = {
   file: "jenny",
@@ -2547,8 +2836,8 @@ const JENNY: PersonFigure = {
     Lips: "lips",
     Gold: "brass",
     Buttons: "sumupWhite",
-    Shirt: "black",
-    Pants: "black",
+    Shirt: WAITER_CLOTHES.Shirt,
+    Pants: WAITER_CLOTHES.Pants,
     Socks: "black",
     Shoes: "sneakerGrey",
   },
@@ -2557,8 +2846,9 @@ const JENNY: PersonFigure = {
 };
 
 /**
- * Roland, one of the waiters: short grey hair, black glasses, a black shirt
- * and trousers, a black leather apron and his name badge on his right chest.
+ * Roland, one of the waiters: short grey hair, black glasses, in the waiters'
+ * black T-shirt and trousers, a black leather apron and his name badge on
+ * his right chest.
  */
 const ROLAND: PersonFigure = {
   file: "roland",
@@ -2570,9 +2860,9 @@ const ROLAND: PersonFigure = {
     Brows: "hairGrey",
     Lips: "lips",
     Glasses: "black",
-    Shirt: "black",
-    Shirt2: "black",
-    Pants: "black",
+    Shirt: WAITER_CLOTHES.Shirt,
+    Shirt2: WAITER_CLOTHES.Shirt,
+    Pants: WAITER_CLOTHES.Pants,
     Socks: "black",
     Shoes: "black",
   },
@@ -2583,8 +2873,8 @@ const ROLAND: PersonFigure = {
 
 /**
  * Ute, one of the waiters: brown hair lightening to blond tips, blue
- * sunglasses pushed up on her head, silver piercings, all in black, a black
- * leather apron and her name badge.
+ * sunglasses pushed up on her head, silver piercings, in the waiters' black
+ * T-shirt, jacket and trousers, a black leather apron and her name badge.
  */
 const UTE: PersonFigure = {
   file: "ute",
@@ -2600,10 +2890,10 @@ const UTE: PersonFigure = {
     Frame: "black",
     Lenses: "lensBlue",
     Silver: "chrome",
-    Shirt: "black",
-    LightJacket: "black",
-    Jacket: "black",
-    Pants: "black",
+    Shirt: WAITER_CLOTHES.Shirt,
+    LightJacket: WAITER_CLOTHES.Shirt,
+    Jacket: WAITER_CLOTHES.Shirt,
+    Pants: WAITER_CLOTHES.Pants,
     Shoes: "black",
   },
   apron: "leather",
@@ -2633,16 +2923,23 @@ export const FESTIVAL_WALKERS: readonly Walker[] = [
     carry: WAITER_MODEL.carry,
     figure: WAITER_FIGURES[k],
   })),
-  ...[WORKER_ROUTES.grill, WORKER_ROUTES.fryer].map((route): Walker => ({
-    route,
-    body: WORKER_MODEL.body,
-    legs: WORKER_MODEL.legs,
-    arms: {
-      work: WORKER_MODEL.arms.work,
-      down: WORKER_MODEL.arms.down,
-      carry: WORKER_MODEL.arms.carry,
-      tongs: WORKER_MODEL.tongs(route),
-    },
-    carry: { fries: WORKER_MODEL.fries },
-  })),
+  // the cooks, drawn from the templates in the staff's clothes
+  ...(["grill", "fryer"] as const).map((at): Walker => {
+    const route = WORKER_ROUTES[at];
+    const { arms, tongs } = WORKER_MODEL.tongs(route);
+    return {
+      route,
+      body: WORKER_MODEL.body,
+      legs: WORKER_MODEL.legs,
+      arms: {
+        work: WORKER_MODEL.arms.work,
+        down: WORKER_MODEL.arms.down,
+        carry: WORKER_MODEL.arms.carry,
+        tongs: arms,
+      },
+      carry: { fries: WORKER_MODEL.fries },
+      tools: { tongs },
+      figure: COOK_FIGURES[at],
+    };
+  }),
 ];

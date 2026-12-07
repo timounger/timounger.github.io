@@ -22,6 +22,7 @@ import {
   type BoxPart,
   type Vec3,
 } from "./box-model";
+import type { ArmPose } from "./person-model";
 import type { SmoothShape } from "./smooth-mesh";
 
 /** Height of a beer table (76 cm): its top is the box's floor, so the tent floor lies this far below. */
@@ -226,6 +227,19 @@ export const FESTIVAL_PAN = {
 const CAMERA_CLEARANCE = 40;
 
 /**
+ * Where the camera starts in the tent: high in the middle by the counter's end
+ * (`back` from it, `high` above the floor), looking down the hall at its
+ * middle (`look` above the floor), the stage at the far end in the picture.
+ */
+const START_VIEW = { back: 250, high: 400, look: 100 };
+
+/** The tent's start view: the camera `from` where, looking `at` what. */
+export const FESTIVAL_START_VIEW: { from: Vec3; at: Vec3 } = {
+  from: { x: TENT_MIDDLE.x, y: FESTIVAL_FLOOR + START_VIEW.high, z: TENT.end - START_VIEW.back },
+  at: { x: TENT_MIDDLE.x, y: FESTIVAL_FLOOR + START_VIEW.look, z: TENT_MIDDLE.z },
+};
+
+/**
  * Holds a camera position inside the tent: off the walls and the floor, and
  * below the roof (lower towards the side walls).
  *
@@ -258,6 +272,12 @@ function outOfTrailer(p: Vec3): Vec3 {
   if (p.x >= side || p.z <= front || p.y >= FESTIVAL_FLOOR + lift + h + CAMERA_CLEARANCE) return p;
   return side - p.x < p.z - front ? { ...p, x: side } : { ...p, z: front };
 }
+
+/** The binder (counted from the counter's end) whose posts the stage's front edge is flush with. */
+const STAGE_FRONT_BINDER = 6;
+
+/** How far the stage's back stays before the end binder's posts (cm). */
+const STAGE_BACK_GAP = 10;
 
 /**
  * Where things stand in the tent, after the sketch (cm):
@@ -301,10 +321,10 @@ function outOfTrailer(p: Vec3): Vec3 {
  *   the `fromBinder`th binder (5 m from the counter, like the beer sets) two
  *   tables across with the waiters' registers on them closing it off towards
  *   the counter, then beer tables joined in a row at its front, `fields`
- *   fields long; behind it fridges, crates of drinks, and towards the
+ *   fields long; behind it fridges of drinks, and towards the
  *   stage, close to the fridges, a tap counter (`tapCounter`, `gap` behind the
  *   tables, its middle `from` the bar's near end) with the beer taps on it,
- *   the `glassWasher` beside it and the kegs; beyond the bar's tables a bar
+ *   the `glassWasher` beside it; beyond the bar's tables a bar
  *   built in with wooden boards (`lounge`: `fields` fields long, "BAR" on them
  *   by the entrance (`sign`: `w` × `h`, its middle `up` above the floor), `h` high, an
  *   entrance `door` wide in its front, a counter inside); the bar's tables
@@ -312,8 +332,8 @@ function outOfTrailer(p: Vec3): Vec3 {
  *   together towards the wall (`waiters`: `edge` from the table's end, `gap`
  *   apart);
  * - `stage`: at the far end, from `fromEnd` to `toEnd` (from the end wall)
- *   and from `fromSide` to `toSide` (from the side wall), 10 m deep, `h`
- *   high, with a stair at each side, two speakers, the conductor's music stand, the
+ *   and from `fromSide` to `toSide` (from the side wall), almost 10 m deep, `h`
+ *   high, with a stair at each side, two speaker stacks, two wedge monitors, the conductor's music stand, the
  *   orchestra's chairs round the conductor's podium (`orchestra`), a flower
  *   bed at each side of its front edge (`flowers`), a drum kit at the back
  *   (`drums`) and a little linden
@@ -323,8 +343,8 @@ function outOfTrailer(p: Vec3): Vec3 {
  *   (a wide aisle without sets) to `wallGap` from the far side wall; each row
  *   begins at the posts of the `fromBinder`th binder (5 m from the counter)
  *   and has `pairs` pairs of sets joined end to end, the `aisles` across the
- *   hall between them (a `small` one, then a `big` one); the rest of the hall
- *   up to the stage stays free.
+ *   hall between them (a `big` one in the middle, a `small` one each side of
+ *   it), the last pair close before the stage.
  */
 const LAYOUT = {
   counter: {
@@ -336,8 +356,10 @@ const LAYOUT = {
     // the aisle before the chicken's tables, from the kitchen to the hall
     aisle: 120,
     // the white tables behind it as an E: its last arm (turned across) at `x` by the chicken grill, its arms'
-    // middles at `z`, its closed side towards the counter; the grill and the fryer in its bays, `gap` behind it
-    white: { x: 650, z: 190, gap: 10, cover: 1.6 },
+    // middles at `z`, its closed side towards the counter; the grill and the fryer in its bays, `gap` behind it;
+    // more white tables: `sink` of them one after the other right behind the sink's wall (`gap` from it and from
+    // the tent's end), and one alone behind the chicken's tables, turned across as the E's arms (as far back)
+    white: { x: 650, z: 190, gap: 10, cover: 1.6, sink: 2 },
     food: {
       z: -8,
       count: 3,
@@ -491,15 +513,15 @@ const LAYOUT = {
     },
     glassWasher: { w: 60, h: 82, d: 60, gap: 5, door: 1, frame: 6 },
     waiters: { edge: 10, gap: 8 },
-    // drinks ready on each of its tables: `count` of them `every` apart, `in` from its front edge, of these kinds in turn
+    // drinks ready on each of its tables: `count` of them `every` apart, `in` from its front edge; only beer on
+    // the tables by the tap counter, only `bottles` of these kinds in turn on the others
     drinks: {
       count: 8,
       every: 15,
       in: 12,
-      kinds: ["beer", "cola", "spezi", "apple"] as DrinkKind[],
+      bottles: ["cola", "spezi", "apple"] as DrinkKind[],
     },
     fridge: { w: 70, h: 200, d: 70, count: 3, every: 90, from: 200, door: 2 },
-    crate: { w: 40, h: 28, d: 30, stack: 4, stacks: 3, every: 60, from: 520, out: 120 },
     tap: {
       count: 2,
       every: 150,
@@ -513,17 +535,35 @@ const LAYOUT = {
       tray: 2,
       trayW: 16,
     },
-    keg: { r: 20, h: 60, count: 4, from: 700, every: 50, out: 100 },
   },
   stage: {
-    fromEnd: 2950,
-    toEnd: 3950,
+    // its front edge flush with the hall's side of a binder's posts, its back a little before the end
+    // binder's posts
+    fromEnd: STAGE_FRONT_BINDER * BINDER.step - BINDER.d / 2,
+    toEnd: TENT.d - BINDER.d / 2 - STAGE_BACK_GAP,
     fromSide: 520,
     toSide: 1580,
     h: 100,
     // a wide stair at each side, where the tent's side is open: `count` steps, each `h` high and `d` deep, `w` wide
     step: { w: 200, h: 25, d: 30, count: 4 },
-    speaker: { w: 50, h: 90, d: 45, in: 140, back: 40 },
+    // a stack of speakers at each front corner, the same on both sides (mirrored): its middle `in` from the
+    // stage's side, its front `from` the front edge; two `bass` boxes one on the other, two wedge-shaped `top`s
+    // on them (`front` high at the front, `back` at the back, `d` deep), each tilted down towards the hall by
+    // its `tilts` (hinged at their front edges, as a line array hangs), a `grille` on each front, `inset` from
+    // its edges; beside the stack on its inner side, `gap` from it, a small `monitor` on the deck, turned
+    // towards the stage's middle by `turn`
+    speakers: {
+      in: 75,
+      from: 20,
+      bass: { w: 115, h: 55, d: 70 },
+      top: { w: 105, front: 34, back: 20, d: 50, tilts: { lower: 0.12, upper: 0.3 } },
+      grille: { inset: 4, t: 1 },
+      monitor: { w: 45, h: 70, d: 40, gap: 8, turn: 0.45 },
+    },
+    // two wedge monitors on the deck at its front edge, `apart` from the middle to either side, their middles
+    // `from` the front edge: `w` wide, `d` deep, `h` high at the hall's side, their slanted face towards the
+    // orchestra from a `lip` at the bottom up to `top` short of the back
+    wedges: { apart: 110, from: 30, w: 55, d: 45, h: 35, lip: 8, top: 14 },
     // the conductor's music stand on the deck, `before` her podium's middle towards the band: three `legs`
     // (`out` from its foot, joining the post `lift` up), the post `r` round up to the desk's middle `h` high,
     // the black desk (`w` × `h`, `t` thick, leaning back by `lean`) facing her, its `ledge` at the bottom, the
@@ -543,7 +583,7 @@ const LAYOUT = {
       w: 120,
       d: 30,
       h: 25,
-      in: 200,
+      in: 220,
       from: 3,
       soil: 1,
       leaves: { count: 4, r: 14, h: 16, sink: 4 },
@@ -568,10 +608,33 @@ const LAYOUT = {
         { r: 25, t: 0.6, top: 115, x: 55, z: 20 },
       ],
       stand: 1,
-      // a timpani beside the kit, `x` from its middle: the copper kettle (`profile`: radius `r` at `along`
-      // above its bottom), its head, on `legs` legs `lift` high, `out` from its middle
-      timpani: {
+      // a xylophone beside the kit, `x` from its middle, facing the hall: `naturals` wooden bars side by side
+      // `apart` (low on the player's left), each `w` wide and `t` thick, from `longest` down to `shortest`; the
+      // sharps between them in a second row, `behind` the naturals and `raise` higher; their tops `top` above the
+      // stage; under each row two rails at its bars' nodes (`node` of their length from either end) `rail` round,
+      // under each bar a metal resonator `resonator.r` round, from `resonator.longest` down to `shortest` long;
+      // a leg at each of the frame's corners
+      xylophone: {
         x: 130,
+        naturals: 15,
+        apart: 5.6,
+        w: 4.6,
+        t: 2,
+        longest: 38,
+        shortest: 24,
+        behind: 36,
+        raise: 2,
+        top: 88,
+        node: 0.28,
+        rail: 1.2,
+        resonator: { r: 1.8, longest: 34, shortest: 10 },
+        leg: 1.5,
+      },
+      // the timpani beyond the xylophone, `x` from the kit's middle, lying (its head on top): the copper kettle
+      // (`profile`: radius `r` at `along` above its bottom), its head, on `legs` legs `lift` high, `out` from its
+      // middle
+      timpani: {
+        x: 300,
         lift: 45,
         legs: 3,
         out: 20,
@@ -601,28 +664,37 @@ const LAYOUT = {
       podium: { w: 60, h: 15, d: 60 },
       chair: { w: 42, d: 42, seat: 42, t: 3, leg: 1.8, back: { h: 38, t: 2, low: 16 } },
     },
-    // a little linden tree at each corner, `inset` from it: a short trunk, from it leafy branches like a
-    // bunch of cut linden boughs (each from `from` up the trunk, `angle` in parts of a turn, reaching `out`
-    // from it, rising `rise` and drooping `droop` again at the tip), along each its leaves (`leaf`: `l` long, `w` wide, `t` thick, every `every` along the frond from
-    // `from` of its length on, `side` to both sides, a little `below` it)
+    // a slim young tree right at each corner, its trunk `inset` from both edges: a tall thin trunk, from it
+    // thin leafy branches up into a loose crown (each from `from` up the trunk, `angle` in parts of a turn from
+    // straight out over the stage's side, past straight out over its front or back edge, round, reaching
+    // `out` from the trunk, rising `rise` and drooping `droop` again at the tip; those over the stage start
+    // above the speakers; at the back, before the tent's end wall, they keep to the wall), along each its
+    // lobed leaves (`leaf`: `l` across the lobes, `w` across the notches
+    // between them, `t` thick, every `every` along the branch from `from` of its length on, `side` to both
+    // sides, a little `below` it)
     linden: {
-      inset: 60,
-      trunk: { r: 3.5, h: 110 },
-      branch: { r: 1.2 },
+      inset: 4,
+      trunk: { r: 2.5, h: 330 },
+      branch: { r: 1 },
       fronds: [
-        { angle: 0.02, from: 40, out: 42, rise: 150, droop: 15 },
-        { angle: 0.16, from: 75, out: 36, rise: 120, droop: 12 },
-        { angle: 0.31, from: 55, out: 44, rise: 140, droop: 18 },
-        { angle: 0.45, from: 95, out: 30, rise: 105, droop: 10 },
-        { angle: 0.6, from: 45, out: 40, rise: 145, droop: 16 },
-        { angle: 0.74, from: 85, out: 38, rise: 115, droop: 14 },
-        { angle: 0.88, from: 65, out: 34, rise: 130, droop: 12 },
-        { angle: 0.52, from: 100, out: 12, rise: 100, droop: 5 },
+        { angle: 0, from: 110, out: 70, rise: 90, droop: 15 },
+        { angle: 0.12, from: 150, out: 80, rise: 100, droop: 20 },
+        { angle: 0.25, from: 130, out: 75, rise: 95, droop: 18 },
+        { angle: 0.38, from: 200, out: 65, rise: 90, droop: 15 },
+        { angle: 0.5, from: 205, out: 70, rise: 85, droop: 15 },
+        { angle: 0.62, from: 210, out: 60, rise: 90, droop: 12 },
+        { angle: 0.75, from: 160, out: 70, rise: 95, droop: 15 },
+        { angle: 0.88, from: 140, out: 75, rise: 100, droop: 18 },
+        { angle: 0.06, from: 240, out: 50, rise: 70, droop: 10 },
+        { angle: 0.31, from: 250, out: 45, rise: 75, droop: 10 },
+        { angle: 0.56, from: 260, out: 45, rise: 60, droop: 8 },
+        { angle: 0.81, from: 245, out: 50, rise: 70, droop: 10 },
+        { angle: 0.2, from: 300, out: 10, rise: 60, droop: 5 },
       ],
-      leaf: { l: 7, w: 4.5, t: 0.3, every: 7, from: 0.25, side: 2.5, below: 1, steps: 10 },
+      leaf: { l: 10, w: 5.5, t: 0.3, every: 8, from: 0.3, side: 3, below: 1, steps: 10 },
     },
   },
-  sets: { fromBinder: 2, rows: 8, barGap: 250, wallGap: 30, pairs: 3, aisles: { small: 150, big: 300 } },
+  sets: { fromBinder: 2, rows: 8, barGap: 250, wallGap: 30, pairs: 4, aisles: { small: 100, big: 200 } },
 };
 
 /**
@@ -1066,6 +1138,40 @@ interface Body {
 }
 
 /**
+ * Where an arm's elbow is: halfway from the shoulder to the wrist, sagging
+ * below the line between them and sticking out a little to the side.
+ *
+ * @param shoulder - where the arm comes from
+ * @param wrist - where the forearm ends
+ * @param sag - how far the elbow sags below the line from shoulder to wrist
+ * @returns the elbow
+ */
+function elbowOf(shoulder: Vec3, wrist: Vec3, sag: number): Vec3 {
+  return {
+    x: (shoulder.x + wrist.x) / 2 + Math.sign(shoulder.x) * PERSON.arm.out,
+    y: (shoulder.y + wrist.y) / 2 - sag,
+    z: (shoulder.z + wrist.z) / 2,
+  };
+}
+
+/**
+ * Where my hands are: the right palm before the monitor's screen (the index
+ * finger on it), the left lying flat on the table beside the box (its
+ * middle on the table's top).
+ *
+ * @returns the right palm's middle and the left hand's place on the table
+ */
+function handPlaces(): { palm: Vec3; rest: Vec3 } {
+  const { hand } = PERSON;
+  const { point, out } = screenTouch();
+  const boxLeft = modelBounds(BOX_PARTS.filter((p) => p.name === "side-left")).min.x;
+  return {
+    palm: moved(point, [out, hand.palmLift]),
+    rest: { x: boxLeft - hand.flat.out, y: 0, z: hand.flat.z },
+  };
+}
+
+/**
  * An arm from the shoulder to the wrist: the bare arm tapering from the
  * shoulder over the elbow to the wrist (the elbow sagging below the line
  * between shoulder and wrist), the short shirt sleeve over its upper part.
@@ -1077,11 +1183,7 @@ interface Body {
  */
 function arm(shoulder: Vec3, wrist: Vec3, sag: number): Pick<Body, "skin" | "shirt"> {
   const { arm: a } = PERSON;
-  const elbow = {
-    x: (shoulder.x + wrist.x) / 2 + Math.sign(shoulder.x) * a.out,
-    y: (shoulder.y + wrist.y) / 2 - sag,
-    z: (shoulder.z + wrist.z) / 2,
-  };
+  const elbow = elbowOf(shoulder, wrist, sag);
   const upper = Math.hypot(elbow.x - shoulder.x, elbow.y - shoulder.y, elbow.z - shoulder.z);
   return {
     skin: [
@@ -1319,7 +1421,7 @@ function pointingHand(shoulder: Vec3): Pick<Body, "skin" | "shirt" | "parts"> {
   const { hand, inside } = PERSON;
   const { point, up, out } = screenTouch();
   const left = { x: -1, y: 0, z: 0 };
-  const palm = moved(point, [out, hand.palmLift]);
+  const { palm } = handPlaces();
   const tip = moved(point, [out, hand.finger]);
   const fist = moved(palm, [out, hand.fist.out], [up, -hand.fist.down]);
   const thumbFrom = moved(palm, [left, hand.thumb.across]);
@@ -1363,8 +1465,7 @@ function pointingHand(shoulder: Vec3): Pick<Body, "skin" | "shirt" | "parts"> {
 function restingHand(shoulder: Vec3): Pick<Body, "skin" | "shirt" | "parts"> {
   const { hand, inside } = PERSON;
   const { flat } = hand;
-  const boxLeft = modelBounds(BOX_PARTS.filter((p) => p.name === "side-left")).min.x;
-  const rest = { x: boxLeft - flat.out, y: 0, z: flat.z };
+  const { rest } = handPlaces();
   const lying = flat.finger;
   const across = Array.from(
     { length: flat.fingers.count },
@@ -2418,6 +2519,31 @@ function whiteE(): { tables: Placement[]; grill: FloorSpot; fryer: FloorSpot } {
 }
 
 /**
+ * The white tables beside the E: lengthwise right behind the sink's wooden
+ * wall (on the dish trailer's side), the first at the tent's end, the others
+ * following on towards the counter; and one alone behind the chicken's
+ * tables, turned across them as the E's arms.
+ *
+ * @returns where they stand (their middles)
+ */
+function whiteSideTables(): Placement[] {
+  const { z, gap, sink } = LAYOUT.counter.white;
+  const { w, d } = BEER_SET.table;
+  const wall = modelBounds(washBasin().filter((p) => p.name === "wash-basin-wall"));
+  const far = TENT.end - TENT.canvas - gap;
+  const firstChicken = COUNTER_TABLES - LAYOUT.counter.chickenTables + 1;
+  return [
+    ...Array.from({ length: sink }, (_, i) => ({
+      x: wall.min.x - gap - d / 2,
+      y: 0,
+      z: far - (i + 1 / 2) * w,
+      turn: Math.PI / 2,
+    })),
+    { x: counterMiddle(firstChicken, COUNTER_TABLES), y: 0, z, turn: Math.PI / 2 },
+  ];
+}
+
+/**
  * A white table: a beer table with a white wooden board laid on its top.
  *
  * @returns its parts, round the origin
@@ -3341,19 +3467,18 @@ const BAR_ENDS: FloorSpot[] = [1, 2].map((k) => ({
 
 /**
  * The drinks bar along the side wall, behind its row of beer tables (see
- * {@link FESTIVAL_REPEATS}): fridges and crates of drinks, and towards the
- * stage the beer taps on the tables with the kegs behind.
+ * {@link FESTIVAL_REPEATS}): fridges of drinks, and towards the stage the
+ * beer taps on their counter with the glass washer beside it.
  *
  * @returns its parts
  */
 function drinksBar(): BoxPart[] {
-  const { fridge, crate, tap, keg, tapCounter, glassWasher } = LAYOUT.bar;
+  const { fridge, tap, tapCounter, glassWasher } = LAYOUT.bar;
   const { near, far, front } = BAR;
   const counterX = front - BEER_SET.table.d - tapCounter.gap - tapCounter.d / 2;
   const counterZ = near - tapCounter.from;
   const tapTop = FESTIVAL_FLOOR + tapCounter.h;
   const wall = TENT.side;
-  const crateColors: BoxMaterial[] = ["tagRed", "tagBlue", "pennantYellow"];
   const { tarp } = LAYOUT.counter;
   const surface = FESTIVAL_FLOOR + TABLE_HEIGHT;
   const tarpBack = front - BEER_SET.table.d - tarp.over;
@@ -3389,12 +3514,13 @@ function drinksBar(): BoxPart[] {
       { x: tarpBack - tarp.top / 2, y: surface + tarp.top - tarp.back / 2, z: (near + far - tarp.over) / 2 },
       { w: tarp.top, h: tarp.back, d: near - far + tarp.over },
     ),
-    // drinks ready on the bar's tables, towards the waiters' side
+    // drinks ready on the bar's tables, towards the waiters' side: beer on those by the tap counter, bottles on the others
     ...Array.from({ length: BAR.tables }, (_, k) => {
       const z = near - (k + 1 / 2) * BEER_SET.table.w;
-      const { count, every, in: inset, kinds } = LAYOUT.bar.drinks;
+      const { count, every, in: inset, bottles } = LAYOUT.bar.drinks;
+      const byTaps = Math.abs(z - counterZ) < (BEER_SET.table.w + tapCounter.w) / 2;
       return Array.from({ length: count }, (_, i) =>
-        drink(`bar-drink-${k + 1}-${i + 1}`, kinds[(k + i) % kinds.length], {
+        drink(`bar-drink-${k + 1}-${i + 1}`, byTaps ? "beer" : bottles[(k + i) % bottles.length], {
           x: front - inset,
           y: surface + tarp.top,
           z: z + (i - (count - 1) / 2) * every,
@@ -3435,20 +3561,6 @@ function drinksBar(): BoxPart[] {
         ),
       ];
     }).flat(),
-    ...Array.from({ length: crate.stacks * crate.stack }, (_, i): BoxPart => {
-      const stack = Math.floor(i / crate.stack);
-      const level = i % crate.stack;
-      return block(
-        `bar-crate-${stack + 1}-${level + 1}`,
-        crateColors[stack % crateColors.length],
-        {
-          x: wall + crate.out,
-          y: FESTIVAL_FLOOR + (level + 1 / 2) * crate.h,
-          z: near - crate.from - stack * crate.every,
-        },
-        crate,
-      );
-    }),
     block(
       "bar-tap-counter",
       "beechWood",
@@ -3503,16 +3615,6 @@ function drinksBar(): BoxPart[] {
         ),
       ];
     }).flat(),
-    ...Array.from({ length: keg.count }, (_, i) =>
-      post(
-        `bar-keg-${i + 1}`,
-        "stainless",
-        { x: wall + keg.out, z: near - keg.from - i * keg.every },
-        FESTIVAL_FLOOR,
-        FESTIVAL_FLOOR + keg.h,
-        keg.r,
-      ),
-    ),
   ];
 }
 
@@ -3559,13 +3661,169 @@ function woodenBar(): BoxPart[] {
 }
 
 /**
- * The stage at the far end: the deck, stairs at its front, two speakers and
- * the conductor's music stand.
+ * A stack of speakers at a front corner of the stage (see {@link LAYOUT}):
+ * two bass boxes, one on the other, and two wedges on them tilted down
+ * towards the hall, a grille on each front.
+ *
+ * @param side - which side ("left" or "right")
+ * @param at - the middle of the stack's front at the deck
+ * @returns its parts
+ */
+function speakerStack(side: "left" | "right", at: Vec3): BoxPart[] {
+  const { bass, top, grille } = LAYOUT.stage.speakers;
+  const name = `stage-speaker-${side}`;
+  const boxes = [0, 1].flatMap((k): BoxPart[] => {
+    const y = at.y + (k + 1 / 2) * bass.h;
+    return [
+      block(`${name}-bass-${k + 1}`, "black", { x: at.x, y, z: at.z - bass.d / 2 }, bass),
+      block(
+        `${name}-bass-${k + 1}-grille`,
+        "charcoal",
+        { x: at.x, y, z: at.z + grille.t / 2 },
+        { w: bass.w - 2 * grille.inset, h: bass.h - 2 * grille.inset, d: grille.t },
+      ),
+    ];
+  });
+  // each wedge hinged at the bottom of its front, on the front's top of the one below
+  const slant = (top.front - top.back) / 2;
+  const wedge = [
+    { z: 0, y: 0 },
+    { z: 0, y: top.front },
+    { z: -top.d, y: top.front - slant },
+    { z: -top.d, y: slant },
+  ];
+  let hinge = { z: at.z, y: at.y + 2 * bass.h };
+  const wedges = [top.tilts.lower, top.tilts.upper].flatMap((tilt, k): BoxPart[] => {
+    // turned down towards the hall: the front's top forward
+    const turn = (p: { z: number; y: number }): { z: number; y: number } => ({
+      z: hinge.z + p.z * Math.cos(tilt) + p.y * Math.sin(tilt),
+      y: hinge.y - p.z * Math.sin(tilt) + p.y * Math.cos(tilt),
+    });
+    const face = turn({ z: grille.t / 2, y: top.front / 2 });
+    const parts: BoxPart[] = [
+      {
+        kind: "profile",
+        name: `${name}-top-${k + 1}`,
+        material: "black",
+        thickness: top.w,
+        outline: wedge.map(turn),
+        position: { x: at.x, y: 0, z: 0 },
+      },
+      {
+        name: `${name}-top-${k + 1}-grille`,
+        material: "charcoal",
+        size: { w: top.w - 2 * grille.inset, h: top.front - 2 * grille.inset, d: grille.t },
+        position: { x: at.x, ...face },
+        tilt,
+      },
+    ];
+    hinge = turn({ z: 0, y: top.front });
+    return parts;
+  });
+  return [...boxes, ...wedges, ...monitor(name, side, at)];
+}
+
+/**
+ * A wedge monitor on the stage's front edge (see {@link LAYOUT}): a black
+ * wedge, its slanted face towards the orchestra, a grille on it.
+ *
+ * @param name - its name
+ * @param at - its middle on the deck
+ * @returns its parts
+ */
+function wedgeMonitor(name: string, at: Vec3): BoxPart[] {
+  const { w, d, h, lip, top } = LAYOUT.stage.wedges;
+  const { inset, t } = LAYOUT.stage.speakers.grille;
+  const band = at.z - d / 2;
+  const hall = at.z + d / 2;
+  // the face from its lip up to the top
+  const face = { from: { z: band, y: at.y + lip }, to: { z: hall - top, y: at.y + h } };
+  const rise = { z: face.to.z - face.from.z, y: face.to.y - face.from.y };
+  const length = Math.hypot(rise.z, rise.y);
+  return [
+    {
+      kind: "profile",
+      name,
+      material: "black",
+      thickness: w,
+      outline: [{ z: hall, y: at.y }, { z: band, y: at.y }, face.from, face.to, { z: hall, y: at.y + h }],
+      position: { x: at.x, y: 0, z: 0 },
+    },
+    {
+      name: `${name}-grille`,
+      material: "charcoal",
+      size: { w: w - 2 * inset, h: length - 2 * inset, d: t },
+      // on the face's middle, standing out of it towards the orchestra
+      position: {
+        x: at.x,
+        y: (face.from.y + face.to.y) / 2 + ((rise.z / length) * t) / 2,
+        z: (face.from.z + face.to.z) / 2 - ((rise.y / length) * t) / 2,
+      },
+      tilt: Math.atan2(rise.z, rise.y),
+    },
+  ];
+}
+
+/**
+ * The small speaker beside a stack, on its inner side (see {@link LAYOUT}):
+ * a black box on the deck turned towards the stage's middle, its grille on
+ * its front.
+ *
+ * @param name - the stack's name
+ * @param side - which side the stack stands on
+ * @param at - the middle of the stack's front at the deck
+ * @returns its parts
+ */
+function monitor(name: string, side: "left" | "right", at: Vec3): BoxPart[] {
+  const { bass, grille, monitor: box } = LAYOUT.stage.speakers;
+  const towards = side === "left" ? 1 : -1;
+  const turn = towards * box.turn;
+  // seen from above, turned round its middle
+  const turned = (x: number, z: number): { x: number; z: number } => ({
+    x: x * Math.cos(turn) + z * Math.sin(turn),
+    z: -x * Math.sin(turn) + z * Math.cos(turn),
+  });
+  const rectangle = (w: number, d: number, z = 0): { x: number; z: number }[] =>
+    [
+      [-w / 2, z - d / 2],
+      [w / 2, z - d / 2],
+      [w / 2, z + d / 2],
+      [-w / 2, z + d / 2],
+    ].map(([x, zz]) => turned(x, zz));
+  const half = {
+    x: (box.w * Math.cos(box.turn) + box.d * Math.sin(box.turn)) / 2,
+    z: (box.w * Math.sin(box.turn) + box.d * Math.cos(box.turn)) / 2,
+  };
+  const middle = { x: at.x + towards * (bass.w / 2 + box.gap + half.x), z: at.z - half.z };
+  return [
+    {
+      kind: "flat",
+      name: `${name}-monitor`,
+      material: "black",
+      thickness: box.h,
+      outline: rectangle(box.w, box.d),
+      position: { x: middle.x, y: at.y + box.h / 2, z: middle.z },
+    },
+    {
+      kind: "flat",
+      name: `${name}-monitor-grille`,
+      material: "charcoal",
+      thickness: box.h - 2 * grille.inset,
+      outline: rectangle(box.w - 2 * grille.inset, grille.t, box.d / 2 + grille.t / 2),
+      position: { x: middle.x, y: at.y + box.h / 2, z: middle.z },
+    },
+  ];
+}
+
+/**
+ * The stage at the far end: the deck, stairs at its front, a stack of
+ * speakers at each front corner, two wedge monitors at its front edge and the
+ * conductor's music stand.
  *
  * @returns its parts
  */
 function stage(): BoxPart[] {
-  const { fromEnd, toEnd, fromSide, toSide, h, step, speaker, musicStand: musicStandSpot, linden } = LAYOUT.stage;
+  const { fromEnd, toEnd, fromSide, toSide, h, step, speakers, musicStand: musicStandSpot, linden } = LAYOUT.stage;
   const front = TENT.end - fromEnd;
   const back = TENT.end - toEnd;
   const left = TENT.side + fromSide;
@@ -3601,8 +3859,14 @@ function stage(): BoxPart[] {
         );
       }),
     ),
-    ...[left + speaker.in, right - speaker.in].map((x, i) =>
-      block(`stage-speaker-${i + 1}`, "black", { x, y: deck + speaker.h / 2, z: front - speaker.back }, speaker),
+    ...speakerStack("left", { x: left + speakers.in, y: deck, z: front - speakers.from }),
+    ...speakerStack("right", { x: right - speakers.in, y: deck, z: front - speakers.from }),
+    ...[-1, 1].flatMap((way, k) =>
+      wedgeMonitor(`stage-wedge-${k + 1}`, {
+        x: middle + way * LAYOUT.stage.wedges.apart,
+        y: deck,
+        z: front - LAYOUT.stage.wedges.from,
+      }),
     ),
     ...musicStand({ x: middle, y: deck, z: front - LAYOUT.stage.orchestra.from - musicStandSpot.before }),
     // the conductor's podium in front of the orchestra (its chairs: see FESTIVAL_REPEATS)
@@ -3616,23 +3880,26 @@ function stage(): BoxPart[] {
     ...flowerBed("left", left + LAYOUT.stage.flowers.in + LAYOUT.stage.flowers.w / 2, deck, front),
     ...flowerBed("right", right - LAYOUT.stage.flowers.in - LAYOUT.stage.flowers.w / 2, deck, front),
     ...drumKit({ x: middle, y: deck, z: back + LAYOUT.stage.drums.from }),
+    ...xylophone({ x: middle + LAYOUT.stage.drums.xylophone.x, y: deck, z: back + LAYOUT.stage.drums.from }),
     ...timpani({ x: middle + LAYOUT.stage.drums.timpani.x, y: deck, z: back + LAYOUT.stage.drums.from }),
-    // a little linden tree at each corner, a little in from it
+    // a slim young tree right at each corner
     ...[left, right]
       .flatMap((x) => [back, front].map((z) => ({ x, z })))
-      .flatMap((corner, k) =>
-        lindenTree(`stage-linden-${k + 1}`, {
-          x: corner.x + Math.sign(middle - corner.x) * linden.inset,
-          y: deck,
-          z: corner.z + Math.sign((front + back) / 2 - corner.z) * linden.inset,
-        }),
-      ),
+      .flatMap((corner, k) => {
+        const inward = { x: Math.sign(middle - corner.x), z: Math.sign((front + back) / 2 - corner.z) };
+        return lindenTree(
+          `stage-linden-${k + 1}`,
+          { x: corner.x + inward.x * linden.inset, y: deck, z: corner.z + inward.z * linden.inset },
+          inward,
+        );
+      }),
   ];
 }
 
 /**
- * A leaf of a linden frond: a small pointed oval, lying flat, or standing
- * facing the front or the side (the fronds' leaves turned every way).
+ * A leaf of the stage's trees: lobed like a maple's, its pointed lobes round
+ * it, lying flat, or standing facing the front or the side (the leaves turned
+ * every way).
  *
  * @param name - its name
  * @param middle - its middle
@@ -3641,9 +3908,11 @@ function stage(): BoxPart[] {
  */
 function lindenLeaf(name: string, middle: Vec3, way: number): BoxPart {
   const { l, w, t, steps } = LAYOUT.stage.linden.leaf;
+  // the lobes' tips and the notches between them in turn
   const oval = Array.from({ length: steps }, (_, i) => {
     const angle = (i / steps) * 2 * Math.PI;
-    return { along: (l / 2) * Math.cos(angle), across: (w / 2) * Math.sin(angle) };
+    const r = (i % 2 === 0 ? l : w) / 2;
+    return { along: r * Math.cos(angle), across: r * Math.sin(angle) };
   });
   const base = { name, material: "lindenLeaves" as const, thickness: t, position: middle };
   if (way === 0) return { ...base, kind: "flat", outline: oval.map((q) => ({ x: q.along, z: q.across })) };
@@ -3886,9 +4155,23 @@ function musicStand(foot: Vec3): BoxPart[] {
   ];
 }
 
+/** Where a sharp lies between the naturals beside it (counted in naturals). */
+const SHARP_PLACE = 0.5;
+
+/** The naturals of an octave from C, each marked if a sharp follows it (none after E and B). */
+const OCTAVE = [
+  { sharp: true },
+  { sharp: true },
+  { sharp: false },
+  { sharp: true },
+  { sharp: true },
+  { sharp: true },
+  { sharp: false },
+];
+
 /**
- * The timpani beside the drum kit (see {@link LAYOUT}): its copper kettle
- * with the head on top, on three legs.
+ * The timpani beyond the xylophone (see {@link LAYOUT}): its copper kettle
+ * lying with the head on top, on three legs.
  *
  * @param at - its middle on the stage
  * @returns its parts
@@ -3926,6 +4209,80 @@ function timpani(at: Vec3): BoxPart[] {
         LAYOUT.stage.drums.stand,
       );
     }),
+  ];
+}
+
+/**
+ * The xylophone beside the drum kit (see {@link LAYOUT}), its player behind
+ * it (towards -z), facing the hall: the naturals in the row before him, the
+ * raised sharps behind them, each row on two rails, a resonator under each
+ * bar, the frame on four legs.
+ *
+ * @param at - the naturals' row's middle on the stage
+ * @returns its parts
+ */
+function xylophone(at: Vec3): BoxPart[] {
+  const { naturals, apart, w, t, longest, shortest, behind, raise, top, node, rail, resonator, leg } =
+    LAYOUT.stage.drums.xylophone;
+  // `place` counts naturals from the low end (on the player's left, +x), half way for a sharp
+  const along = (place: number): number => place / (naturals - 1);
+  const xAt = (place: number): number => at.x + ((naturals - 1) / 2 - place) * apart;
+  const rows = [
+    { name: "bar", z: at.z, y: at.y + top, places: Array.from({ length: naturals }, (_, k) => k) },
+    {
+      name: "sharp",
+      z: at.z + behind,
+      y: at.y + top + raise,
+      places: Array.from({ length: naturals - 1 }, (_, k) => k)
+        .filter((k) => OCTAVE[k % OCTAVE.length].sharp)
+        .map((k) => k + SHARP_PLACE),
+    },
+  ];
+  const barLength = (place: number): number => longest - (longest - shortest) * along(place);
+  const railY = (y: number): number => y - t - rail;
+  // a rail under a row's bars' nodes (`side` -1 before them, 1 behind), slanting in as the bars get shorter
+  const railEnds = (row: (typeof rows)[number], side: number): Vec3[] =>
+    [row.places[0], row.places[row.places.length - 1]].map((place) => ({
+      x: xAt(place) + (Math.sign(xAt(place) - at.x) * w) / 2,
+      y: railY(row.y),
+      z: row.z + side * barLength(place) * node,
+    }));
+  const parts = rows.flatMap((row): BoxPart[] => {
+    const bars = row.places.flatMap((place, k): BoxPart[] => {
+      const length = barLength(place);
+      const pipe = resonator.longest - (resonator.longest - resonator.shortest) * along(place);
+      return [
+        block(
+          `stage-xylophone-${row.name}-${k + 1}`,
+          "tableWood",
+          { x: xAt(place), y: row.y - t / 2, z: row.z },
+          { w, h: t, d: length },
+        ),
+        post(
+          `stage-xylophone-resonator-${row.name}-${k + 1}`,
+          "chrome",
+          { x: xAt(place), z: row.z },
+          railY(row.y) - rail - pipe,
+          railY(row.y) - rail,
+          resonator.r,
+        ),
+      ];
+    });
+    const rails = [-1, 1].map((side, k): BoxPart => ({
+      kind: "tube",
+      name: `stage-xylophone-rail-${row.name}-${k + 1}`,
+      material: "charcoal",
+      radius: rail,
+      points: railEnds(row, side),
+      position: ORIGIN,
+    }));
+    return [...bars, ...rails];
+  });
+  // a leg under each end of the naturals' front rail and of the sharps' back rail
+  const corners = [...railEnds(rows[0], -1), ...railEnds(rows[1], 1)];
+  return [
+    ...parts,
+    ...corners.map((corner, k) => post(`stage-xylophone-leg-${k + 1}`, "charcoal", corner, at.y, corner.y - rail, leg)),
   ];
 }
 
@@ -3984,23 +4341,32 @@ function orchestraSeats(): Placement[] {
 }
 
 /**
- * A little linden tree (see {@link LAYOUT}): a short trunk and from it leafy
- * branches at different heights, rising steeply and drooping a little at
- * their tips, their leaves along them on both sides.
+ * A slim young tree at a corner of the stage (see {@link LAYOUT}): a tall
+ * thin trunk and from it thin leafy branches at different heights, rising
+ * and drooping a little at their tips, their leaves along them on both sides.
  *
  * @param name - the start of its parts' names
  * @param foot - where its trunk stands
+ * @param inward - which way the stage lies from it
+ * @param inward.x - +1 or -1 across
+ * @param inward.z - +1 or -1 along
  * @returns its parts
  */
-function lindenTree(name: string, foot: Vec3): BoxPart[] {
+function lindenTree(name: string, foot: Vec3, inward: { x: number; z: number }): BoxPart[] {
   const { trunk, branch, fronds, leaf } = LAYOUT.stage.linden;
+  // at the back the tent's end wall is close behind it: no branch reaches out over the stage's back edge
+  const againstWall = inward.z > 0;
   let leaves = 0;
   return [
     post(`${name}-trunk`, "barkBrown", foot, foot.y, foot.y + trunk.h, trunk.r),
     ...fronds.flatMap((frond, k): BoxPart[] => {
       const angle = frond.angle * 2 * Math.PI;
       const start = { x: foot.x, y: foot.y + frond.from, z: foot.z };
-      const way = { x: Math.cos(angle), z: Math.sin(angle) };
+      // angle 0 straight out over the stage's side, a quarter over its front or back edge
+      const way = {
+        x: -inward.x * Math.cos(angle),
+        z: againstWall && Math.sin(angle) > 0 ? 0 : -inward.z * Math.sin(angle),
+      };
       const at = (out: number, up: number): Vec3 => ({
         x: start.x + out * way.x,
         y: start.y + up,
@@ -4048,8 +4414,9 @@ function lindenTree(name: string, foot: Vec3): BoxPart[] {
 /**
  * Where the beer table sets for the guests stand: turned along the tent, in
  * close rows side by side from beside the bar to the far wall, each row in
- * pairs of sets joined end to end with aisles across between them, from 5 m
- * before the counter on, the rest up to the stage left free.
+ * pairs of sets joined end to end with aisles across between them (the
+ * middle one wider), from 5 m before the counter on up to close before the
+ * stage.
  *
  * @returns the sets' places
  */
@@ -4060,7 +4427,7 @@ function hallSpots(): Placement[] {
   const turn = Math.PI / 2;
   // along the tent: from the binder's posts on, pairs of sets with the aisles between them
   const rowZ: number[] = [];
-  const between = [aisles.small, aisles.big];
+  const between = [aisles.small, aisles.big, aisles.small];
   let z = TENT.end - fromBinder * TENT.binder.step - TENT.binder.d / 2 - table.w / 2;
   for (let k = 0; k < pairs; k++) {
     rowZ.push(z, z - table.w);
@@ -4164,8 +4531,55 @@ function lamps(): BoxPart[] {
   });
 }
 
+/** The person on the chair: me, working the register. */
+const ME_PARTS: BoxPart[] = person();
+
 /** The chair and the person on it, near the box. */
-const NEAR_PARTS: BoxPart[] = [...chair(), ...person()];
+const NEAR_PARTS: BoxPart[] = [...chair(), ...ME_PARTS];
+
+/**
+ * Me at the register, for drawing me from my file instead: my place (the
+ * chair's middle, turned to face the box); as seen from it, the seat's top
+ * and the front of the chair's back, and my arms (the elbow, the hand's
+ * middle) as the drawn me holds them; the drawn me it stands in for.
+ */
+export const FESTIVAL_CASHIER_SEAT: {
+  at: Placement;
+  sits: { seat: number; back: number };
+  arms: [ArmPose, ArmPose];
+  parts: readonly BoxPart[];
+} = (() => {
+  const { torso, shoulder, arm: a, hand } = PERSON;
+  const at: Placement = { x: 0, y: 0, z: CHAIR.z, turn: Math.PI };
+  // from the scene to my place: turned back by my turn
+  const turn = at.turn ?? 0;
+  const local = (q: Vec3): Vec3 => {
+    const dx = q.x - at.x;
+    const dz = q.z - at.z;
+    return {
+      x: dx * Math.cos(turn) - dz * Math.sin(turn),
+      y: q.y - at.y,
+      z: dx * Math.sin(turn) + dz * Math.cos(turn),
+    };
+  };
+  const z = CHAIR.z + torso.back;
+  const shoulders = SEAT_TOP + torso.h - shoulder.below;
+  const { palm, rest } = handPlaces();
+  const right = { x: shoulder.x, y: shoulders, z };
+  const left = { x: -shoulder.x, y: shoulders, z };
+  const rightWrist = towards(palm, right, hand.h / 2);
+  const leftWrist = { x: rest.x, y: hand.flat.h, z: rest.z + hand.flat.r };
+  const backFront = CHAIR.z + CHAIR.seat.d / 2 - CHAIR.legInset - CHAIR.slat.d / 2;
+  return {
+    at,
+    sits: { seat: SEAT_TOP, back: local({ x: at.x, y: 0, z: backFront }).z },
+    arms: [
+      { elbow: local(elbowOf(right, rightWrist, a.sag.right)), hand: local(palm) },
+      { elbow: local(elbowOf(left, leftWrist, a.sag.left)), hand: local({ ...rest, y: hand.flat.h / 2 }) },
+    ],
+    parts: ME_PARTS,
+  };
+})();
 
 /** The parts the camera frames in the festival tent: the box, the chair and the person on it. */
 export const FESTIVAL_FRAME_PARTS: readonly BoxPart[] = [...BOX_PARTS, ...NEAR_PARTS];
@@ -4404,6 +4818,7 @@ export const FESTIVAL_REPEATS: readonly FestivalRepeat[] = (() => {
       })),
     },
     { name: "white-table", parts: whiteTable(), at: whiteE().tables },
+    { name: "white-side-table", parts: whiteTable(), at: whiteSideTables() },
     { name: "stage-chair", parts: orchestraChair(), at: orchestraSeats() },
     {
       name: "register",

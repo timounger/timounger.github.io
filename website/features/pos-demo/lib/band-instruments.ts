@@ -4,8 +4,8 @@
  * clarinet, the alto and the baritone saxophone, the flugelhorn (rotary
  * valves), the tenor trombone, the tenor horn and the tuba (both upright,
  * rotary valves). Their tubes widen as real ones do, their bells open and
- * hollow, their tubes as thick as those of the trumpet and the horn from
- * their files.
+ * hollow, their tubes as thick as those of the trumpet (drawn in its own
+ * module) and the horn from its file.
  *
  * @module
  */
@@ -30,6 +30,32 @@ export interface SeatedPoint {
 type Ring = SeatedPoint & { r: number };
 
 /**
+ * A point of an instrument lying flat (cm): `along` its way from where the
+ * mouthpiece ends, `out` to the player's right of that way in its plane,
+ * `rise` above its plane.
+ */
+interface PlanePoint {
+  /** Along the instrument's way. */
+  along: number;
+  /** Out to the player's right of its way, in its plane. */
+  out: number;
+  /** Above its plane. */
+  rise?: number;
+}
+
+/**
+ * A point of an instrument drawn in its own upright plane, as its photo shows
+ * it: `along` away from the mouthpiece's tip (out to the player's right as
+ * held), `rise` up from it.
+ */
+interface SidePoint {
+  /** Away from the mouthpiece's tip. */
+  along: number;
+  /** Up from the mouthpiece's tip. */
+  rise: number;
+}
+
+/**
  * How finely the tubes are drawn: a segment along every `cmPerSegment` (at
  * least `minAlong`, at most `maxAlong`), round them `thin` segments (up to
  * `thinUpTo` cm radius), `middle` ones or `wide` ones (from `wideFrom`).
@@ -47,6 +73,9 @@ const DETAIL = {
 
 /** The wall of an open bell (cm): seen into from the front. */
 const BELL_WALL = 0.15;
+
+/** Degrees in half a turn (π). */
+const DEGREES_PER_HALF_TURN = 180;
 
 /**
  * The instruments' measures (cm, seated: see {@link SeatedPoint}; tubes
@@ -70,10 +99,14 @@ const BELL_WALL = 0.15;
  * baritone: the alto `scale`d about the mouth, `aside` to the left (from
  * `asideBelow` under the mouth on), a `loop` at the neck.
  *
- * The flugelhorn (rotary valves, a 15.5 cm bell): its `mouthpiece` and
- * `mouthPipe`, `count` `valves` across (rotors `step` apart from `first`),
- * their `levers` up to the right hand's fingers and their `slides` under
- * them, the `loop` through to the `bell` forward.
+ * The flugelhorn (rotary valves, a 15.5 cm bell), lying flat (see
+ * {@link PlanePoint}), tilted `tilt` (radians) down from the mouth: its
+ * `mouthpiece` (`length` long), its `mouthPipe` (over the loop's bend at
+ * first), `count` upright `valves` (rotors `step` apart from `first`),
+ * their `levers` on top reaching out to the right to their pads (for the
+ * right hand's fingers from above; their `axle` along them), each valve's
+ * bow (`slides`), the long oval `loop` out to the right of the bell's pipe
+ * and round into it, the `bell` straight forward.
  *
  * The tenor trombone (a 21.4 cm bell): its `mouthpiece`, the `slide`'s two
  * tubes (the second `apart` from the first) with its `crook` and `braces`
@@ -163,35 +196,88 @@ const MEASURES = {
     baritone: { scale: 1.6, aside: 8, asideBelow: 8, loop: { r: 3.2, points: 10 } },
   },
   flugelhorn: {
+    tilt: 0.25,
     mouthpiece: {
-      to: { x: 0, up: 63.3, z: 16.5 },
+      length: 7,
       profile: [
         { t: 0, r: 1.3 },
         { t: 0.2, r: 0.9 },
         { t: 1, r: 0.55 },
       ],
     },
-    mouthPipe: { to: { x: 0, up: 61.2, z: 25 }, r: 0.55 },
-    valves: { count: 3, up: 60.5, first: 26.5, step: 3.5, r: 1.45, length: 3.6, cap: { r: 1.1, length: 0.4 } },
-    levers: { r: 0.18, x: -1.5, to: { x: -0.8, up: 63, back: 1.5 }, pad: { r: 0.6, h: 0.35 } },
-    slides: { x: 0.8, top: 59.2, bottom: 55, half: 0.7, r: 0.45 },
+    mouthPipe: {
+      points: [
+        { along: 0, out: 0, rise: 1.3 },
+        { along: 5, out: 0, rise: 1.3 },
+        { along: 12.5, out: 1 },
+      ],
+      r: 0.55,
+    },
+    valves: { count: 3, first: 14.5, step: 3, out: 1.5, r: 1.3, length: 3.2, cap: { r: 1, length: 0.4 } },
+    levers: {
+      rise: 2.3,
+      out: 8.5,
+      back: 1.5,
+      r: 0.2,
+      axle: { out: 5.5, from: 12.5, to: 21.5, r: 0.3 },
+      pad: { r: 0.75, h: 0.35 },
+    },
+    // each valve's bow, from its rotor and back (`along` from the rotor's middle): the first and the second straight
+    // out, the third's long one forward inside the oval
+    slides: {
+      bows: [
+        [
+          { along: -0.6, out: 2.8 },
+          { along: -0.6, out: 7.2 },
+          { along: 0, out: 7.8 },
+          { along: 0.6, out: 7.2 },
+          { along: 0.6, out: 2.8 },
+        ],
+        [
+          { along: -0.6, out: 2.8 },
+          { along: -0.6, out: 5.8 },
+          { along: 0, out: 6.4 },
+          { along: 0.6, out: 5.8 },
+          { along: 0.6, out: 2.8 },
+        ],
+        [
+          { along: 0.7, out: 2.8 },
+          { along: 2.5, out: 4 },
+          { along: 9.5, out: 4 },
+          { along: 10.9, out: 5.4 },
+          { along: 9.5, out: 6.8 },
+          { along: 2, out: 6.8 },
+          { along: -0.3, out: 5 },
+          { along: -0.7, out: 2.8 },
+        ],
+      ],
+      r: 0.5,
+    },
     loop: [
-      { x: 0, up: 60.5, z: 35.5, r: 0.55 },
-      { x: 0, up: 60, z: 39, r: 0.55 },
-      { x: 0, up: 57.5, z: 41, r: 0.57 },
-      { x: 0, up: 54.5, z: 39, r: 0.6 },
-      { x: 0, up: 54, z: 30, r: 0.62 },
-      { x: 0, up: 54, z: 20, r: 0.65 },
-      { x: 0, up: 52.5, z: 16.5, r: 0.7 },
-      { x: 0, up: 50, z: 18.5, r: 0.75 },
-      { x: 0, up: 49.5, z: 28, r: 0.85 },
+      { along: 21.5, out: 1, r: 0.55 },
+      { along: 30.5, out: 1, r: 0.55 },
+      { along: 34.5, out: 2, r: 0.57 },
+      { along: 35.75, out: 4.75, r: 0.58 },
+      { along: 34.5, out: 8.75, r: 0.6 },
+      { along: 31, out: 10, r: 0.6 },
+      { along: 21, out: 10.25, r: 0.62 },
+      { along: 8.5, out: 10.25, r: 0.64 },
+      { along: 5, out: 9.75, r: 0.65 },
+      { along: 2.5, out: 7.25, r: 0.66 },
+      { along: 1.5, out: 3.75, r: 0.68 },
+      { along: 1.75, out: 0.25, r: 0.7 },
+      { along: 3.5, out: -2.25, r: 0.72 },
+      { along: 7, out: -2.75, r: 0.75 },
     ],
     bell: [
-      { x: 0, up: 49.5, z: 28, r: 0.85 },
-      { x: 0, up: 49.8, z: 38, r: 1.6 },
-      { x: 0, up: 50.2, z: 44, r: 2.8 },
-      { x: 0, up: 50.6, z: 48, r: 4.8 },
-      { x: 0, up: 51, z: 50.5, r: 7.8 },
+      { along: 7, out: -2.75, r: 0.75 },
+      { along: 10, out: -2.75, r: 1 },
+      { along: 15, out: -2.75, r: 1.5 },
+      { along: 21, out: -2.75, r: 2.2 },
+      { along: 31, out: -2.75, r: 3 },
+      { along: 36, out: -2.75, r: 4.2 },
+      { along: 39.5, out: -2.75, r: 6 },
+      { along: 41.5, out: -2.75, r: 7.75 },
     ],
   },
   trombone: {
@@ -241,45 +327,123 @@ const MEASURES = {
       { x: 13.5, up: 58.2, z: 50.5, r: 10.7 },
     ],
   },
+  // the oval tenor horn, drawn in its own plane (see SidePoint), held upright at the player's right, its oval
+  // facing the hall: its plane `before` in front of the mouth, leaned forward `slant` more per cm up, all of it
+  // `aside` more to the player's right (the bell's pipe beside the face); the mouthpiece and its pipe come from
+  // the mouth into the plane over the first `join` out
   tenorHorn: {
+    before: 14,
+    aside: -5,
+    slant: 0.1,
+    join: 11,
     mouthpiece: {
-      to: { x: 0.5, up: 61.2, z: 13.5 },
+      to: { along: 4, rise: -0.8 },
       profile: [
         { t: 0, r: 1.35 },
         { t: 0.2, r: 0.95 },
         { t: 1, r: 0.65 },
       ],
     },
-    mouthPipe: [
-      { x: 0.5, up: 61.2, z: 13.5, r: 0.65 },
-      { x: 1.5, up: 57, z: 18, r: 0.7 },
-      { x: 3, up: 51, z: 22, r: 0.75 },
-      { x: 4.5, up: 47, z: 24, r: 0.8 },
-    ],
-    valves: { count: 4, x: 4.5, top: 46, step: 4.4, z: 24, r: 1.9, length: 4.2, cap: { r: 1.4, length: 0.5 } },
-    levers: { r: 0.2, from: -1.9, to: { x: -2, up: 1, z: 4 }, pad: { r: 0.7, h: 0.4 } },
-    slides: { from: 1.9, out: 5.5, round: 6.5, half: 1, r: 0.6 },
-    body: [
-      { x: 4.5, up: 30.6, z: 24, r: 0.9 },
-      { x: 5, up: 22, z: 24, r: 1.4 },
-      { x: 4.5, up: 17, z: 24, r: 2 },
-    ],
-    bow: [
-      { x: 4.5, up: 17, z: 24, r: 2 },
-      { x: 3, up: 13.5, z: 24, r: 2.4 },
-      { x: -1.5, up: 12.2, z: 24, r: 2.8 },
-      { x: -6, up: 13.5, z: 24, r: 3.1 },
-      { x: -7.5, up: 17, z: 24, r: 3.3 },
-    ],
+    // from the mouthpiece across the bell's pipe (`out` behind it, on the player's side) and down into the top rotor
+    mouthPipe: {
+      r: 0.7,
+      out: -2,
+      points: [
+        { along: 4, rise: -0.8 },
+        { along: 7.4, rise: -2.2 },
+        { along: 10.8, rise: -5 },
+        { along: 14.9, rise: -6.5 },
+        { along: 18, rise: -7.8 },
+        { along: 19.5, rise: -10.5 },
+        { along: 19.3, rise: -14.9 },
+        { along: 18.3, rise: -18.6 },
+        { along: 16.7, rise: -21.7 },
+      ],
+    },
+    // the rotors one above the other from `top`, `step` apart, their axes towards the player; their levers'
+    // pads `pad.back` towards the mouthpiece on the player's side, on an axle `axle.back` from the rotors
+    valves: {
+      count: 4,
+      top: { along: 16.7, rise: -21.7 },
+      step: 2.4,
+      r: 1.15,
+      length: 3.5,
+      cap: { r: 0.9, length: 0.4 },
+    },
+    levers: { r: 0.2, back: 5.3, pad: { back: 6.8, r: 0.75, length: 0.35 }, axle: { back: 3.5, r: 0.25 } },
+    // the slides' bows: up from the top rotor, down from the next two (the third's `out` before the others)
+    slides: {
+      r: 0.6,
+      bows: [
+        {
+          out: 0,
+          points: [
+            { along: 15.8, rise: -21 },
+            { along: 13.1, rise: -21 },
+            { along: 13.1, rise: -14.3 },
+            { along: 11.3, rise: -12.3 },
+            { along: 9.5, rise: -14.3 },
+            { along: 9.5, rise: -22.4 },
+            { along: 15.8, rise: -22.4 },
+          ],
+        },
+        {
+          out: 0,
+          points: [
+            { along: 15.8, rise: -23.8 },
+            { along: 13, rise: -25 },
+            { along: 13, rise: -35 },
+            { along: 12.1, rise: -36.8 },
+            { along: 11.2, rise: -35 },
+            { along: 11.2, rise: -26 },
+            { along: 15.8, rise: -24.6 },
+          ],
+        },
+        {
+          out: 1.5,
+          points: [
+            { along: 15.8, rise: -26.4 },
+            { along: 10, rise: -28.2 },
+            { along: 10, rise: -34.5 },
+            { along: 9.1, rise: -36 },
+            { along: 8.2, rise: -34.5 },
+            { along: 8.2, rise: -29 },
+            { along: 15.8, rise: -27 },
+          ],
+        },
+      ],
+    },
+    // the oval: from the bottom rotor (`lead`) down into it, then round it (an ellipse round `middle`, `a` across
+    // and `b` up, `from` to `to` degrees in steps of `step`) up the outer side, over the top, down the inner one
+    oval: {
+      r: 0.85,
+      lead: [
+        { along: 16.7, rise: -30.2 },
+        { along: 16.9, rise: -39 },
+      ],
+      middle: { along: 15.2, rise: -26 },
+      a: 9,
+      b: 18.9,
+      from: -60,
+      to: 255,
+      step: 15,
+    },
+    // the bell's pipe from the oval's bottom in and up beside it, widening to the bell; a silver `band` round it
     bell: [
-      { x: -7.5, up: 17, z: 24, r: 3.3 },
-      { x: -9, up: 29, z: 22, r: 3.8 },
-      { x: -11, up: 40, z: 19.5, r: 4.6 },
-      { x: -13.5, up: 49, z: 17.5, r: 6 },
-      { x: -16.5, up: 56, z: 16.5, r: 8.2 },
-      { x: -20, up: 61, z: 16, r: 10.8 },
-      { x: -22.5, up: 63.5, z: 15.5, r: 12.5 },
+      { along: 12.9, rise: -44.3, r: 1.2 },
+      { along: 8.7, rise: -45.1, r: 1.4 },
+      { along: 3.1, rise: -41.7, r: 1.7 },
+      { along: 1.6, rise: -33.5, r: 1.9 },
+      { along: 1.9, rise: -24.2, r: 2.1 },
+      { along: 3.7, rise: -13, r: 2.6 },
+      { along: 6.8, rise: -3.7, r: 3.4 },
+      { along: 10.2, rise: 3.1, r: 4.4 },
+      { along: 13.3, rise: 7.9, r: 5.4 },
+      { along: 16.9, rise: 13, r: 7 },
+      { along: 19.2, rise: 16.4, r: 9 },
+      { along: 20.5, rise: 18.1, r: 12.5 },
     ],
+    band: { from: { along: 1.85, rise: -24.5 }, to: { along: 1.7, rise: -28 }, r: 2.3 },
   },
   tuba: {
     mouthpiece: {
@@ -369,8 +533,11 @@ export function drawnInstrument(
     case "trombone":
       trombone(draw, mouth);
       break;
+    case "tenorHorn":
+      tenorHorn(draw, mouth);
+      break;
     default:
-      upright(draw, kind, mouth);
+      tuba(draw, mouth);
   }
   return draw.parts;
 }
@@ -456,7 +623,8 @@ class Drawing {
   }
 
   /**
-   * A cylinder lying across (x) or facing forward (z) (a valve's rotor, a cap).
+   * A cylinder lying across (x), standing upright (y) or facing forward (z)
+   * (a valve's rotor, a cap).
    *
    * @param part - its name
    * @param material - its look
@@ -465,7 +633,14 @@ class Drawing {
    * @param length - its length
    * @param middle - its middle
    */
-  cylinder(part: string, material: BoxMaterial, axis: "x" | "z", r: number, length: number, middle: SeatedPoint): void {
+  cylinder(
+    part: string,
+    material: BoxMaterial,
+    axis: "x" | "y" | "z",
+    r: number,
+    length: number,
+    middle: SeatedPoint,
+  ): void {
     this.parts.push({
       kind: "cylinder",
       name: `${this.name}-${part}`,
@@ -610,46 +785,59 @@ function saxophone(draw: Drawing, big: boolean): void {
 }
 
 /**
- * The flugelhorn: rotary valves across, levers to the right hand's fingers,
- * its tube looping back under the mouthPipe and forward into the bell.
+ * The flugelhorn with rotary valves, as the band plays it: lying flat,
+ * tilted down from the mouth; the long oval of its tube out to the right of
+ * the bell's straight pipe, the rotors upright inside it with a bow at each,
+ * their levers on top reaching out to the right to their pads (pressed by
+ * the right hand's fingers from above).
  *
  * @param draw - the drawing
  * @param mouth - where it is blown
  */
 function flugelhorn(draw: Drawing, mouth: SeatedPoint): void {
-  const { mouthpiece, mouthPipe, valves, levers, slides, loop, bell } = MEASURES.flugelhorn;
-  draw.tube("mouthpiece", "chrome", towards(mouth, mouthpiece.to, mouthpiece.profile));
-  draw.pipe("mouth-pipe", "brass", [mouthpiece.to, mouthPipe.to], mouthPipe.r);
+  const { tilt, mouthpiece, mouthPipe, valves, levers, slides, loop, bell } = MEASURES.flugelhorn;
+  const way = { x: 0, up: -Math.sin(tilt), z: Math.cos(tilt) };
+  const right = { x: -1, up: 0, z: 0 };
+  const rise = { x: 0, up: Math.cos(tilt), z: Math.sin(tilt) };
+  const start = along(mouth, way, mouthpiece.length);
+  const on = (q: PlanePoint): SeatedPoint => along(along(along(start, way, q.along), right, q.out), rise, q.rise ?? 0);
+  const rings = (points: readonly (PlanePoint & { r: number })[]): Ring[] => points.map((q) => ({ ...on(q), r: q.r }));
+  draw.tube("mouthpiece", "chrome", towards(mouth, start, mouthpiece.profile));
+  draw.pipe("mouth-pipe", "brass", mouthPipe.points.map(on), mouthPipe.r);
   for (let k = 0; k < valves.count; k++) {
-    const z = valves.first + k * valves.step;
-    const middle = { x: 0, up: valves.up, z };
-    draw.cylinder(`valve-${k + 1}`, "brass", "x", valves.r, valves.length, middle);
+    const at = valves.first + k * valves.step;
+    const middle = on({ along: at, out: valves.out });
+    draw.cylinder(`valve-${k + 1}`, "brass", "y", valves.r, valves.length, middle);
     for (const [side, sign] of [
-      ["left", 1],
-      ["right", -1],
+      ["top", 1],
+      ["bottom", -1],
     ] as const) {
-      const x = (sign * (valves.length + valves.cap.length)) / 2;
-      draw.cylinder(`valve-${k + 1}-cap-${side}`, "chrome", "x", valves.cap.r, valves.cap.length, { ...middle, x });
+      const cap = on({ along: at, out: valves.out, rise: (sign * (valves.length + valves.cap.length)) / 2 });
+      draw.cylinder(`valve-${k + 1}-cap-${side}`, "brass", "y", valves.cap.r, valves.cap.length, cap);
     }
-    const pad = { x: levers.to.x, up: levers.to.up, z: z - levers.to.back };
-    draw.pipe(`lever-${k + 1}`, "chrome", [{ x: levers.x, up: valves.up, z }, pad], levers.r);
-    draw.knob(`lever-${k + 1}-pad`, "sumupWhite", pad, levers.pad.r, levers.pad.h);
-    const { x, top, bottom, half } = slides;
+    const pad = on({ along: at - levers.back, out: levers.out, rise: levers.rise });
     draw.pipe(
-      `slide-${k + 1}`,
+      `lever-${k + 1}`,
       "brass",
-      [
-        { x, up: top, z: z - half },
-        { x, up: bottom + half, z: z - half },
-        { x, up: bottom, z },
-        { x, up: bottom + half, z: z + half },
-        { x, up: top, z: z + half },
-      ],
-      slides.r,
+      [on({ along: at, out: valves.out + valves.r, rise: levers.rise }), pad],
+      levers.r,
     );
+    draw.knob(`lever-${k + 1}-pad`, "brass", pad, levers.pad.r, levers.pad.h);
+    const bow = slides.bows[k].map((q) => on({ ...q, along: at + q.along }));
+    draw.pipe(`slide-${k + 1}`, "brass", bow, slides.r);
   }
-  draw.tube("loop", "brass", loop);
-  draw.tube("bell", "brass", bell, BELL_WALL);
+  const { axle } = levers;
+  draw.pipe(
+    "lever-axle",
+    "brass",
+    [
+      on({ along: axle.from, out: axle.out, rise: levers.rise }),
+      on({ along: axle.to, out: axle.out, rise: levers.rise }),
+    ],
+    axle.r,
+  );
+  draw.tube("loop", "brass", rings(loop));
+  draw.tube("bell", "brass", rings(bell), BELL_WALL);
 }
 
 /**
@@ -693,17 +881,99 @@ function trombone(draw: Drawing, mouth: SeatedPoint): void {
 }
 
 /**
- * The tenor horn or the tuba: upright, its rotary valves facing forward (the
- * right hand on their levers, their slides out to the left), its body down to
- * the bow and the bell's tube up on the right (the tenor horn's bell tilted
- * to the right, the tuba's straight up).
+ * The oval tenor horn, after a photo of one: upright at the player's right,
+ * its oval facing the hall; the mouthpiece's pipe across the bell's pipe and
+ * down into the four rotors stacked in the tall oval (their levers' pads on
+ * the player's side, under the right hand's fingers), the slides' bows up and
+ * down from them; the oval round them down to its bottom, the bell's pipe
+ * from there up beside it, nearer the mouth, the bell high above.
  *
  * @param draw - the drawing
- * @param kind - which
  * @param mouth - where it is blown
  */
-function upright(draw: Drawing, kind: "tenorHorn" | "tuba", mouth: SeatedPoint): void {
-  const { mouthpiece, mouthPipe, valves, levers, slides, body, bow, bell } = MEASURES[kind];
+function tenorHorn(draw: Drawing, mouth: SeatedPoint): void {
+  const { before, aside, slant, join, mouthpiece, mouthPipe, valves, levers, slides, oval, bell, band } =
+    MEASURES.tenorHorn;
+  // a point of its plane as a seated one, `out` of the plane (towards the hall), coming from the mouth over
+  // the first `join` out if it is the mouthpiece's (first straight forward, then out to the side)
+  const place = (q: SidePoint, out = 0, toMouth = false): SeatedPoint => {
+    const share = toMouth ? Math.min(q.along / join, 1) : 1;
+    return {
+      x: mouth.x + share * (aside - q.along),
+      up: mouth.up + q.rise,
+      z: mouth.z + Math.sqrt(share) * (before + slant * q.rise + out),
+    };
+  };
+  const tip = place({ along: 0, rise: 0 }, 0, true);
+  draw.tube("mouthpiece", "chrome", towards(tip, place(mouthpiece.to, 0, true), mouthpiece.profile));
+  // its pipe out before the bell's, back into the plane at the rotor
+  const last = mouthPipe.points.length - 1;
+  draw.pipe(
+    "mouth-pipe",
+    "brass",
+    mouthPipe.points.map((q, k) => place(q, k === last ? 0 : mouthPipe.out, true)),
+    mouthPipe.r,
+  );
+  const rotor = (k: number): SidePoint => ({ along: valves.top.along, rise: valves.top.rise - k * valves.step });
+  const face = -(valves.length / 2 + valves.cap.length);
+  for (let k = 0; k < valves.count; k++) {
+    const middle = rotor(k);
+    draw.cylinder(`valve-${k + 1}`, "brass", "z", valves.r, valves.length, place(middle));
+    draw.cylinder(
+      `valve-${k + 1}-cap`,
+      "chrome",
+      "z",
+      valves.cap.r,
+      valves.cap.length,
+      place(middle, face + valves.cap.length / 2),
+    );
+    const pad = { along: middle.along - levers.pad.back, rise: middle.rise };
+    draw.pipe(`lever-${k + 1}`, "chrome", [place(middle, face), place(pad, face)], levers.r);
+    draw.cylinder(`lever-${k + 1}-pad`, "sumupWhite", "z", levers.pad.r, levers.pad.length, place(pad, face));
+  }
+  const axle = (k: number): SeatedPoint => place({ ...rotor(k), along: valves.top.along - levers.axle.back }, face);
+  draw.pipe("lever-axle", "chrome", [axle(0), axle(valves.count - 1)], levers.axle.r);
+  slides.bows.forEach((bow, k) =>
+    draw.pipe(
+      `slide-${k + 1}`,
+      "brass",
+      bow.points.map((q) => place(q, bow.out)),
+      slides.r,
+    ),
+  );
+  const round: SidePoint[] = [];
+  for (let degrees = oval.from; degrees <= oval.to; degrees += oval.step) {
+    const angle = (degrees / DEGREES_PER_HALF_TURN) * Math.PI;
+    round.push({
+      along: oval.middle.along + oval.a * Math.cos(angle),
+      rise: oval.middle.rise + oval.b * Math.sin(angle),
+    });
+  }
+  draw.pipe(
+    "oval",
+    "brass",
+    [rotor(valves.count - 1), ...oval.lead, ...round].map((q) => place(q)),
+    oval.r,
+  );
+  draw.tube(
+    "bell",
+    "brass",
+    bell.map((q) => ({ ...place(q), r: q.r })),
+    BELL_WALL,
+  );
+  draw.pipe("bell-band", "chrome", [place(band.from), place(band.to)], band.r);
+}
+
+/**
+ * The tuba: upright, its rotary valves facing forward (the right hand on
+ * their levers, their slides out to the left), its body down to the bow and
+ * the bell's tube straight up on the right.
+ *
+ * @param draw - the drawing
+ * @param mouth - where it is blown
+ */
+function tuba(draw: Drawing, mouth: SeatedPoint): void {
+  const { mouthpiece, mouthPipe, valves, levers, slides, body, bow, bell, loop } = MEASURES.tuba;
   draw.tube("mouthpiece", "chrome", towards(mouth, mouthpiece.to, mouthpiece.profile));
   draw.tube("mouth-pipe", "brass", mouthPipe);
   for (let k = 0; k < valves.count; k++) {
@@ -735,7 +1005,7 @@ function upright(draw: Drawing, kind: "tenorHorn" | "tuba", mouth: SeatedPoint):
   draw.tube("body", "brass", body);
   draw.tube("bow", "brass", bow);
   draw.tube("bell", "brass", bell, BELL_WALL);
-  if (kind === "tuba") draw.pipe("loop", "brass", MEASURES.tuba.loop.points, MEASURES.tuba.loop.r);
+  draw.pipe("loop", "brass", loop.points, loop.r);
 }
 
 /**

@@ -104,6 +104,109 @@ describe("the band's drawn instruments", () => {
     }
   });
 
+  it("draws the tenor horn as an oval one, upright at the player's right, its oval facing the hall", () => {
+    const parts = draw("tenorHorn");
+    const points = (part: string): Vec3[] => {
+      const tube = partOf("tenorHorn", part);
+      if (tube.kind !== "tube") throw new Error(`the tenor horn's ${part} is a tube`);
+      return tube.points;
+    };
+    const span = (list: readonly Vec3[], axis: "x" | "y" | "z"): number =>
+      Math.max(...list.map((q) => q[axis])) - Math.min(...list.map((q) => q[axis]));
+    // the oval: tall and narrow, upright, flat towards the hall (seen from the front)
+    const oval = points("oval");
+    expect(span(oval, "y")).toBeGreaterThan(30);
+    expect(span(oval, "x")).toBeGreaterThan(14);
+    expect(span(oval, "y")).toBeGreaterThan(1.6 * span(oval, "x"));
+    expect(span(oval, "z")).toBeLessThan(8);
+    const ovalBottom = Math.min(...oval.map((q) => q.y));
+    const ovalTop = Math.max(...oval.map((q) => q.y));
+    // the four rotors in it, one above the other, their axes towards the player
+    const valves = parts.filter((p) => /^i-valve-\d+$/.test(p.name));
+    expect(valves.length).toBe(4);
+    for (const [k, valve] of valves.entries()) {
+      if (valve.kind !== "cylinder") throw new Error(`${valve.name} is a cylinder`);
+      expect(valve.axis, valve.name).toBe("z");
+      expect(valve.position.y, valve.name).toBeGreaterThan(ovalBottom);
+      expect(valve.position.y, valve.name).toBeLessThan(ovalTop);
+      if (k > 0) expect(valve.position.y, valve.name).toBeLessThan(valves[k - 1].position.y - 1.5);
+    }
+    expect(
+      span(
+        valves.map((v) => v.position),
+        "x",
+      ),
+    ).toBeLessThan(3);
+    // their levers' pads on the player's side, towards the mouthpiece
+    const pads = parts.filter((p) => /^i-lever-\d+-pad$/.test(p.name));
+    expect(pads.length).toBe(4);
+    for (const [k, pad] of pads.entries()) {
+      const valve = valves[k];
+      if (valve.kind !== "cylinder") throw new Error(`${valve.name} is a cylinder`);
+      expect(pad.position.z, pad.name).toBeLessThan(valve.position.z - valve.length / 2);
+      expect(pad.position.x, pad.name).toBeGreaterThan(valve.position.x + 4);
+    }
+    // a bow up from the top rotor, two down from the next
+    expect(Math.max(...points("slide-1").map((q) => q.y))).toBeGreaterThan(valves[0].position.y + 5);
+    for (const k of [2, 3])
+      expect(Math.min(...points(`slide-${k}`).map((q) => q.y))).toBeLessThan(valves[3].position.y - 5);
+    // the bell's pipe from the oval's bottom up beside it (nearer the mouth), the bell high above the oval
+    const pipe = points("bell");
+    expect(Math.min(...pipe.map((q) => q.y))).toBeLessThan(ovalBottom + 3);
+    const ovalInner = Math.max(...oval.map((q) => q.x));
+    const beside = pipe.filter((q) => q.y > ovalBottom + 10 && q.y < ovalTop - 5);
+    expect(beside.length).toBeGreaterThan(1);
+    for (const q of beside) expect(q.x).toBeGreaterThan(ovalInner - 2);
+    const rim = pipe[pipe.length - 1];
+    expect(rim.y).toBeGreaterThan(ovalTop + 15);
+    // all of it on the player's right of the mouth, but the mouthpiece and its pipe
+    expect(Math.max(...oval.map((q) => q.x))).toBeLessThan(MOUTH.x - 2);
+    expect(rim.x).toBeLessThan(MOUTH.x - 5);
+    // in front of the player, the oval no farther than the bell's pipe
+    expect(Math.min(...oval.map((q) => q.z))).toBeGreaterThan(MOUTH.z + 5);
+  });
+
+  it("draws the flugelhorn as a rotary one, lying flat: a long oval beside the bell's pipe, a bow at each valve", () => {
+    const parts = draw("flugelhorn");
+    const points = (part: string): Vec3[] => {
+      const tube = partOf("flugelhorn", part);
+      if (tube.kind !== "tube") throw new Error(`the flugelhorn's ${part} is a tube`);
+      return tube.points;
+    };
+    const valves = parts.filter((p) => /^i-valve-\d+$/.test(p.name));
+    const valveY = Math.max(...valves.map((p) => p.position.y));
+    // the rotors upright, across the flat instrument
+    for (const valve of valves) expect(valve.kind === "cylinder" && valve.axis, valve.name).toBe("y");
+    // the oval: long along the instrument, lying flat out to the player's right (-x) of the bell's pipe
+    const loop = points("loop");
+    const loopZ = loop.map((q) => q.z);
+    expect(Math.max(...loopZ) - Math.min(...loopZ)).toBeGreaterThan(30);
+    const bellPipe = points("bell");
+    expect(Math.min(...loop.map((q) => q.x))).toBeLessThan(Math.min(...bellPipe.map((q) => q.x)) - 8);
+    const loopY = loop.map((q) => q.y);
+    expect(Math.max(...loopY) - Math.min(...loopY)).toBeLessThan(12);
+    // a bow at each valve, coming from its rotor
+    valves.forEach((valve, k) => {
+      const bow = points(`slide-${k + 1}`);
+      const [from, to] = [bow[0], bow[bow.length - 1]];
+      for (const end of [from, to]) {
+        expect(Math.hypot(end.x - valve.position.x, end.z - valve.position.z), valve.name).toBeLessThan(3);
+      }
+    });
+    // the bell's pipe long and straight, the rim well below and before the mouth
+    const [first, rim] = [bellPipe[0], bellPipe[bellPipe.length - 1]];
+    expect(Math.hypot(rim.y - first.y, rim.z - first.z)).toBeGreaterThan(30);
+    expect(MOUTH.up - rim.y).toBeGreaterThan(8);
+    expect(MOUTH.up - rim.y).toBeLessThan(18);
+    // the levers on top, reaching out to the right to their pads, for the right hand's fingers from above
+    const pads = parts.filter((p) => /^i-lever-\d+-pad$/.test(p.name));
+    expect(pads.length).toBe(3);
+    for (const pad of pads) {
+      expect(pad.position.y, pad.name).toBeGreaterThan(valveY);
+      expect(pad.position.x, pad.name).toBeLessThan(Math.min(...valves.map((p) => p.position.x)) - 5);
+    }
+  });
+
   it("draws them as big as real ones", () => {
     const size = (kind: DrawnInstrument): Vec3 => {
       const { min, max } = modelBounds(draw(kind).filter((p) => p.kind !== "tube"));

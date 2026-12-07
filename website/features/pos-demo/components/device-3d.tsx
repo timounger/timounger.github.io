@@ -17,7 +17,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
-import { type FigureRig, placeFigure, poseFigure, rigFigure } from "./person-figure";
+import { bakeFigure, type FigureRig, placeFigure, poseFigure, rigFigure } from "./person-figure";
 import { INSTRUMENT_FILES, INSTRUMENT_MODEL, type InstrumentFile } from "../lib/instrument-model";
 import { armPose, PERSON_FILES, type PersonFile } from "../lib/person-model";
 import { T } from "../i18n/translations";
@@ -70,9 +70,12 @@ import {
   FESTIVAL_CAROUSEL_SPIN,
   FESTIVAL_OUTSIDE_PARTS,
   FESTIVAL_FLOOR,
+  FESTIVAL_START_VIEW,
   holdCameraInTent,
 } from "../lib/festival-scene";
 import {
+  FESTIVAL_CASHIER,
+  FESTIVAL_FIGURE_REPEATS,
   FESTIVAL_MUSICIANS,
   FESTIVAL_PEOPLE_REPEATS,
   FESTIVAL_WALKERS,
@@ -84,6 +87,7 @@ import {
   waiterAt,
   type Round,
 } from "../lib/festival-people";
+import { VIEW_DEPTH, nearPlane } from "../lib/view-depth";
 import { type Lang } from "../types";
 
 /** Props for the {@link Device3D} component. */
@@ -102,12 +106,9 @@ const CASH_SIGN_IMAGE = "/img/sign_cash.webp";
 const RENTAL_SIGN_IMAGE = "/img/sign_rental.webp";
 const BOX_ID_IMAGE = "/img/sign_box_id.webp";
 
-/** Camera settings: field of view (degrees), clipping and starting direction. */
+/** Camera settings: field of view (degrees) and starting direction (its clipping: see VIEW_DEPTH). */
 const CAMERA = {
   fov: 35,
-  near: 0.5,
-  // far enough to see the stage at the far end of the festival tent
-  far: 6000,
   direction: { x: 0.55, y: 0.35, z: 1 },
   // in the festival tent from the front right, past the person to the monitor
   festivalDirection: { x: 1, y: 0.55, z: 0.7 },
@@ -1527,6 +1528,14 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     hairGreyBrown: new THREE.MeshStandardMaterial({ color: 0x6a6258, roughness: 0.9 }),
     hairWhite: new THREE.MeshStandardMaterial({ color: 0xd8d8d8, roughness: 0.9 }),
     hairGrey: new THREE.MeshStandardMaterial({ color: 0x8c8c8c, roughness: 0.9 }),
+    // the guests' shirts and trousers in more colors, and darker skin
+    shirtPink: new THREE.MeshStandardMaterial({ color: 0xc9708e, roughness: 0.85 }),
+    shirtYellow: new THREE.MeshStandardMaterial({ color: 0xd8b545, roughness: 0.85 }),
+    shirtTeal: new THREE.MeshStandardMaterial({ color: 0x2f7f86, roughness: 0.85 }),
+    jeansBlue: new THREE.MeshStandardMaterial({ color: 0x3d5a80, roughness: 0.9 }),
+    trousersBeige: new THREE.MeshStandardMaterial({ color: 0xb8a582, roughness: 0.85 }),
+    skinTan: new THREE.MeshStandardMaterial({ color: 0xc28f66, roughness: 0.7 }),
+    skinBrown: new THREE.MeshStandardMaterial({ color: 0x8a5a3c, roughness: 0.7 }),
     // the drinks in the glasses: cola, spezi (cola with orange lemonade), cloudy apple spritzer
     cola: new THREE.MeshStandardMaterial({ color: 0x2b130a, roughness: 0.15 }),
     spezi: new THREE.MeshStandardMaterial({ color: 0x6e3413, roughness: 0.15 }),
@@ -1670,6 +1679,8 @@ interface Framing {
   reach: number;
   /** Where the camera may be, for one it would move to (in the festival tent: inside it). */
   hold: (p: Vec3) => Vec3;
+  /** Where the camera starts instead, looking at what (in the festival tent: down the hall). */
+  view?: { from: Vec3; at: Vec3 };
 }
 
 /**
@@ -1682,6 +1693,9 @@ interface Framing {
  * @param pan - where the point turned about may be moved (otherwise a little past the parts)
  * @param pan.min - its smallest corner
  * @param pan.max - its largest corner
+ * @param view - where the camera starts instead, looking at what (otherwise at the parts)
+ * @param view.from - where the camera starts
+ * @param view.at - what it looks at
  * @returns the framing
  */
 function createFraming(
@@ -1690,6 +1704,7 @@ function createFraming(
   reach: number,
   hold: (p: Vec3) => Vec3 = (p) => p,
   pan?: { min: Vec3; max: Vec3 },
+  view?: { from: Vec3; at: Vec3 },
 ): Framing {
   const bounds = modelBounds(parts);
   const min = new THREE.Vector3(bounds.min.x, bounds.min.y, bounds.min.z);
@@ -1705,6 +1720,7 @@ function createFraming(
     panMax: pan ? new THREE.Vector3(pan.max.x, pan.max.y, pan.max.z) : max.clone().add(margin),
     reach,
     hold,
+    view,
   };
 }
 
@@ -1840,6 +1856,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
   const [drawn, setDrawn] = useState(false);
   // Whether the festival tent is being built and its people loaded: the loading screen covers the view
   const [festivalLoading, setFestivalLoading] = useState(false);
+  // Whether the tent has been built (or is being built) in the scene: shown again at once, without loading
+  const festivalBuiltRef = useRef(false);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -2081,6 +2099,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     };
     // Whether the festival tent is shown, and there the register's cable to the power strip
     let festivalOn = false;
+    // whether the visitor wants it shown (until it is built the box stays as it is, under the loading screen)
+    let festivalWanted = false;
     // whether the tent is being built the first time it is shown
     let festivalBuilding = false;
     let festivalPower: THREE.Group | null = null;
@@ -2094,6 +2114,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       legs: THREE.Group[];
       arms: Map<string, THREE.Group>;
       carry: Map<string, THREE.Group>;
+      // what it holds in a pose (shown with it, also once drawn by a figure)
+      tools: Map<string, THREE.Group>;
       // drawn by a figure from a file instead, once that is loaded
       figure?: FigureRig;
     }[] = [];
@@ -2101,7 +2123,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const personFiles = new Map<PersonFile, Promise<GLTF>>();
     // and the instruments' files, likewise
     const instrumentFiles = new Map<InstrumentFile, Promise<GLTF>>();
-    // the scene's materials drawn from both sides, for a file's open single-sheet surfaces (a trumpet's bell)
+    // the scene's materials drawn from both sides, for a file's open single-sheet surfaces (a horn's bell)
     const bothSides = new Map<BoxMaterial, THREE.Material>();
     /**
      * The scene's material that dresses a file's part, drawn from both sides where the file's was.
@@ -2263,6 +2285,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       FESTIVAL_CAMERA_REACH,
       holdCameraInTent,
       FESTIVAL_PAN,
+      FESTIVAL_START_VIEW,
     );
     let framing = boxFraming;
     let festival: THREE.Group | null = null;
@@ -2274,17 +2297,27 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       const group = new THREE.Group();
       // Its many parts merged by look, so they take only a few draw calls; only the parts near
       // the box cast shadows, so the tent's roof does not darken the scene
-      for (const { material, castShadow, geometry } of mergeByLook(FESTIVAL_PARTS, FESTIVAL_SHADOW_CASTERS)) {
-        geometries.push(geometry);
-        const mesh = new THREE.Mesh(geometry, materials[material]);
-        mesh.castShadow = castShadow;
-        mesh.receiveShadow = true;
-        group.add(mesh);
+      // (I at the register apart, drawn so until my figure from my file is there)
+      const me = new Set(FESTIVAL_CASHIER.parts);
+      const drawnMe = new THREE.Group();
+      for (const [parts, into] of [
+        [FESTIVAL_PARTS.filter((p) => !me.has(p)), group],
+        [FESTIVAL_CASHIER.parts, drawnMe],
+      ] as const) {
+        for (const { material, castShadow, geometry } of mergeByLook(parts, FESTIVAL_SHADOW_CASTERS)) {
+          geometries.push(geometry);
+          const mesh = new THREE.Mesh(geometry, materials[material]);
+          mesh.castShadow = castShadow;
+          mesh.receiveShadow = true;
+          into.add(mesh);
+        }
       }
+      group.add(drawnMe);
       // What stands many times alike (the beer table sets, the bar's tables, the registers) is drawn once
       // and repeated where each copy stands
       const at = new THREE.Matrix4();
-      // (and the people sitting and standing in it)
+      // (and the people sitting and standing in it: each kind's copies, by its name)
+      const repeated = new Map<string, THREE.InstancedMesh[]>();
       for (const repeat of [...FESTIVAL_REPEATS, ...FESTIVAL_PEOPLE_REPEATS]) {
         if (repeat.at.length === 0) continue;
         for (const { material, geometry } of mergeByLook(repeat.parts, new Set())) {
@@ -2294,8 +2327,69 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           mesh.computeBoundingSphere();
           mesh.receiveShadow = true;
           group.add(mesh);
+          repeated.set(repeat.name, [...(repeated.get(repeat.name) ?? []), mesh]);
         }
       }
+      /**
+       * A person's file, loaded once (shared by everyone drawn from it).
+       *
+       * @param file - which
+       * @returns the loaded file
+       */
+      const personFile = (file: PersonFile): Promise<GLTF> => {
+        const loaded = personFiles.get(file) ?? new GLTFLoader().loadAsync(PERSON_FILES[file]).then(owned);
+        personFiles.set(file, loaded);
+        return loaded;
+      };
+      // the guests, the customers and the helpers from the templates' files: each look posed once, baked still
+      // and repeated at its places; the simple shapes they stand in for hidden once all of those are drawn
+      const standIns = new Map<string, Promise<void>[]>();
+      for (const look of FESTIVAL_FIGURE_REPEATS) {
+        const drawn = personFile(look.figure.file).then((gltf) => {
+          if (unmounted) return;
+          const { root } = placeFigure(
+            gltf,
+            look.figure,
+            { floor: FESTIVAL_FLOOR, sits: look.sits, arms: look.arms },
+            materials,
+          );
+          for (const { material, geometry } of bakeFigure(root)) {
+            geometries.push(geometry);
+            const mesh = new THREE.InstancedMesh(geometry, material, look.at.length);
+            look.at.forEach((p, i) => mesh.setMatrixAt(i, at.makeRotationY(p.turn ?? 0).setPosition(p.x, p.y, p.z)));
+            mesh.computeBoundingSphere();
+            mesh.receiveShadow = true;
+            group.add(mesh);
+          }
+        });
+        for (const name of look.replaces) standIns.set(name, [...(standIns.get(name) ?? []), drawn]);
+      }
+      for (const [name, drawn] of standIns) {
+        Promise.all(drawn)
+          .then(() => {
+            for (const mesh of repeated.get(name) ?? []) mesh.visible = false;
+          })
+          .catch((error: unknown) => console.error(`festival: ${name} not drawn from the templates`, error));
+      }
+      // I at the register from my own file, sitting on the chair, my hands at the screen and on the table
+      const cashier = FESTIVAL_CASHIER;
+      personFile(cashier.figure.file)
+        .then((gltf) => {
+          if (unmounted) return;
+          const { root } = placeFigure(
+            gltf,
+            cashier.figure,
+            { floor: FESTIVAL_FLOOR, sits: cashier.sits, arms: cashier.arms },
+            materials,
+          );
+          const place = new THREE.Group();
+          place.position.set(cashier.at.x, cashier.at.y, cashier.at.z);
+          place.rotation.y = cashier.at.turn ?? 0;
+          place.add(root);
+          group.add(place);
+          drawnMe.visible = false;
+        })
+        .catch((error: unknown) => console.error(`festival: ${cashier.figure.file} not loaded`, error));
       /**
        * A group of parts merged by look, moved so `pivot` is its origin (it then turns about it).
        *
@@ -2324,17 +2418,20 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           ),
         );
         const carry = new Map(Object.entries(walker.carry).map(([what, parts]) => [what, pivoted(parts, origin)]));
-        body.add(...legs, ...arms.values(), ...carry.values());
-        const moving: (typeof walkers)[number] = { route: walker.route, body, legs, arms, carry };
+        const tools = new Map(
+          Object.entries(walker.tools ?? {}).flatMap(([pose, parts]) =>
+            parts ? [[pose, pivoted(parts, origin)] as const] : [],
+          ),
+        );
+        body.add(...legs, ...arms.values(), ...carry.values(), ...tools.values());
+        const moving: (typeof walkers)[number] = { route: walker.route, body, legs, arms, carry, tools };
         walkers.push(moving);
         group.add(body);
         const { figure } = walker;
         if (!figure) continue;
         // until its file is there, the walker is drawn from simple shapes
-        const file = personFiles.get(figure.file) ?? new GLTFLoader().loadAsync(PERSON_FILES[figure.file]).then(owned);
-        personFiles.set(figure.file, file);
         walkersDrawn.push(
-          file
+          personFile(figure.file)
             .then((gltf) => {
               if (unmounted) return;
               const rig = rigFigure(gltf, figure, walker.arms, FESTIVAL_FLOOR, materials);
@@ -2398,10 +2495,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
               })
               .catch((error: unknown) => console.error(`festival: ${which} not loaded`, error));
           }
-          const file =
-            personFiles.get(figure.file) ?? new GLTFLoader().loadAsync(PERSON_FILES[figure.file]).then(owned);
-          personFiles.set(figure.file, file);
-          file
+          personFile(figure.file)
             .then((gltf) => {
               if (unmounted) return;
               const { sits, mouth } = musician;
@@ -2454,7 +2548,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       return group;
     };
 
-    const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, CAMERA.near, CAMERA.far);
+    const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, VIEW_DEPTH.near, VIEW_DEPTH.far);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = ORBIT.damping;
@@ -2469,16 +2563,19 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Once the visitor has turned the box, resizing no longer moves the camera
     let touched = false;
+    // whether the box turns by itself: until the visitor turns it (never in the tent, looking down the hall)
+    let spin = !reducedMotion;
     controls.addEventListener("start", () => {
       touched = true;
+      spin = false;
       controls.autoRotate = false;
     });
 
     /**
      * Puts the camera at the start angle, just far enough away to show the whole
-     * box (or the box with the person in the festival tent, without leaving the
-     * tent). Portrait screens are limited by the horizontal field of view, so the
-     * narrower of both angles decides.
+     * box (in the festival tent at its start view, looking down the hall, held
+     * inside the tent). Portrait screens are limited by the horizontal field of
+     * view, so the narrower of both angles decides.
      */
     const placeCamera = (): void => {
       const halfVertical = THREE.MathUtils.degToRad(CAMERA.fov / 2);
@@ -2490,42 +2587,63 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       controls.minDistance = distance * ORBIT.minZoom;
       // in the festival tent as far as the tent allows (the camera is held inside it)
       controls.maxDistance = Number.isFinite(framing.reach) ? framing.reach : distance * ORBIT.maxZoom;
+      if (framing.view) {
+        camera.position.set(framing.view.from.x, framing.view.from.y, framing.view.from.z);
+        controls.target.set(framing.view.at.x, framing.view.at.y, framing.view.at.z);
+      }
       controls.update();
     };
 
     resetRef.current = () => {
       touched = false;
-      controls.autoRotate = !reducedMotion;
+      spin = !reducedMotion;
+      controls.autoRotate = spin && !festivalOn;
       placeCamera();
     };
-    showFestivalRef.current = (on) => {
+    /**
+     * Shows the built tent round the box, or the box alone: the camera, the
+     * floor and the shadows as for it.
+     *
+     * @param on - whether the tent is shown
+     */
+    const applyFestival = (on: boolean): void => {
       festivalOn = on;
-      if (on && !festival && !festivalBuilding) {
-        // the first time: the loading screen painted before the tent is built (which holds the page a moment),
-        // gone once the waiters are drawn from their files and a picture with them is there
-        festivalBuilding = true;
-        setFestivalLoading(true);
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() => {
-            if (unmounted) return;
-            festival = buildFestival();
-            festival.visible = festivalOn;
-            void Promise.all(walkersDrawn).then(() =>
-              requestAnimationFrame(() => {
-                if (!unmounted) setFestivalLoading(false);
-              }),
-            );
-          }),
-        );
-      }
       if (festival) festival.visible = on;
       motions.cable.show();
       // the tent has its own floor; the box's shadow falls on the table
       floor.visible = !on;
       setShadowExtent(keyLight, on ? LIGHT.festivalShadowExtent : LIGHT.shadowExtent);
       framing = on ? festivalFraming : boxFraming;
+      controls.autoRotate = spin && !on;
       touched = false;
       placeCamera();
+    };
+    showFestivalRef.current = (on) => {
+      festivalWanted = on;
+      if (festival || !on) {
+        applyFestival(on);
+        return;
+      }
+      if (festivalBuilding) return;
+      // the first time: the loading screen (shown with the click) painted before the tent is built (which holds
+      // the page a moment); the view stays on the box until the tent is there, the loading screen gone once the
+      // waiters are drawn from their files and a picture with them is there
+      festivalBuilding = true;
+      festivalBuiltRef.current = true;
+      setFestivalLoading(true);
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (unmounted) return;
+          festival = buildFestival();
+          if (festivalWanted) applyFestival(true);
+          else festival.visible = false;
+          void Promise.all(walkersDrawn).then(() =>
+            requestAnimationFrame(() => {
+              if (!unmounted) setFestivalLoading(false);
+            }),
+          );
+        }),
+      );
     };
 
     const resize = (): void => {
@@ -2582,6 +2700,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           walker.body.position.set(state.x, 0, state.z);
           walker.body.rotation.y = state.heading;
           for (const [what, carried] of walker.carry) carried.visible = state.carry.some((c) => c === what);
+          for (const [pose, held] of walker.tools) held.visible = pose === state.pose;
           if (walker.figure) {
             poseFigure(walker.figure, walker.body, state, festivalSeconds + walker.route.offset);
             continue;
@@ -2598,6 +2717,12 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       // in the festival tent the camera stays inside it
       const held = framing.hold(camera.position);
       camera.position.set(held.x, held.y, held.z);
+      // the near plane out with the distance, so thin layers far away (signs' lettering, screens) do not flicker
+      const near = nearPlane(camera.position.distanceTo(controls.target));
+      if (near !== camera.near) {
+        camera.near = near;
+        camera.updateProjectionMatrix();
+      }
       renderer.render(scene, camera);
       // the first picture is there: the loading screen can go
       if (!firstDrawn) {
@@ -2648,6 +2773,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       resetRef.current = () => undefined;
       moveToRef.current = () => undefined;
       showFestivalRef.current = () => undefined;
+      festivalBuiltRef.current = false;
     };
   }, [unsupported]);
 
@@ -2738,7 +2864,11 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       <div className="absolute bottom-3 right-3">
         <button
           type="button"
-          onClick={() => setFestival((on) => !on)}
+          onClick={() => {
+            // the first time the loading screen comes with the click (the tent is built once it is painted)
+            if (!festival && !festivalBuiltRef.current) setFestivalLoading(true);
+            setFestival(!festival);
+          }}
           title={festival ? t.festivalHideAction : t.festivalShowAction}
           aria-label={festival ? t.festivalHideAction : t.festivalShowAction}
           aria-pressed={festival}

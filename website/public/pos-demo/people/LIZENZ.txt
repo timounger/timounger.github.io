@@ -36,10 +36,22 @@ Hemd, Kordeln mit Spange, Knoepfe, Stickerei, Taschen), Brillen, Mund,
 Augenbrauen, Ohrstecker.
 
 Uebriges Orchester (alicia.glb, elke.glb, eva.glb, pia.glb, steffi.glb,
-sofie.glb, dirigentin.glb: Smooth_Female_Casual mit einer der Frisuren von
+sofie.glb, dirigentin.glb, julia.glb, christiane.glb, tanja.glb,
+ute-clarinet.glb, carolin.glb: Smooth_Female_Casual mit einer der Frisuren von
 Smooth_Female_TankTop, Smooth_Female_Casual, Smooth_Female_Alternative oder
 Smooth_Female_Dress; alle anderen: Smooth_Male_LongSleeve mit den Haaren
 von Smooth_Male_LongSleeve, Smooth_Male_Casual, Smooth_Male_Shirt oder
 Smooth_Male_Suit, teils gekuerzt, und dem Bart von Smooth_Male_Suit, teils
 gekuerzt); dazu selbst gezeichnet wie oben: Uniform, Brillen, Mund,
 Augenbrauen, Ohrstecker.
+
+Gaeste-Vorlagen (guest-woman-1.glb bis guest-woman-4.glb:
+Smooth_Female_Casual mit der Frisur von Smooth_Female_TankTop,
+Smooth_Female_Dress, Smooth_Female_Alternative bzw. der eigenen;
+guest-man-1.glb bis guest-man-4.glb: Smooth_Male_LongSleeve mit den Haaren
+von Smooth_Male_Casual, Smooth_Male_LongSleeve, Smooth_Male_Shirt bzw.
+Smooth_Male_Suit, teils gekuerzt, und dem Bart von Smooth_Male_Suit) und
+timo-register.glb (Smooth_Male_LongSleeve mit kurzem Bart von
+Smooth_Male_Suit): keine Uniform, die eigene Kleidung der Vorlage; Kopf
+etwas breiter oder schmaler, laenger oder kuerzer; dazu selbst gezeichnet:
+Brillen, Mund, Augenbrauen.

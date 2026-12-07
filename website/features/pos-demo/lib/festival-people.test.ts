@@ -9,6 +9,8 @@ import { BOX_PARTS, modelBounds, partBounds, type BoxPart, type Bounds, type Vec
 
 const box = modelBounds(BOX_PARTS);
 import {
+  FESTIVAL_CASHIER,
+  FESTIVAL_FIGURE_REPEATS,
   FESTIVAL_MUSICIANS,
   FESTIVAL_PEOPLE_REPEATS,
   FESTIVAL_WALKERS,
@@ -24,6 +26,7 @@ import {
   waiterAt,
   waiterReach,
   type BandPlayer,
+  type FigureRepeat,
   type Round,
 } from "./festival-people";
 import {
@@ -31,10 +34,11 @@ import {
   FESTIVAL_FLOOR,
   FESTIVAL_FRYER_BASKET,
   FESTIVAL_GRILL_SAUSAGE,
+  FESTIVAL_PARTS,
   TABLE_HEIGHT,
 } from "./festival-scene";
 import { copies, group, overlap, part, repeat } from "./festival-test-helpers";
-import { armPose } from "./person-model";
+import { armPose, type PersonFigure } from "./person-model";
 
 /**
  * Every copy of the people's repeats whose names start with a prefix, with where it stands ("guest-": the
@@ -145,18 +149,19 @@ describe("festival people", () => {
         .map((m) => m.figure.file)
         .sort();
     const expected: Record<string, string[]> = {
-      flute: ["maren", "monja"],
-      clarinet: ["annalena", "ina", "kathrin", "luisa", "stefan"],
-      saxophone: ["alicia", "elke", "eva", "kim", "pia", "steffenSax"],
+      flute: ["julia", "maren", "monja"],
+      clarinet: ["annalena", "christiane", "ina", "kathrin", "luisa", "stefan", "tanja", "uteClarinet"],
+      saxophone: ["alicia", "carolin", "elke", "eva", "kim", "pia", "steffenSax"],
       baritoneSax: ["steffi"],
-      flugelhorn: ["achim", "andreas", "steffenFlugel", "timo"],
+      flugelhorn: ["achim", "andreas", "daniel", "eckhard", "steffenFlugel", "timo"],
       trumpet: ["dennis", "maex", "matthiasG", "matthiasW", "sofie"],
-      horn: ["robin"],
+      horn: ["markusHorn", "robin"],
       trombone: ["marcel", "martin"],
       tenorHorn: ["florian", "markusB", "markusS", "steffenTenor"],
       tuba: ["guenter", "hans", "markus"],
       drums: ["felix"],
-      rattle: ["matthias"],
+      xylophone: ["matthias"],
+      timpani: ["christoph"],
       cymbals: ["alexander"],
       bassDrum: ["maxi"],
       conductor: ["dirigentin"],
@@ -191,12 +196,34 @@ describe("festival people", () => {
         expect(off).toBeLessThan(4);
       }
     }
+    // the oval tenor horn: the right hand on the levers' pads from behind (the player's side), the left holding
+    // the oval
+    for (const m of FESTIVAL_MUSICIANS.filter((p) => p.kind === "tenorHorn")) {
+      const pads = modelBounds(m.held.filter((p) => /-instrument-lever-\d+-pad$/.test(p.name)));
+      const oval = m.held.find((p) => p.name.endsWith("-instrument-oval"));
+      if (oval?.kind !== "tube") throw new Error("the tenor horn's oval is a tube");
+      const [right, left] = armPose(m.parts);
+      const middle = {
+        x: (pads.min.x + pads.max.x) / 2,
+        y: (pads.min.y + pads.max.y) / 2,
+        z: (pads.min.z + pads.max.z) / 2,
+      };
+      expect(
+        Math.hypot(right.hand.x - middle.x, right.hand.y - middle.y, right.hand.z - middle.z),
+        m.figure.file,
+      ).toBeLessThan(6);
+      expect(right.hand.z, m.figure.file).toBeLessThan(pads.min.z);
+      const nearest = Math.min(
+        ...oval.points.map((q) => Math.hypot(left.hand.x - q.x, left.hand.y - q.y, left.hand.z - q.z)),
+      );
+      expect(nearest, m.figure.file).toBeLessThan(6);
+    }
     // the wind players on the chairs' seats, the mouthpiece at their mouth (in front of the face); the others
     // blow nothing
     const chair = repeat("stage-chair");
     const seat = partBounds(part("stage-chair-seat", chair.parts)).max.y;
     const back = partBounds(part("stage-chair-back", chair.parts)).max.z;
-    const percussion = ["drums", "rattle", "cymbals", "bassDrum", "conductor"];
+    const percussion = ["drums", "xylophone", "timpani", "cymbals", "bassDrum", "conductor"];
     for (const m of FESTIVAL_MUSICIANS) {
       if (percussion.includes(m.kind)) {
         expect(m.mouth, m.figure.file).toBeUndefined();
@@ -213,6 +240,60 @@ describe("festival people", () => {
         expect(mouth[axis], `${m.figure.file} ${axis}`).toBeGreaterThan(instrument.min[axis] - 3);
         expect(mouth[axis], `${m.figure.file} ${axis}`).toBeLessThan(instrument.max[axis] + 3);
       }
+    }
+  });
+
+  it("puts the timpani beside the xylophone, lying, Christoph standing behind it with a mallet in each hand", () => {
+    const deck = partBounds(part("stage-deck"));
+    const kit = group("stage-drums-");
+    const xylophone = group("stage-xylophone-");
+    const timpani = group("stage-timpani-");
+    // beyond the xylophone from the kit (on the hall's right), in line with it, clear of it and of the linden tree
+    expect(timpani.min.x).toBeGreaterThan(xylophone.max.x);
+    expect(timpani.min.x - xylophone.max.x).toBeLessThan(150);
+    expect(Math.abs((timpani.min.z + timpani.max.z) / 2 - (kit.min.z + kit.max.z) / 2)).toBeLessThan(20);
+    expect(timpani.min.y).toBeCloseTo(deck.max.y, 0);
+    for (const tree of FESTIVAL_PARTS.filter((p) => p.name.startsWith("stage-linden-")).map(partBounds)) {
+      expect(overlap(timpani, tree)).toBe(false);
+    }
+    // a copper kettle lying (its head on top, white), on three legs, the head about 84 cm high
+    expect(part("stage-timpani-kettle").material).toBe("brass");
+    const head = partBounds(part("stage-timpani-head"));
+    expect(part("stage-timpani-head").material).toBe("sumupWhite");
+    expect(head.max.y - deck.max.y).toBeGreaterThan(75);
+    expect(head.max.y - deck.max.y).toBeLessThan(95);
+    expect(head.max.x - head.min.x).toBeGreaterThan(60);
+    expect(FESTIVAL_PARTS.filter((p) => /^stage-timpani-leg-\d$/.test(p.name)).length).toBe(3);
+    // Christoph behind it, facing the hall, standing on the stage, clear of it and of the xylophone's player
+    const timpanist = player("timpani");
+    expect(timpanist.figure.file).toBe("christoph");
+    expect(timpanist.sits).toBeUndefined();
+    expect(Math.cos(timpanist.at.turn ?? 0)).toBeCloseTo(1, 5);
+    // his body only: the mallets rest on the drum
+    const standing = copies("timpanist", [{ name: "timpanist", parts: timpanist.parts, at: [timpanist.at] }])[0];
+    expect(standing.min.y).toBeCloseTo(deck.max.y, 0);
+    expect(overlap(standing, timpani)).toBe(false);
+    expect(overlap(standing, placedBounds(player("xylophone")))).toBe(false);
+    expect((standing.min.z + standing.max.z) / 2).toBeLessThan(timpani.min.z);
+    expect(timpanist.at.x).toBeGreaterThan(timpani.min.x);
+    expect(timpanist.at.x).toBeLessThan(timpani.max.x);
+    expect(standing.max.x).toBeLessThan(deck.max.x - 40);
+    // each mallet from a hand to its felt head, the heads resting on the drum's head
+    const hands = armPose(timpanist.parts).map((arm) => arm.hand);
+    for (const k of [1, 2]) {
+      const stick = timpanist.held.find((p) => p.name === `timpanist-mallet-${k}`);
+      const felt = timpanist.held.find((p) => p.name === `timpanist-mallet-head-${k}`);
+      if (stick?.kind !== "tube" || !felt) throw new Error(`mallet ${k} has a stick and a head`);
+      const grip = stick.points[0];
+      expect(Math.min(...hands.map((h) => Math.hypot(h.x - grip.x, h.y - grip.y, h.z - grip.z)))).toBeLessThan(4);
+      expect(Math.hypot(...(["x", "y", "z"] as const).map((a) => stick.points[1][a] - grip[a]))).toBeGreaterThan(25);
+      const placed = copies("felt", [{ name: "felt", parts: [felt], at: [timpanist.at] }])[0];
+      const middle = { x: (placed.min.x + placed.max.x) / 2, z: (placed.min.z + placed.max.z) / 2 };
+      const r = (head.max.x - head.min.x) / 2;
+      const off = Math.hypot(middle.x - (head.min.x + head.max.x) / 2, middle.z - (head.min.z + head.max.z) / 2);
+      expect(off).toBeLessThan(r - 3);
+      expect(placed.min.y - head.max.y).toBeGreaterThan(-0.5);
+      expect(placed.min.y - head.max.y).toBeLessThan(2);
     }
   });
 
@@ -256,7 +337,8 @@ describe("festival people", () => {
       ["flute", "musician-flute"],
       ["tuba", "musician-tuba"],
       ["drums", "drummer"],
-      ["rattle", "rattle-player"],
+      ["xylophone", "xylophonist"],
+      ["timpani", "timpanist"],
       ["cymbals", "cymbalist"],
       ["bassDrum", "bass-drummer"],
       ["conductor", "conductor"],
@@ -297,8 +379,8 @@ describe("festival people", () => {
       }
       expect(Math.abs(middles[0] - middles[1])).toBeLessThan(6);
     }
-    // seated by rows: 3 clarinets and 2 flutes in front, then 2 clarinets and 6 saxophones, then a baritone
-    // saxophone, 5 trumpets, 4 flugelhorns and the horn, at the back 3 tubas, 4 tenor horns and 2 trombones;
+    // seated by rows: 4 clarinets and 3 flutes in front, then 4 clarinets and 7 saxophones, then a baritone
+    // saxophone, 5 trumpets, 6 flugelhorns and 2 horns, at the back 3 tubas, 4 tenor horns and 2 trombones;
     // alike next to each other
     const podiumBox = partBounds(part("stage-podium"));
     const centre = { x: (podiumBox.min.x + podiumBox.max.x) / 2, z: (podiumBox.min.z + podiumBox.max.z) / 2 };
@@ -313,14 +395,14 @@ describe("festival people", () => {
         .sort((a, b) => a - b);
     };
     const expected: [string, number, number][] = [
-      ["flute", 0, 2],
-      ["clarinet", 0, 3],
-      ["clarinet", 1, 2],
-      ["saxophone", 1, 6],
+      ["flute", 0, 3],
+      ["clarinet", 0, 4],
+      ["clarinet", 1, 4],
+      ["saxophone", 1, 7],
       ["baritoneSax", 2, 1],
       ["trumpet", 2, 5],
-      ["flugelhorn", 2, 4],
-      ["horn", 2, 1],
+      ["flugelhorn", 2, 6],
+      ["horn", 2, 2],
       ["trombone", 3, 2],
       ["tenorHorn", 3, 4],
       ["tuba", 3, 3],
@@ -417,36 +499,68 @@ describe("festival people", () => {
     expect(drummer.sits?.back).toBeUndefined();
     expect(Math.abs(placedBounds(drummer).min.y - kit.min.y)).toBeLessThan(2);
     expect(drummer.held.filter((p) => p.name.startsWith("drummer-stick-")).length).toBe(2);
-    // beside the drum kit a timpani, Matthias standing beside it with a rattle in his hands
+    // beside the drum kit a xylophone, Matthias standing behind it, facing the hall, playing it with a mallet in
+    // each hand
     const deck = partBounds(part("stage-deck"));
-    const timpani = group("stage-timpani-");
+    const xylophone = group("stage-xylophone-");
     expect(
       Math.hypot(
-        (timpani.min.x + timpani.max.x) / 2 - (kit.min.x + kit.max.x) / 2,
-        (timpani.min.z + timpani.max.z) / 2 - (kit.min.z + kit.max.z) / 2,
+        (xylophone.min.x + xylophone.max.x) / 2 - (kit.min.x + kit.max.x) / 2,
+        (xylophone.min.z + xylophone.max.z) / 2 - (kit.min.z + kit.max.z) / 2,
       ),
     ).toBeLessThan(220);
-    expect(overlap(timpani, kit)).toBe(false);
-    const rattler = player("rattle");
-    expect(rattler.sits).toBeUndefined();
-    expect(Math.cos(rattler.at.turn ?? 0)).toBeCloseTo(1, 5);
-    const beside = placedBounds(rattler);
-    expect(overlap(beside, timpani)).toBe(false);
-    expect(overlap(beside, kit)).toBe(false);
-    expect(beside.min.x).toBeGreaterThan(timpani.max.x);
-    expect(beside.min.x - timpani.max.x).toBeLessThan(60);
-    expect(beside.max.x).toBeLessThan(deck.max.x - 40);
-    expect(beside.min.y).toBeCloseTo(deck.max.y, 0);
-    const handle = rattler.held.find((p) => p.name === "rattle-player-rattle");
-    if (handle?.kind !== "tube") throw new Error("the rattle's handle is a tube");
-    expect(rattler.held.some((p) => p.name === "rattle-player-rattle-head")).toBe(true);
-    // held upright in both hands
-    const [handleFrom, handleTo] = [handle.points[0], handle.points[handle.points.length - 1]];
-    expect(handleTo.y - handleFrom.y).toBeGreaterThan(15);
-    for (const { hand } of armPose(rattler.parts)) {
-      expect(Math.hypot(hand.x - handleFrom.x, hand.z - handleFrom.z)).toBeLessThan(5);
-      expect(hand.y).toBeGreaterThan(handleFrom.y);
-      expect(hand.y).toBeLessThan(handleTo.y);
+    expect(overlap(xylophone, kit)).toBe(false);
+    expect(xylophone.min.y).toBeCloseTo(deck.max.y, 0);
+    // its wooden bars in two rows, the raised sharps behind the naturals, shorter towards the high end
+    const naturals = FESTIVAL_PARTS.filter((p) => p.name.startsWith("stage-xylophone-bar-")).map(partBounds);
+    const sharps = FESTIVAL_PARTS.filter((p) => p.name.startsWith("stage-xylophone-sharp-")).map(partBounds);
+    expect(naturals.length).toBeGreaterThanOrEqual(15);
+    expect(sharps.length).toBeGreaterThanOrEqual(10);
+    const length = (b: Bounds): number => b.max.z - b.min.z;
+    for (const row of [naturals, sharps]) {
+      for (const [k, b] of row.entries()) {
+        if (k > 0) expect(length(b)).toBeLessThan(length(row[k - 1]));
+        expect(b.max.x - b.min.x).toBeLessThan(length(b) / 3);
+      }
+    }
+    const barTop = Math.max(...naturals.map((b) => b.max.y));
+    expect(barTop - deck.max.y).toBeGreaterThan(75);
+    expect(barTop - deck.max.y).toBeLessThan(100);
+    expect(Math.min(...sharps.map((b) => b.max.y))).toBeGreaterThan(barTop);
+    expect(Math.min(...sharps.map((b) => b.min.z))).toBeGreaterThan(Math.min(...naturals.map((b) => b.min.z)));
+    const xylophonist = player("xylophone");
+    expect(xylophonist.figure.file).toBe("matthias");
+    expect(xylophonist.sits).toBeUndefined();
+    expect(Math.cos(xylophonist.at.turn ?? 0)).toBeCloseTo(1, 5);
+    const standing = copies("xylophonist", [
+      { name: "xylophonist", parts: xylophonist.parts, at: [xylophonist.at] },
+    ])[0];
+    expect(overlap(standing, xylophone)).toBe(false);
+    expect(overlap(standing, kit)).toBe(false);
+    expect((standing.min.z + standing.max.z) / 2).toBeLessThan(xylophone.min.z);
+    expect(xylophonist.at.x).toBeGreaterThan(xylophone.min.x);
+    expect(xylophonist.at.x).toBeLessThan(xylophone.max.x);
+    expect(placedBounds(xylophonist).max.x).toBeLessThan(deck.max.x - 40);
+    expect(standing.min.y).toBeCloseTo(deck.max.y, 0);
+    // each mallet's stick from a hand to its head, the heads resting on bars
+    const malletHands = armPose(xylophonist.parts).map((arm) => arm.hand);
+    for (const k of [1, 2]) {
+      const stick = xylophonist.held.find((p) => p.name === `xylophonist-mallet-${k}`);
+      const head = xylophonist.held.find((p) => p.name === `xylophonist-mallet-head-${k}`);
+      if (stick?.kind !== "tube" || !head) throw new Error(`mallet ${k} has a stick and a head`);
+      const grip = stick.points[0];
+      expect(
+        Math.min(...malletHands.map((hand) => Math.hypot(hand.x - grip.x, hand.y - grip.y, hand.z - grip.z))),
+      ).toBeLessThan(4);
+      expect(Math.hypot(...(["x", "y", "z"] as const).map((a) => stick.points[1][a] - grip[a]))).toBeGreaterThan(25);
+      const placed = copies("head", [{ name: "head", parts: [head], at: [xylophonist.at] }])[0];
+      const middle = { x: (placed.min.x + placed.max.x) / 2, z: (placed.min.z + placed.max.z) / 2 };
+      const under = [...naturals, ...sharps].find(
+        (b) => b.min.x <= middle.x && middle.x <= b.max.x && b.min.z <= middle.z && middle.z <= b.max.z,
+      );
+      if (!under) throw new Error(`mallet ${k}'s head is over no bar`);
+      expect(placed.min.y - under.max.y).toBeGreaterThan(-0.5);
+      expect(placed.min.y - under.max.y).toBeLessThan(2);
     }
     // on the kit's other side, standing on the stage facing the hall (from the hall's left: Alexander, Maxi, the
     // kit, Matthias): the cymbals in front of the chest, a hand at each; the big drum on its legs before Maxi,
@@ -466,7 +580,7 @@ describe("festival people", () => {
     }
     expect(cymbalist.at.x).toBeLessThan(bassDrummer.at.x);
     expect(bassDrummer.at.x).toBeLessThan(kit.min.x);
-    expect(rattler.at.x).toBeGreaterThan(kit.max.x);
+    expect(xylophonist.at.x).toBeGreaterThan(kit.max.x);
     expect(overlap(placedBounds(cymbalist), placedBounds(bassDrummer))).toBe(false);
     expect(overlap(placedBounds(cymbalist), bigDrum)).toBe(false);
     const plates = cymbalist.held.filter((p) => /^cymbalist-cymbal-\d$/.test(p.name));
@@ -626,10 +740,9 @@ describe("festival people", () => {
       group("counter-"),
       ...copies("bar-table"),
       ...copies("white-table"),
+      ...copies("white-side-table"),
       group("bar-tap-"),
       group("bar-fridge-"),
-      group("bar-crate-"),
-      group("bar-keg-"),
       group("bar-glass-washer"),
       group("kitchen-grill-"),
       group("kitchen-fryer-"),
@@ -663,6 +776,151 @@ describe("festival people", () => {
     expect(first.bounds.min.z).toBeGreaterThan(second.bounds.max.z - 5);
   });
 
+  it("draws the guests and the customers from a few fixed templates of many looks, neighbors never alike", () => {
+    const replacing = (pattern: RegExp): FigureRepeat[] =>
+      FESTIVAL_FIGURE_REPEATS.filter((r) => r.replaces.some((name) => pattern.test(name)));
+    const guests = replacing(/^guest-\d+$/);
+    // every guest drawn once, at their seat on the bench, the hands on the table
+    const seats = people("guest-").map((g) => g.at);
+    const placed = guests.flatMap((r) => r.at.map((at) => ({ at, figure: r.figure })));
+    expect(placed.length).toBe(seats.length);
+    for (const seat of seats) {
+      const here = placed.filter((p) => Math.hypot(p.at.x - seat.x, p.at.z - seat.z) < 1);
+      expect(here.length).toBe(1);
+      expect(Math.cos((here[0].at.turn ?? 0) - (seat.turn ?? 0))).toBeCloseTo(1, 5);
+    }
+    const tableTop = FESTIVAL_FLOOR + TABLE_HEIGHT;
+    for (const r of guests) {
+      expect(r.sits?.seat ?? 0).toBeGreaterThan(FESTIVAL_FLOOR + 30);
+      expect(r.sits?.seat ?? Infinity).toBeLessThan(tableTop);
+      for (const arm of r.arms) {
+        expect(Math.abs(arm.hand.y - tableTop)).toBeLessThan(10);
+        expect(arm.hand.z).toBeGreaterThan(20);
+      }
+    }
+    // a few templates, each repeated: women and men, with glasses and without, bearded and not, faces and
+    // hair of all kinds; their clothes in many colors, none in the staff's white shirt
+    const looks = guests.map((r) => r.figure);
+    expect(looks.length).toBeLessThanOrEqual(16);
+    const files = new Set(looks.map((f) => f.file));
+    expect(files.size).toBeGreaterThanOrEqual(8);
+    expect([...files].filter((f) => f.startsWith("guestWoman")).length).toBeGreaterThanOrEqual(4);
+    expect([...files].filter((f) => f.startsWith("guestMan")).length).toBeGreaterThanOrEqual(4);
+    const has = (f: PersonFigure, material: string): boolean => material in f.dress;
+    expect(looks.some((f) => has(f, "Frame"))).toBe(true);
+    expect(looks.some((f) => !has(f, "Frame"))).toBe(true);
+    expect(looks.some((f) => has(f, "Beard"))).toBe(true);
+    const kinds = (material: string): number => new Set(looks.map((f) => f.dress[material])).size;
+    expect(kinds("Shirt")).toBeGreaterThanOrEqual(6);
+    expect(kinds("Pants")).toBeGreaterThanOrEqual(3);
+    expect(kinds("Hair")).toBeGreaterThanOrEqual(6);
+    for (const f of looks) expect(f.dress.Shirt, f.file).not.toBe("sumupWhite");
+    // each look many times, but never two alike side by side or across the table
+    for (const r of guests) expect(r.at.length).toBeGreaterThanOrEqual(5);
+    for (const [i, a] of placed.entries()) {
+      for (const b of placed.slice(i + 1)) {
+        if (Math.hypot(a.at.x - b.at.x, a.at.z - b.at.z) < 90) expect(a.figure).not.toBe(b.figure);
+      }
+    }
+    // the customers queueing at my register: guests too, standing, their arms down
+    const customers = replacing(/^customer$/);
+    expect(customers.flatMap((r) => r.at).length).toBe(people("customer").length);
+    for (const r of customers) {
+      expect(r.sits).toBeUndefined();
+      expect(looks).toContain(r.figure);
+    }
+  });
+
+  it("dresses the staff and me in a white shirt, the waiters in a black T-shirt, all in black trousers, every one drawn from a file", () => {
+    const helpers = FESTIVAL_FIGURE_REPEATS.filter((r) => r.replaces.some((name) => name.startsWith("helper")));
+    // every helper drawn, standing, the serving ones with their hands down, the others at work
+    for (const name of ["helper", "helper-serving"]) {
+      const drawn = helpers.filter((r) => r.replaces.includes(name)).flatMap((r) => r.at);
+      expect(drawn.length, name).toBe(repeat(name, FESTIVAL_PEOPLE_REPEATS).at.length);
+      for (const r of helpers.filter((h) => h.replaces.includes(name))) {
+        expect(r.sits).toBeUndefined();
+        expect(r.arms).toEqual(armPose(repeat(name, FESTIVAL_PEOPLE_REPEATS).parts));
+      }
+    }
+    // the helpers not all one person
+    expect(new Set(helpers.map((r) => r.figure.file)).size).toBeGreaterThanOrEqual(3);
+    // the cooks too drawn from files, as the waiters
+    expect(FESTIVAL_WALKERS.every((w) => w.figure)).toBe(true);
+    const staff = [
+      ...helpers.map((r) => r.figure),
+      ...FESTIVAL_WALKERS.flatMap((w) => (w.figure ? [w.figure] : [])),
+      FESTIVAL_CASHIER.figure,
+    ];
+    for (const f of staff) {
+      // the waiters (with their badges) in black on top, the others in white
+      const top = f.badge ? "black" : "sumupWhite";
+      expect(f.dress.Shirt, f.file).toBe(top);
+      expect(f.dress.Pants, f.file).toBe("black");
+      for (const layer of ["Shirt2", "Jacket", "LightJacket"]) {
+        if (layer in f.dress) expect(f.dress[layer], `${f.file} ${layer}`).toBe(top);
+      }
+    }
+    // both there: the waiters in black, the cooks, the helpers and I in white
+    expect(staff.filter((f) => f.badge).length).toBe(4);
+    expect(staff.filter((f) => !f.badge).length).toBeGreaterThan(4);
+  });
+
+  it("puts someone behind each beer tap, facing the guests, a man among them", () => {
+    const posts = FESTIVAL_PARTS.filter((p) => /^bar-tap-\d+-post$/.test(p.name)).map((p) => partBounds(p));
+    expect(posts.length).toBe(2);
+    const counter = partBounds(part("bar-tap-counter"));
+    const working = FESTIVAL_FIGURE_REPEATS.filter((r) => r.replaces.includes("helper")).flatMap((r) =>
+      r.at.map((at) => ({ at, file: r.figure.file })),
+    );
+    const atTaps = posts.map((post) => {
+      const z = (post.min.z + post.max.z) / 2;
+      const found = working.filter(
+        ({ at }) => Math.abs(at.z - z) < 10 && at.x < counter.min.x && at.x > counter.min.x - 40,
+      );
+      expect(found.length).toBe(1);
+      // facing the counter (+x)
+      expect(Math.sin(found[0].at.turn ?? 0)).toBeCloseTo(1, 5);
+      return found[0].file;
+    });
+    expect(atTaps.some((file) => file.startsWith("guestMan"))).toBe(true);
+    expect(atTaps.some((file) => file.startsWith("guestWoman"))).toBe(true);
+  });
+
+  it("seats me at my register from my own file, facing the box, my hands where the drawn ones are", () => {
+    const { figure, at, sits, arms, parts } = FESTIVAL_CASHIER;
+    expect(figure.file).toBe("timoRegister");
+    // the drawn me: what the file's figure stands in for once it is there
+    const drawn = FESTIVAL_PARTS.filter((p) => p.name.startsWith("person-"));
+    expect(parts.length).toBe(drawn.length);
+    for (const p of parts) expect(drawn).toContain(p);
+    // facing the box (-z), on the chair
+    const turn = at.turn ?? 0;
+    expect(Math.cos(turn)).toBeCloseTo(-1, 5);
+    const world = (q: Vec3): Vec3 => ({
+      x: at.x + q.x * Math.cos(turn) + q.z * Math.sin(turn),
+      y: at.y + q.y,
+      z: at.z - q.x * Math.sin(turn) + q.z * Math.cos(turn),
+    });
+    const seat = partBounds(part("chair-seat"));
+    expect(sits.seat).toBeCloseTo(seat.max.y, 5);
+    expect(at.x).toBeCloseTo((seat.min.x + seat.max.x) / 2, 5);
+    // the chair's back behind me
+    const back = Math.min(...FESTIVAL_PARTS.filter((p) => /^chair-slat-/.test(p.name)).map((p) => partBounds(p).min.z));
+    expect(world({ x: 0, y: 0, z: sits.back ?? 0 }).z).toBeCloseTo(back, 5);
+    const centre = (b: Bounds): Vec3 => ({
+      x: (b.min.x + b.max.x) / 2,
+      y: (b.min.y + b.max.y) / 2,
+      z: (b.min.z + b.max.z) / 2,
+    });
+    const near = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    // the right hand at the screen, the left on the table beside the box
+    expect(near(world(arms[0].hand), centre(partBounds(part("person-hand-right"))))).toBeLessThan(5);
+    expect(near(world(arms[1].hand), centre(partBounds(part("person-hand-left"))))).toBeLessThan(8);
+    // the elbows out at the sides, below the shoulders
+    expect(world(arms[0].elbow).x).toBeGreaterThan(world(arms[0].hand).x - 30);
+    for (const arm of arms) expect(world(arm.elbow).y).toBeLessThan(world(arm.hand).y + 40);
+  });
+
   it("lets the grill's cook turn a sausage with his tongs now and then, behind the grill", () => {
     const { grill } = WORKER_ROUTES;
     const body = group("kitchen-grill-body");
@@ -693,8 +951,12 @@ describe("festival people", () => {
     expect(FESTIVAL_GRILL_SAUSAGE.axis.x).toBeGreaterThan(body.min.x);
     expect(FESTIVAL_GRILL_SAUSAGE.axis.x).toBeLessThan(body.max.x);
     // the tongs reach it: their tips by the sausage
-    const tongs = WORKER_MODEL.tongs(grill).filter((p) => p.name.startsWith("worker-tongs-"));
+    const { tongs } = WORKER_MODEL.tongs(grill);
     expect(tongs.length).toBe(2);
+    // held apart from the arms: they stay when the cook is drawn from a file
+    const cook = FESTIVAL_WALKERS.find((w) => w.route === grill);
+    expect(cook?.tools?.tongs).toEqual(tongs);
+    expect(cook?.arms.tongs?.some((p) => p.name.startsWith("worker-tongs-"))).toBe(false);
     const world = (q: Vec3): Vec3 => ({
       x: turn.at.x + q.x * Math.cos(turn.face) + q.z * Math.sin(turn.face),
       y: q.y,
@@ -744,9 +1006,10 @@ describe("festival people", () => {
     }
     expect(shook).toBe(true);
     expect(FESTIVAL_FRYER_BASKET.some((p) => p.name.startsWith("kitchen-fryer-basket-"))).toBe(true);
-    // walking clear of the white tables, the grill, the fryer and the fridges
+    // walking clear of the white tables (the side ones too), the grill, the fryer and the fridges
     const keepClear = [
       ...copies("white-table"),
+      ...copies("white-side-table"),
       group("kitchen-grill-"),
       group("kitchen-fryer-body"),
       group("kitchen-fridge-"),
@@ -840,6 +1103,7 @@ describe("festival people", () => {
       ...copies("beer-set"),
       ...copies("bar-table"),
       ...copies("white-table"),
+      ...copies("white-side-table"),
       group("bar-end-"),
       group("counter-"),
       group("table-"),

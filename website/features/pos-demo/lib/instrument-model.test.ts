@@ -4,12 +4,11 @@
  *
  * @module
  */
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
-import { modelBounds } from "./box-model";
 import { FESTIVAL_MUSICIANS } from "./festival-people";
 import { INSTRUMENT_FILES, INSTRUMENT_MODEL, type InstrumentFile } from "./instrument-model";
 
@@ -23,22 +22,6 @@ async function load(file: InstrumentFile): Promise<GLTF> {
   const bytes = readFileSync(join("public", INSTRUMENT_FILES[file]));
   const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   return new Promise((resolve, reject) => new GLTFLoader().parse(data, "", resolve, reject));
-}
-
-/**
- * The bounds of a file's parts in one material.
- *
- * @param gltf - the file
- * @param material - the material's name
- * @returns their bounds
- */
-function partBox(gltf: GLTF, material: string): THREE.Box3 {
-  const box = new THREE.Box3();
-  gltf.scene.updateMatrixWorld(true);
-  gltf.scene.traverse((o) => {
-    if (o instanceof THREE.Mesh && (o.material as THREE.Material).name === material) box.expandByObject(o);
-  });
-  return box;
 }
 
 /**
@@ -80,33 +63,53 @@ describe("bought-in instruments", () => {
     },
   );
 
-  it("has a trumpet: the mouthpiece's tip at the origin, the bell towards +z, the valves' buttons on top", async () => {
-    const gltf = await load("trumpet");
-    const all = new THREE.Box3().setFromObject(gltf.scene);
-    // as long as a real one (cm)
-    expect(all.max.z).toBeGreaterThan(40);
-    expect(all.max.z).toBeLessThan(55);
-    expect(all.min.z).toBeGreaterThan(-0.5);
-    // the silver mouthpiece at the origin, the brass bell at the far end, round
-    const mouthpiece = partBox(gltf, "Silver");
-    expect(mouthpiece.min.z).toBeCloseTo(0, 0);
-    expect(mouthpiece.max.z).toBeLessThan(10);
-    expect(Math.abs((mouthpiece.min.y + mouthpiece.max.y) / 2)).toBeLessThan(1);
-    expect(Math.abs((mouthpiece.min.x + mouthpiece.max.x) / 2)).toBeLessThan(1);
-    const brass = partBox(gltf, "Brass");
-    expect(brass.max.z).toBeCloseTo(all.max.z, 0);
-    expect(brass.max.y - brass.min.y).toBeGreaterThan(10);
-    // the buttons on top, about halfway
-    const buttons = partBox(gltf, "Pearl");
-    expect(buttons.min.y).toBeGreaterThan(0);
-    expect(buttons.min.z).toBeGreaterThan(all.max.z / 4);
-    expect(buttons.max.z).toBeLessThan(all.max.z * 0.6);
+  it("has a clarinet as held: the mouthpiece's tip at the origin, black, down and forward, its silver keys in front", async () => {
+    const all = points(await load("clarinet"));
+    // the black mouthpiece's tip at the origin
+    const tip = all.reduce((a, b) => (b.at.length() < a.at.length() ? b : a));
+    expect(tip.at.length()).toBeLessThan(0.5);
+    expect(tip.material).toBe("Black");
+    // as long as a real one (cm), along its way
+    const { clarinet: way } = INSTRUMENT_MODEL.way;
+    const axis = new THREE.Vector3(way.x, way.y, way.z);
+    const along = all.map((p) => p.at.dot(axis));
+    expect(Math.max(...along)).toBeGreaterThan(62);
+    expect(Math.max(...along)).toBeLessThan(70);
+    expect(Math.min(...along)).toBeGreaterThan(-1);
+    // its keys mostly in front of it (away from the player, square to its way and up), not behind
+    const front = new THREE.Vector3(0, 1, 0).sub(axis.clone().multiplyScalar(axis.y)).normalize();
+    const keys = all.filter((p) => p.material === "Silver" && p.at.dot(axis) > 15 && p.at.dot(axis) < 50);
+    const before = keys.filter((p) => p.at.dot(front) > 1).length;
+    const behind = keys.filter((p) => p.at.dot(front) < -1).length;
+    expect(before).toBeGreaterThan(2 * behind);
   });
 
-  it("gives the files' instruments to their players only: the five trumpeters and the horn player", () => {
-    const filed: Readonly<Record<string, InstrumentFile>> = { trumpet: "trumpet", horn: "horn" };
+  it("puts the clarinet into each clarinettist's hands, along the drawn one, the file not turned", () => {
+    const players = FESTIVAL_MUSICIANS.filter((m) => m.kind === "clarinet");
+    expect(players.length).toBe(8);
+    const { clarinet: way } = INSTRUMENT_MODEL.way;
+    for (const m of players) {
+      const { instrumentFile, mouth } = m;
+      if (!instrumentFile || !mouth) throw new Error(`${m.figure.file} holds no clarinet`);
+      const toward = new THREE.Vector3(
+        instrumentFile.toward.x - mouth.x,
+        instrumentFile.toward.y - mouth.y,
+        instrumentFile.toward.z - mouth.z,
+      );
+      expect(toward.normalize().angleTo(new THREE.Vector3(way.x, way.y, way.z)), m.figure.file).toBeLessThan(0.02);
+    }
+  });
+
+  it("gives the files' instruments to their players only: the clarinettists and the horn players", () => {
+    const filed: Readonly<Record<string, InstrumentFile>> = {
+      clarinet: "clarinet",
+      horn: "horn",
+    };
+    // the trumpet drawn, no longer from a file
+    expect(Object.keys(INSTRUMENT_FILES)).not.toContain("trumpet");
+    expect(existsSync(join("public", "pos-demo", "instruments", "trumpet.glb"))).toBe(false);
     expect(FESTIVAL_MUSICIANS.filter((m) => m.kind === "trumpet").length).toBe(5);
-    expect(FESTIVAL_MUSICIANS.filter((m) => m.kind === "horn").length).toBe(1);
+    expect(FESTIVAL_MUSICIANS.filter((m) => m.kind === "horn").length).toBe(2);
     for (const m of FESTIVAL_MUSICIANS) {
       expect(m.instrumentFile?.file, m.figure.file).toBe(filed[m.kind]);
       if (m.instrumentFile) expect(m.mouth, m.figure.file).toBeDefined();
@@ -149,28 +152,24 @@ describe("bought-in instruments", () => {
     expect(middle.y).toBeLessThan(-30);
   });
 
-  it("puts the trumpet into each trumpeter's hands, pointing as the drawn one does, its mouthpiece at the mouth", () => {
-    for (const m of FESTIVAL_MUSICIANS.filter((p) => p.kind === "trumpet")) {
-      const { instrumentFile, mouth } = m;
-      if (!instrumentFile || !mouth) throw new Error(`${m.figure.file} holds no trumpet`);
-      expect(instrumentFile.file).toBe("trumpet");
-      // forward, nearly level, along the drawn trumpet: its far end on that line
-      const way = new THREE.Vector3(
-        instrumentFile.toward.x - mouth.x,
-        instrumentFile.toward.y - mouth.y,
-        instrumentFile.toward.z - mouth.z,
-      ).normalize();
-      expect(way.z).toBeGreaterThan(0.9);
-      const drawn = modelBounds(m.held);
-      const end = new THREE.Vector3(0, (drawn.min.y + drawn.max.y) / 2, drawn.max.z).sub(
-        new THREE.Vector3(mouth.x, mouth.y, mouth.z),
-      );
-      expect(
-        end
-          .clone()
-          .sub(way.clone().multiplyScalar(end.dot(way)))
-          .length(),
-      ).toBeLessThan(3);
+  it("puts the drawn trumpet into each trumpeter's hands, its mouthpiece's tip at the mouth", () => {
+    const players = FESTIVAL_MUSICIANS.filter((p) => p.kind === "trumpet");
+    expect(players.length).toBe(5);
+    for (const m of players) {
+      const { mouth, held } = m;
+      if (!mouth) throw new Error(`${m.figure.file} blows no trumpet`);
+      // its three valves with their buttons, its silver mouthpiece closed at the lips
+      for (const k of [1, 2, 3]) {
+        expect(
+          held.some((p) => p.name.endsWith(`-valve-${k}-button`)),
+          m.figure.file,
+        ).toBe(true);
+      }
+      const mouthpiece = held.find((p) => p.name.endsWith("-mouthpiece"));
+      if (mouthpiece?.kind !== "tube") throw new Error(`${m.figure.file}'s trumpet has a mouthpiece`);
+      expect(mouthpiece.material).toBe("chrome");
+      const tip = mouthpiece.points[0];
+      expect(Math.hypot(tip.x - mouth.x, tip.y - mouth.y, tip.z - mouth.z), m.figure.file).toBeLessThan(0.2);
     }
   });
 });

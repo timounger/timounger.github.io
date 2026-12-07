@@ -8,6 +8,7 @@
  */
 import * as THREE from "three";
 import { type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { type BoxMaterial, type BoxPart, type Vec3 } from "../lib/box-model";
 import {
@@ -286,6 +287,65 @@ export function placeFigure(
     );
   });
   return { root, arms, shift };
+}
+
+/** A still shape baked from a posed figure, in one of the scene's materials. */
+export interface BakedPart {
+  /** The scene's material. */
+  material: THREE.Material;
+  /** Its points (and normals), as seen from the figure's place. */
+  geometry: THREE.BufferGeometry;
+}
+
+/** How far along its normal (in the file's units) a point is moved to see which way the skin turns it. */
+const NORMAL_STEP = 0.1;
+
+/**
+ * Bakes a posed figure (placed once, not moving) into still shapes, one for
+ * each of the scene's materials it wears: each point where its skeleton puts
+ * it, as seen from the figure's place, its normal turned alike; so many
+ * people alike can be drawn as copies of a few shapes.
+ *
+ * @param root - the figure, posed (see {@link placeFigure})
+ * @returns its shapes, by material
+ */
+export function bakeFigure(root: THREE.Object3D): BakedPart[] {
+  root.updateMatrixWorld(true);
+  const byMaterial = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  root.traverse((o) => {
+    if (!(o instanceof THREE.SkinnedMesh)) return;
+    if (Array.isArray(o.material)) throw new Error("a figure's part in more than one material");
+    o.skeleton.update();
+    const { geometry } = o;
+    const position = geometry.getAttribute("position");
+    const normal = geometry.getAttribute("normal");
+    const points = new Float32Array(position.count * ITEM_SIZE.xyz);
+    const normals = new Float32Array(position.count * ITEM_SIZE.xyz);
+    const p = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    for (let i = 0; i < position.count; i++) {
+      p.fromBufferAttribute(position, i);
+      // a point a little out along the normal, moved by the bones alike: the normal is the way to it
+      n.fromBufferAttribute(normal, i).multiplyScalar(NORMAL_STEP).add(p);
+      o.applyBoneTransform(i, p).applyMatrix4(o.matrixWorld);
+      o.applyBoneTransform(i, n).applyMatrix4(o.matrixWorld);
+      n.sub(p).normalize();
+      p.toArray(points, i * ITEM_SIZE.xyz);
+      n.toArray(normals, i * ITEM_SIZE.xyz);
+    }
+    const still = new THREE.BufferGeometry();
+    still.setAttribute("position", new THREE.BufferAttribute(points, ITEM_SIZE.xyz));
+    still.setAttribute("normal", new THREE.BufferAttribute(normals, ITEM_SIZE.xyz));
+    const index = geometry.getIndex();
+    if (index) still.setIndex(index.clone());
+    byMaterial.set(o.material, [...(byMaterial.get(o.material) ?? []), still]);
+  });
+  return [...byMaterial].map(([material, shapes]) => {
+    if (shapes.length === 1) return { material, geometry: shapes[0] };
+    const geometry = mergeGeometries(shapes);
+    for (const shape of shapes) shape.dispose();
+    return { material, geometry };
+  });
 }
 
 /**
