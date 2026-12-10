@@ -1964,6 +1964,8 @@ describe("printer open and closed", () => {
 describe("cash drawer open and closed", () => {
   const sliding = (): BoxPart[] => BOX_PARTS.filter((p) => p.slidesWithDrawer);
   const LOCK = ["drawer-lock", "drawer-lock-core", "drawer-lock-keyway"];
+  /** The drawer's front as seen while it is shut: the face with its slot and label, and the lock. */
+  const FRONT = ["drawer-face", "drawer-slot", "drawer-label", ...LOCK];
 
   it("slides the inner front with slot, lock and label, and the till tray behind it", () => {
     const names = sliding().map((p) => p.name);
@@ -1974,12 +1976,15 @@ describe("cash drawer open and closed", () => {
     for (const name of ["drawer", "drawer-front", "drawer-bottom"]) expect(names, name).not.toContain(name);
   });
 
-  it("opens by the lock, and closes again by any part of the opened drawer", () => {
+  it("opens by anywhere on its front (not only the lock) or the frame round it, and closes again by any part of the opened drawer", () => {
     for (const p of sliding()) {
       expect(p.toggles?.device, p.name).toBe("drawer");
-      expect(p.toggles?.whenOpen ?? false, p.name).toBe(!LOCK.includes(p.name));
+      expect(p.toggles?.whenOpen ?? false, p.name).toBe(!FRONT.includes(p.name));
     }
-    expect(BOX_PARTS.filter((p) => p.toggles?.device === "drawer" && !p.slidesWithDrawer)).toEqual([]);
+    // the fixed frame round the front opens and closes it as well: it looks like part of the front
+    const fixed = BOX_PARTS.filter((p) => p.toggles?.device === "drawer" && !p.slidesWithDrawer);
+    expect(fixed.map((p) => p.name)).toEqual(["drawer-front"]);
+    expect(fixed[0].toggles?.whenOpen ?? false).toBe(false);
   });
 
   it("keeps the till tray inside the drawer housing while closed, and pulls it 27 cm out when open", () => {

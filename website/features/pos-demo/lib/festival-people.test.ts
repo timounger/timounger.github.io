@@ -661,6 +661,13 @@ describe("festival people", () => {
       const key = `${Math.round(at.x)},${Math.round(at.z)}`;
       expect(seats.has(key)).toBe(false);
       seats.add(key);
+    } // room between neighbors on a bench: their arms clear of each other
+    for (const g of guests) {
+      for (const o of guests) {
+        if (o === g || Math.abs(o.at.x - g.at.x) > 0.01 || Math.abs(o.at.z - g.at.z) > 100) continue;
+        const clear = o.bounds.min.z >= g.bounds.max.z || g.bounds.min.z >= o.bounds.max.z;
+        expect(clear, `${g.at.z} ${o.at.z}`).toBe(true);
+      }
     }
   });
 

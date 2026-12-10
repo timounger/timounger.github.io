@@ -83,6 +83,12 @@ export type BoxMaterial =
   | "foam"
   | "bulb"
   | "pennantYellow"
+  | "stageBoard"
+  | "stageSkirt"
+  | "washerNavy"
+  | "wineRed"
+  | "crateGrey"
+  | "crateLattice"
   | "lips"
   | "tentWindow"
   | "fridgeGlass"
@@ -366,7 +372,7 @@ export type BoxPart = (
   printer?: PrinterState;
   /**
    * Clicking or tapping this part opens or closes a device: the printer by its
-   * lever (or the opened cover), the drawer by its lock (or, `whenOpen`, by any
+   * lever (or the opened cover), the drawer by its front or the frame round it (or, `whenOpen`, by any
    * part of the opened drawer); with `needs`, only while that device is open,
    * with `blockedBy`, not while that device is open.
    */
@@ -791,7 +797,8 @@ function coinCupOutline(back: number, front: number): SidePoint[] {
  * Marks a part as belonging to the sliding drawer.
  *
  * @param part - the part, at its closed position
- * @param whenOpen - true if clicking it closes the opened drawer; false for the lock, which opens it
+ * @param whenOpen - true if clicking it only closes the opened drawer; false for its front (face, slot, label,
+ * lock), which opens it as well
  * @returns the part, sliding with the drawer
  */
 function onDrawer(part: BoxPart, whenOpen = true): BoxPart {
@@ -4704,11 +4711,13 @@ const PARTS: BoxPart[] = [
     size: { w: INNER_WIDTH - 2 * DRAWER_BOTTOM_EDGE, h: FACE_DEPTH, d: DRAWER.d - 2 * DRAWER_BOTTOM_EDGE },
     position: { x: 0, y: WALL_BOTTOM - FACE_DEPTH / 2, z: INNER_FRONT - DRAWER.front - DRAWER.d / 2 },
   },
-  // the fixed frame, with the opening the inner front sits in flush
+  // the fixed frame, with the opening the inner front sits in flush; clicking it opens or closes the drawer too
+  // (it looks like part of the front)
   {
     kind: "section",
     name: "drawer-front",
     material: "black",
+    toggles: { device: "drawer" },
     thickness: DRAWER.front,
     outline: [
       { x: -INNER_WIDTH / 2, y: 0 },
@@ -4723,25 +4732,31 @@ const PARTS: BoxPart[] = [
     ],
     position: { x: 0, y: WALL_BOTTOM, z: INNER_FRONT - DRAWER.front / 2 },
   },
-  onDrawer({
-    kind: "roundedPlate",
-    name: "drawer-face",
-    material: "charcoal",
-    size: { w: DRAWER_PANEL.w, h: DRAWER_PANEL.h, d: DRAWER_FRONT.face.out },
-    radius: DRAWER_FRONT.face.radius,
-    // flush with the frame
-    position: { x: 0, y: DRAWER_PANEL.y, z: INNER_FRONT - DRAWER_FRONT.face.out / 2 },
-  }),
-  onDrawer({
-    name: "drawer-slot",
-    material: "black",
-    size: { w: DRAWER_SLOT.w, h: DRAWER_FRONT.slot.h, d: DRAWER_FRONT.slot.d },
-    position: {
-      x: DRAWER_SLOT.x,
-      y: onDrawerFront(DRAWER_FRONT.slot.fromTop),
-      z: DRAWER_FACE_FRONT + DRAWER_FRONT.slot.d / 2,
+  onDrawer(
+    {
+      kind: "roundedPlate",
+      name: "drawer-face",
+      material: "charcoal",
+      size: { w: DRAWER_PANEL.w, h: DRAWER_PANEL.h, d: DRAWER_FRONT.face.out },
+      radius: DRAWER_FRONT.face.radius,
+      // flush with the frame
+      position: { x: 0, y: DRAWER_PANEL.y, z: INNER_FRONT - DRAWER_FRONT.face.out / 2 },
     },
-  }),
+    false,
+  ),
+  onDrawer(
+    {
+      name: "drawer-slot",
+      material: "black",
+      size: { w: DRAWER_SLOT.w, h: DRAWER_FRONT.slot.h, d: DRAWER_FRONT.slot.d },
+      position: {
+        x: DRAWER_SLOT.x,
+        y: onDrawerFront(DRAWER_FRONT.slot.fromTop),
+        z: DRAWER_FACE_FRONT + DRAWER_FRONT.slot.d / 2,
+      },
+    },
+    false,
+  ),
   onDrawer(
     {
       kind: "cylinder",
@@ -4786,16 +4801,19 @@ const PARTS: BoxPart[] = [
     },
     false,
   ),
-  onDrawer({
-    name: "drawer-label",
-    material: "safescanLabel",
-    size: { w: DRAWER_LABEL_WIDTH, h: DRAWER_FRONT.label.h, d: DRAWER_FRONT.label.d },
-    position: {
-      x: acrossDrawerFront((DRAWER_FRONT.label.from + DRAWER_FRONT.label.to) / 2),
-      y: onDrawerFront(DRAWER_FRONT.label.fromTop),
-      z: DRAWER_FACE_FRONT + DRAWER_FRONT.label.d / 2,
+  onDrawer(
+    {
+      name: "drawer-label",
+      material: "safescanLabel",
+      size: { w: DRAWER_LABEL_WIDTH, h: DRAWER_FRONT.label.h, d: DRAWER_FRONT.label.d },
+      position: {
+        x: acrossDrawerFront((DRAWER_FRONT.label.from + DRAWER_FRONT.label.to) / 2),
+        y: onDrawerFront(DRAWER_FRONT.label.fromTop),
+        z: DRAWER_FACE_FRONT + DRAWER_FRONT.label.d / 2,
+      },
     },
-  }),
+    false,
+  ),
   ...drawerTray(),
 
   // Touch monitor on the 45Â° slope, standing on two small blocks

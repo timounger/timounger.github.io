@@ -932,7 +932,7 @@ const SETS: readonly Placement[] = sceneRepeat("beer-set").at;
  */
 const SEATS = (() => {
   const count = 3;
-  const apart = 40;
+  const apart = 55;
   return {
     along: Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * apart),
     groups: { every: 5, taken: 3, step: 3, smallest: 2, sizes: 5, grow: 7 },

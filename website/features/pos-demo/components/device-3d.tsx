@@ -19,6 +19,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { bakeFigure, type FigureRig, placeFigure, poseFigure, rigFigure } from "./person-figure";
 import { INSTRUMENT_FILES, INSTRUMENT_MODEL, type InstrumentFile } from "../lib/instrument-model";
+import { EXIT_SIGN_FACE } from "../lib/exit-sign-face";
 import { armPose, PERSON_FILES, type PersonFile } from "../lib/person-model";
 import { T } from "../i18n/translations";
 import {
@@ -612,40 +613,78 @@ const BAR_SIGN: Lettering = {
 };
 
 /**
- * The emergency exit sign's face (canvas pixels, `width` × `height`): green,
- * a white figure running (`head` round, lines `line` wide) out through a
- * white door, an arrow pointing the way.
+ * The lattice of the glass crates' sides (canvas pixels, one side 60 × 21 cm):
+ * the plastic's `color`, a solid `band` at the top and the `foot` at the
+ * bottom, `panels` split by ribs `rib` wide, in each a lattice of diamond
+ * holes `hole` across, `every` apart, the plastic between them.
  */
-const EXIT_SIGN_FACE = {
-  width: 256,
-  height: 128,
-  green: "#0a8a3a",
-  white: "#ffffff",
-  line: 9,
-  head: 9,
-  door: { x: 150, y: 22, w: 56, h: 86 },
-  // the figure's strokes: body, legs, arms (from x0/y0 to x1/y1)
-  figure: [
-    { x0: 92, y0: 52, x1: 110, y1: 74 },
-    { x0: 110, y0: 74, x1: 98, y1: 98 },
-    { x0: 98, y0: 98, x1: 112, y1: 110 },
-    { x0: 110, y0: 74, x1: 128, y1: 92 },
-    { x0: 128, y0: 92, x1: 140, y1: 104 },
-    { x0: 92, y0: 52, x1: 76, y1: 70 },
-    { x0: 92, y0: 52, x1: 114, y1: 54 },
-  ],
-  headAt: { x: 102, y: 36 },
-  arrow: { from: 18, to: 62, y: 64, tip: 14 },
+const CRATE_LATTICE = {
+  width: 300,
+  height: 105,
+  color: "#8e9297",
+  band: 10,
+  foot: 12,
+  panels: 3,
+  rib: 8,
+  hole: 20,
+  every: 26,
 };
 
 /**
- * Draws the emergency exit sign's face: green, a figure running out through a
- * door, an arrow.
+ * Draws the glass crates' side (see {@link CRATE_LATTICE}): grey plastic, its
+ * diamond holes left clear so the glasses show through.
+ *
+ * @returns the texture
+ */
+function createCrateLatticeTexture(): THREE.CanvasTexture {
+  const { width, height, color, band, foot, panels, rib, hole, every } = CRATE_LATTICE;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = color;
+    context.fillRect(0, 0, width, height);
+    context.globalCompositeOperation = "destination-out";
+    const panel = (width - (panels + 1) * rib) / panels;
+    const top = band;
+    const bottom = height - foot;
+    for (let p = 0; p < panels; p++) {
+      const left = rib + p * (panel + rib);
+      context.save();
+      context.beginPath();
+      context.rect(left, top, panel, bottom - top);
+      context.clip();
+      // the diamonds in rows, every other row shifted by half a diamond
+      for (let row = 0; top + (row - 1) * (every / 2) < bottom; row++) {
+        const y = top + (row * every) / 2;
+        const shift = row % 2 === 0 ? 0 : every / 2;
+        for (let x = left + shift; x < left + panel + every; x += every) {
+          context.beginPath();
+          context.moveTo(x, y - hole / 2);
+          context.lineTo(x + hole / 2, y);
+          context.lineTo(x, y + hole / 2);
+          context.lineTo(x - hole / 2, y);
+          context.closePath();
+          context.fill();
+        }
+      }
+      context.restore();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
+ * Draws the emergency exit sign's face (see {@link EXIT_SIGN_FACE}): green, the
+ * figure running towards the door, the arrow pointing down, the door.
  *
  * @returns the texture
  */
 function createExitSignTexture(): THREE.CanvasTexture {
-  const { width, height, green, white, line, head, door, figure, headAt, arrow } = EXIT_SIGN_FACE;
+  const { width, height, green, white, cap, head, strokes, arrow, door } = EXIT_SIGN_FACE;
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -655,28 +694,33 @@ function createExitSignTexture(): THREE.CanvasTexture {
     context.fillRect(0, 0, width, height);
     context.fillStyle = white;
     context.strokeStyle = white;
-    context.lineWidth = line;
-    context.lineCap = "round";
-    // the door, open: its frame
-    context.strokeRect(door.x, door.y, door.w, door.h);
-    // the figure running towards it
+    context.lineCap = cap;
+    context.lineJoin = "miter";
+    // the figure: its head and its limbs
     context.beginPath();
-    context.arc(headAt.x, headAt.y, head, 0, 2 * Math.PI);
+    context.arc(head.x, head.y, head.r, 0, 2 * Math.PI);
     context.fill();
-    for (const { x0, y0, x1, y1 } of figure) {
+    for (const { w, points } of strokes) {
+      context.lineWidth = w;
       context.beginPath();
-      context.moveTo(x0, y0);
-      context.lineTo(x1, y1);
+      for (const [k, p] of points.entries()) {
+        if (k === 0) context.moveTo(p.x, p.y);
+        else context.lineTo(p.x, p.y);
+      }
       context.stroke();
     }
-    // the arrow
-    context.beginPath();
-    context.moveTo(arrow.to, arrow.y);
-    context.lineTo(arrow.from, arrow.y);
-    context.moveTo(arrow.from + arrow.tip, arrow.y - arrow.tip);
-    context.lineTo(arrow.from, arrow.y);
-    context.lineTo(arrow.from + arrow.tip, arrow.y + arrow.tip);
-    context.stroke();
+    // the arrow: its shaft and its head
+    const { shaft } = arrow;
+    context.fillRect(shaft.x - shaft.w / 2, shaft.from, shaft.w, shaft.to - shaft.from);
+    for (const shape of [arrow.head, door]) {
+      context.beginPath();
+      for (const [k, p] of shape.entries()) {
+        if (k === 0) context.moveTo(p.x, p.y);
+        else context.lineTo(p.x, p.y);
+      }
+      context.closePath();
+      context.fill();
+    }
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -1330,6 +1374,8 @@ interface Textures {
   floorBoards: THREE.Texture;
   /** "BAR" painted on the wooden bar. */
   barSign: THREE.Texture;
+  /** The glass crates' lattice sides. */
+  crateLattice: THREE.Texture;
   /** The emergency exit signs' face. */
   exitSign: THREE.Texture;
   /** The festival tent's gravel. */
@@ -1484,7 +1530,7 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     // the people in the tent: the band's grey jackets and red vests, the guests' shirts, Lederhosen, hair
     uniform: new THREE.MeshStandardMaterial({ color: 0x7b7e82, roughness: 0.8 }),
     vestRed: new THREE.MeshStandardMaterial({ color: 0xa82828, roughness: 0.75 }),
-    // outside the tent: the grass, the road's and the car park's asphalt, the site trailer's paint
+    // outside the tent: the grass, the driveway's and the car park's asphalt, the site trailer's paint
     grass: new THREE.MeshStandardMaterial({ color: 0x5f8f3a, roughness: 1 }),
     asphalt: new THREE.MeshStandardMaterial({ color: 0x4a4a4d, roughness: 0.95 }),
     wagonBrown: new THREE.MeshStandardMaterial({ color: 0x3f2a1c, roughness: 0.8 }),
@@ -1556,6 +1602,22 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     foam: new THREE.MeshStandardMaterial({ color: 0xfffdf4, roughness: 0.9 }),
     bulb: new THREE.MeshStandardMaterial({ color: 0xfff1c4, emissive: 0xffd27a, emissiveIntensity: 1.6 }),
     pennantYellow: new THREE.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.6 }),
+    // the stage elements' boards: dark brown, a little worn
+    stageBoard: new THREE.MeshStandardMaterial({ color: 0x3f2f2a, roughness: 0.7 }),
+    // the black cloth round the stage: dull, no shine
+    stageSkirt: new THREE.MeshStandardMaterial({ color: 0x131314, roughness: 1 }),
+    // the dishwashers' control strip: dark blue lacquer
+    washerNavy: new THREE.MeshStandardMaterial({ color: 0x1d2b4a, roughness: 0.4 }),
+    // the bar counter's posts: dark wine red lacquer
+    wineRed: new THREE.MeshStandardMaterial({ color: 0x5a1420, roughness: 0.45 }),
+    // the glass crates' grey plastic, and their sides' lattice (its holes clear)
+    crateGrey: new THREE.MeshStandardMaterial({ color: 0x8e9297, roughness: 0.7 }),
+    crateLattice: new THREE.MeshStandardMaterial({
+      map: textures.crateLattice,
+      alphaTest: 0.5,
+      side: THREE.DoubleSide,
+      roughness: 0.7,
+    }),
   };
 }
 
@@ -1842,7 +1904,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
   const [open, setOpen] = useState(ALL_CLOSED);
   const openRef = useRef(open);
   const moveToRef = useRef<(device: Openable, open: boolean) => void>(() => undefined);
-  // Tooltip at the mouse over the printer's lever or the drawer's lock
+  // Tooltip at the mouse over the printer's lever or the drawer's front
   const [hoverAt, setHoverAt] = useState<ToggleHover | null>(null);
   /**
    * Opens a closed device, or closes an open one.
@@ -1908,6 +1970,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const glazedSpruce = createGrainTexture(GLAZED_SPRUCE);
     const floorBoards = repeatingTexture(drawPlanks());
     const barSign = createLetteringTexture(BAR_SIGN);
+    const crateLattice = createCrateLatticeTexture();
     const exitSign = createExitSignTexture();
     const gravel = repeatingTexture(drawGravel());
     const safescanLabel = createLetteringTexture(SAFESCAN_LABEL);
@@ -1949,13 +2012,14 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       boxIdSign,
       floorBoards,
       barSign,
+      crateLattice,
       exitSign,
       gravel,
     });
     const geometries: THREE.BufferGeometry[] = [];
     // Parts of the open and of the closed printer are both built; only one set is visible
     const printerMeshes: { mesh: THREE.Mesh; state: PrinterState }[] = [];
-    // Lever and lock (and the opened cover and drawer) open or close their device when clicked
+    // Lever and the drawer's front (and the opened cover and drawer) open or close their device when clicked
     const toggleMeshes: ToggleMesh[] = [];
     const meshes: THREE.Mesh[] = [];
     // The opened cover with its lever and controls, which swing about the hinge
@@ -2761,6 +2825,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       boxIdSign.dispose();
       floorBoards.dispose();
       barSign.dispose();
+      crateLattice.dispose();
       exitSign.dispose();
       gravel.dispose();
       felt.dispose();
@@ -2825,7 +2890,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         </span>
       )}
       <div className="absolute right-3 top-3 flex gap-2">
-        {/* Same as clicking the printer's lever or the drawer's lock, for keyboard and screen readers */}
+        {/* Same as clicking the printer's lever or the drawer's front, for keyboard and screen readers */}
         {devices.map(({ device, icon, action }) =>
           device === "lid" ? (
             // The power cable and the printer can only be stowed or taken out with the lid open: their buttons sit below the lid's
