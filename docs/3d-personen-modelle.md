@@ -197,10 +197,20 @@ und eine schwarze Hose**, dazu Schürze und Namensschild.
 Das übrige Personal und ich tragen ein **weißes Oberteil und eine schwarze
 Hose**:
 
-- die Helfer an Theke, Bar und Spülwagen (Gäste-Vorlagen in Personalkleidung);
-- die zwei Köche (laufen und arbeiten; die Grillzange bleibt in der Hand);
-- ich an der Kasse (eigene Datei `timo-register.glb`, rechte Hand am
-  Bildschirm, linke auf dem Tisch).
+- die Helfer an Theke und Bar (Gäste-Vorlagen in Personalkleidung): je zwei
+  Frauen an der Essens- und an der Getränkeausgabe, Männer an den zwei
+  Zapfhähnen, an der Bierausgabe und an der Hähnchenausgabe;
+- die zwei Köche an Grill und Fritteuse, beide Männer (laufen und arbeiten;
+  die Grillzange bleibt in der Hand);
+- die Person an der Kasse: Ute von den Klarinetten (Datei
+  `ute-clarinet.glb`, rechte Hand am Bildschirm, linke auf dem Tisch);
+- der Helfer vor dem Hähnchengrill: Matthias G. von den Trompeten (Datei
+  `matthias-g.glb`);
+- der Helfer am Geschirrmobil: Steffen vom Saxophon (Datei
+  `steffen-sax.glb`).
+
+Die drei Musiker tragen dabei nicht die Uniform, sondern wie das übrige
+Personal Weiß und eine schwarze Hose.
 
 Bis die Dateien geladen sind, sind weiter die einfachen Figuren zu sehen.
 

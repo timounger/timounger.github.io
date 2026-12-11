@@ -1113,11 +1113,16 @@ const CONDUCTOR_PLACE: Placement = (() => {
 /** The helpers' dress: a white shirt, black trousers. */
 const HELPER_LOOK: Look = { shirt: "sumupWhite", trousers: "black", hair: "hair" };
 
-/** A helper's arms at work over the counter (`x` out, `up` above the floor, `z` forward); `behind` the counter. */
+/**
+ * A helper's arms at work over the counter (`x` out, `up` above the floor, `z` forward); `behind` the counter,
+ * further from the hot chicken grill (`grill` before it) and from the dish trailer (`dishes` before it).
+ */
 const HELPER = {
   elbow: { x: 20, up: 106, z: 12 },
   hand: { x: 12, up: 98, z: 34 },
   behind: 22,
+  grill: 48,
+  dishes: 50,
 };
 
 /** Arms hanging down at a standing person's sides (`x` out, `up` above the floor, `z` forward). */
@@ -1175,12 +1180,24 @@ const QUEUE_SPOTS: readonly Placement[] = (() => {
 })();
 
 /**
- * The helpers: serving behind the food counter (two at the food, one at the
- * chicken) and behind the bar's tables; at work at the taps (one at each), before
- * the chicken grill and at the dish trailer by the dishwasher; each facing its
- * work (the cooks at the grill and the fryer move: see {@link WORKER_ROUTES}).
+ * The helpers: serving behind the food counter (two at the `food`, one at the
+ * `chicken`) and behind the bar's tables (one at each with the `drinks`, one
+ * at the `beer`); at work at the `taps` (one at each), before the chicken
+ * `grill` and at the dish trailer by the dishwasher (`dishes`); each facing
+ * its work (the cooks at the grill and the fryer move: see
+ * {@link WORKER_ROUTES}).
  */
-const HELPER_SPOTS: { serving: readonly Placement[]; working: readonly Placement[] } = (() => {
+const HELPER_SPOTS: {
+  serving: readonly Placement[];
+  working: readonly Placement[];
+  food: readonly Placement[];
+  chicken: Placement;
+  drinks: readonly Placement[];
+  beer: Placement;
+  taps: readonly Placement[];
+  grill: Placement;
+  dishes: Placement;
+} = (() => {
   const { behind } = HELPER;
   const middle = (b: ReturnType<typeof partBounds>): { x: number; z: number } => ({
     x: (b.min.x + b.max.x) / 2,
@@ -1197,38 +1214,44 @@ const HELPER_SPOTS: { serving: readonly Placement[]; working: readonly Placement
   const chicken = sceneBounds("counter-tarp-chicken-top");
   const food = tables.filter((x) => x < chicken.min.x);
   const chickenFirst = tables.filter((x) => x > chicken.min.x)[0];
-  const counter = [...food.filter((_, k) => k % 2 === 0), chickenFirst].map((x) => ({
-    x,
-    y: 0,
-    z: counterBack + behind,
-    turn: back,
-  }));
-  // behind every other of the bar's tables (their depth turned across the tent)
+  const atCounter = (x: number): Placement => ({ x, y: 0, z: counterBack + behind, turn: back });
+  const atFood = food.filter((_, k) => k % 2 === 0).map(atCounter);
+  const atChicken = atCounter(chickenFirst);
+  // behind the bar's tables (their depth turned across the tent): at each of those with the drinks (before the
+  // tap counter), at the last of those with the beer (by the tap counter); nobody at the last table, where the
+  // glasses are given back
   const barTables = sceneRepeat("bar-table");
   const barBack = Math.min(...barTables.parts.map((q) => partBounds(q).min.z)) + barTables.at[0].x;
-  const bar = barTables.at
-    .filter((_, k) => k % 2 === 1)
-    .map((at) => ({ x: barBack - behind, y: 0, z: at.z, turn: towardsBar }));
   const taps = sceneBounds("bar-tap-counter");
+  const atBar = (at: Placement): Placement => ({ x: barBack - behind, y: 0, z: at.z, turn: towardsBar });
+  const serving = barTables.at.slice(0, -1);
+  const atDrinks = serving.filter((at) => at.z > taps.max.z).map(atBar);
+  const beerTables = serving.filter((at) => at.z <= taps.max.z);
+  const atBeer = atBar(beerTables[beerTables.length - 1]);
+  // one behind each tap
+  const atTaps = FESTIVAL_PARTS.filter((q) => /^bar-tap-\d+-post$/.test(q.name)).map((q): Placement => ({
+    x: taps.min.x - behind,
+    y: 0,
+    z: middle(partBounds(q)).z,
+    turn: towardsBar,
+  }));
   // before the chicken grill's doors (it opens towards the kitchen, -x)
   const chickenGrill = modelBounds(FESTIVAL_PARTS.filter((q) => q.name.startsWith("kitchen-chicken-grill-")));
   // at the dish trailer's open side, by the closed dishwasher, facing it
   const washer = modelBounds(FESTIVAL_PARTS.filter((q) => q.name.startsWith("dish-trailer-dishwasher-2")));
   const trailer = modelBounds(FESTIVAL_PARTS.filter((q) => q.name.startsWith("dish-trailer-body-")));
-  const dishes = { x: trailer.max.x + behind, y: 0, z: middle(washer).z, turn: -towardsBar };
+  const dishes = { x: trailer.max.x + HELPER.dishes, y: 0, z: middle(washer).z, turn: -towardsBar };
+  const grill = { x: chickenGrill.min.x - HELPER.grill, y: 0, z: middle(chickenGrill).z, turn: towardsBar };
   return {
-    serving: [...counter, ...bar],
-    working: [
-      // one behind each tap
-      ...FESTIVAL_PARTS.filter((q) => /^bar-tap-\d+-post$/.test(q.name)).map((q) => ({
-        x: taps.min.x - behind,
-        y: 0,
-        z: middle(partBounds(q)).z,
-        turn: towardsBar,
-      })),
-      { x: chickenGrill.min.x - behind, y: 0, z: middle(chickenGrill).z, turn: towardsBar },
-      dishes,
-    ],
+    food: atFood,
+    chicken: atChicken,
+    drinks: atDrinks,
+    beer: atBeer,
+    taps: atTaps,
+    grill,
+    dishes,
+    serving: [...atFood, atChicken, ...atDrinks, atBeer],
+    working: [...atTaps, grill, dishes],
   };
 })();
 
@@ -1353,6 +1376,31 @@ const BAND_PLAYERS: readonly {
   { file: "dirigentin", kind: "conductor", hair: "hairDarkBlond" },
 ];
 
+/**
+ * A player of the band as their file shows them: in the band's uniform,
+ * their own hair (brows and beard in its color), glasses and pearls.
+ *
+ * @param file - whose file
+ * @returns the figure
+ */
+function bandFigure(file: PersonFile): PersonFigure {
+  const player = BAND_PLAYERS.find((p) => p.file === file);
+  if (!player) throw new Error(`nobody in the band is drawn from ${file}`);
+  const { hair, frame, pearl } = player;
+  return {
+    file,
+    dress: {
+      ...BAND_DRESS,
+      Hair: hair,
+      HairBase: hair,
+      Brows: hair,
+      Beard: hair,
+      ...(frame ? { Frame: frame } : {}),
+      ...(pearl ? { Pearl: pearl } : {}),
+    },
+  };
+}
+
 /** A player of the band drawn from their own file, sitting or standing at their place, playing. */
 export interface BandPlayer {
   /** What they play (or do). */
@@ -1433,7 +1481,7 @@ export const FESTIVAL_MUSICIANS: readonly BandPlayer[] = (() => {
   };
   const blows = (kind: Role): kind is Kind => (KINDS as readonly string[]).includes(kind);
   return BAND_PLAYERS.map((player): BandPlayer => {
-    const { file, kind, hair, frame, pearl } = player;
+    const { file, kind } = player;
     const place = places[kind][BAND_PLAYERS.filter((p) => p.kind === kind).indexOf(player)];
     const { parts, held } = drawn(kind);
     const sits = blows(kind) ? onChair : kind === "drums" ? { seat: stool.max.y - place.y } : undefined;
@@ -1448,18 +1496,7 @@ export const FESTIVAL_MUSICIANS: readonly BandPlayer[] = (() => {
       // bell
       ...(kind === "clarinet" ? { instrumentFile: { file: "clarinet", toward: bellRim(held) } } : {}),
       ...(kind === "horn" ? { instrumentFile: { file: "horn", toward: at(INSTRUMENT.horn.bell) } } : {}),
-      figure: {
-        file,
-        dress: {
-          ...BAND_DRESS,
-          Hair: hair,
-          HairBase: hair,
-          Brows: hair,
-          Beard: hair,
-          ...(frame ? { Frame: frame } : {}),
-          ...(pearl ? { Pearl: pearl } : {}),
-        },
-      },
+      figure: bandFigure(file),
     };
   });
 })();
@@ -1610,18 +1647,30 @@ const GUEST_LOOK_STEP = 5;
 /** The customers queueing before my register: which of the guests' looks. */
 const CUSTOMER_FIGURES: readonly PersonFigure[] = [GUEST_FIGURES[3], GUEST_FIGURES[8]];
 
-/** The helpers' looks (from the templates, in the staff's clothes), by turns at their places. */
-const HELPER_FIGURES: readonly PersonFigure[] = [
-  templateLook("guestWoman4", { hair: "hairBlond", brows: "browBrown", ...shirtAndPants() }),
-  templateLook("guestMan1", { hair: "hairBrown", ...shirtAndPants() }),
-  templateLook("guestWoman3", { hair: "hairDarkBrown", frame: "black", skin: "skinTan", ...shirtAndPants() }),
-  templateLook("guestMan4", { hair: "hairGreyBrown", beard: true, ...shirtAndPants() }),
-];
+/**
+ * The helpers' looks (from the templates, in the staff's clothes): the women
+ * serving the food and the drinks, the men at the taps, serving the beer and
+ * the chicken; by turns at their places.
+ */
+const HELPER_FIGURES: { women: readonly PersonFigure[]; men: readonly PersonFigure[] } = {
+  women: [
+    templateLook("guestWoman4", { hair: "hairBlond", brows: "browBrown", ...shirtAndPants() }),
+    templateLook("guestWoman3", { hair: "hairDarkBrown", frame: "black", skin: "skinTan", ...shirtAndPants() }),
+    templateLook("guestWoman1", { hair: "hairCopper", brows: "browAuburn", ...shirtAndPants() }),
+    templateLook("guestWoman2", { hair: "hairAshBlond", frame: "brass", ...shirtAndPants() }),
+  ],
+  men: [
+    templateLook("guestMan1", { hair: "hairBrown", ...shirtAndPants() }),
+    templateLook("guestMan4", { hair: "hairGreyBrown", beard: true, ...shirtAndPants() }),
+    templateLook("guestMan3", { hair: "hairGrey", frame: "chrome", ...shirtAndPants() }),
+    templateLook("guestMan1", { hair: "hairDarkBlond", skin: "skinTan", ...shirtAndPants() }),
+  ],
+};
 
-/** The cooks' looks (from the templates, in the staff's clothes): at the grill, at the fryer. */
+/** The cooks' looks (from the templates, in the staff's clothes), both men: at the grill, at the fryer. */
 const COOK_FIGURES: { grill: PersonFigure; fryer: PersonFigure } = {
   grill: templateLook("guestMan2", { hair: "hairDarkBrown", frame: "black", beard: true, ...shirtAndPants() }),
-  fryer: templateLook("guestWoman1", { hair: "hairCopper", brows: "browAuburn", ...shirtAndPants() }),
+  fryer: templateLook("guestMan4", { hair: "hairDarkBlond", beard: true, ...shirtAndPants() }),
 };
 
 /**
@@ -1632,6 +1681,45 @@ const COOK_FIGURES: { grill: PersonFigure; fryer: PersonFigure } = {
 function shirtAndPants(): { shirt: BoxMaterial; pants: BoxMaterial } {
   return { shirt: STAFF_CLOTHES.Shirt, pants: STAFF_CLOTHES.Pants };
 }
+
+/**
+ * One of the band helping in the tent: as their file shows them (face, hair,
+ * glasses), but in the staff's clothes: the jacket, the vest and the shirt
+ * white (the cords with them), black trousers up to the waist.
+ *
+ * @param file - whose file
+ * @returns the figure
+ */
+function bandHelper(file: PersonFile): PersonFigure {
+  const figure = bandFigure(file);
+  const { shirt, pants } = shirtAndPants();
+  return {
+    ...figure,
+    dress: { ...figure.dress, Jacket: shirt, Vest: shirt, Shirt: shirt, Cord: shirt, Silver: shirt, Pants: pants },
+    // the uniform's jacket hangs over the hips: black there, as trousers up to the waist
+    trousersToWaist: true,
+  };
+}
+
+/**
+ * Who helps where: women serving the food and the drinks, men at the taps,
+ * serving the beer and the chicken (the looks by turns), Matthias G. of the
+ * trumpets before the chicken grill, Steffen of the saxophones at the dish
+ * trailer.
+ */
+const HELPER_CAST: readonly { at: Placement; figure: PersonFigure }[] = (() => {
+  const { women, men } = HELPER_FIGURES;
+  const cast = (
+    places: readonly Placement[],
+    looks: readonly PersonFigure[],
+  ): { at: Placement; figure: PersonFigure }[] => places.map((at, k) => ({ at, figure: looks[k % looks.length] }));
+  return [
+    ...cast([...HELPER_SPOTS.food, ...HELPER_SPOTS.drinks], women),
+    ...cast([...HELPER_SPOTS.taps, HELPER_SPOTS.beer, HELPER_SPOTS.chicken], men),
+    { at: HELPER_SPOTS.grill, figure: bandHelper("matthiasG") },
+    { at: HELPER_SPOTS.dishes, figure: bandHelper("steffenSax") },
+  ];
+})();
 
 /** People drawn from one of the templates' looks, still, where each copy is. */
 export interface FigureRepeat {
@@ -1692,19 +1780,19 @@ export const FESTIVAL_FIGURE_REPEATS: readonly FigureRepeat[] = (() => {
     ...byLook(CUSTOMER_FIGURES, QUEUE_SPOTS, (i) => i, { arms: armPose(drawn("customer")), replaces: ["customer"] }),
     ...(["helper", "helper-serving"] as const).flatMap((name, n) => {
       const spots = n === 0 ? HELPER_SPOTS.working : HELPER_SPOTS.serving;
-      // the serving ones not starting with the same look as those at work
-      return byLook(HELPER_FIGURES, spots, (i) => (i + n) % HELPER_FIGURES.length, {
-        arms: armPose(drawn(name)),
-        replaces: [name],
-      });
+      // each as cast for its place
+      const figures = [...new Set(HELPER_CAST.map((c) => c.figure))];
+      const pick = (i: number): number =>
+        figures.findIndex((figure) => HELPER_CAST.some((c) => c.at === spots[i] && c.figure === figure));
+      return byLook(figures, spots, pick, { arms: armPose(drawn(name)), replaces: [name] });
     }),
   ];
 })();
 
-/** Me at my register, drawn from my own file: in the staff's white shirt and black trousers. */
+/** Who sits at my register: Ute of the clarinets, in the staff's white top and black trousers. */
 export const FESTIVAL_CASHIER: typeof FESTIVAL_CASHIER_SEAT & { figure: PersonFigure } = {
   ...FESTIVAL_CASHIER_SEAT,
-  figure: templateLook("timoRegister", { hair: "hairDarkBrown", beard: true, ...shirtAndPants() }),
+  figure: bandHelper("uteClarinet"),
 };
 
 // ------------------------------------------------------------------ the waiters
@@ -1768,8 +1856,18 @@ type Pose = "down" | "carry" | `${"nfc" | "type"}-${number}` | "work" | "tongs";
 /** How a waiter walks: `speed` (cm a second), `stride` (cm a step), legs swinging by `swing` (radians). */
 export const WALK = { speed: 140, stride: 70, swing: 0.45 };
 
+/**
+ * How fast the people's clock runs in the picture: the waiters and the cooks
+ * go through their rounds (planned at {@link WALK}'s speed) a little faster
+ * than planned, all alike, so they stay in step with each other.
+ */
+export const FESTIVAL_PACE = 1.25;
+
 /** How long a waiter stands still (seconds): taking the order, at the register, fetching, serving. */
 const WAITS: Record<Exclude<WaiterStop, "queue">, number> = { order: 5, register: 8, drinks: 4, food: 4, serve: 3 };
+
+/** How long a waiter holds its hand on the register's NFC reader to log in (seconds), before typing on the screen. */
+const LOGIN_SECONDS = 0.5;
 
 /**
  * The waiters' timing: every round takes as long (`slack` more than the
@@ -1782,9 +1880,24 @@ const TIMING = { slack: 2, queue: 20, least: 2 };
  * Where the waiters stand: `gap` before the bar and the counter, `register`
  * before the register's table (close enough to reach it), `aisle` into the
  * aisle; waiting for a register `queue.back` behind them, `queue.apart` from
- * each other.
+ * each other; at the bar and at the food counter each at its own spot,
+ * `pickup` apart along it (so two fetching at once stand side by side, not
+ * in each other); in the lanes each walks its own track, `lane` apart; to
+ * and from a register a waiter steps `approach` back from it first (not
+ * along the registers through whoever stands at the other).
  */
-const STAND = { gap: 40, register: 28, aisle: 35, queue: { back: 70, apart: 40 } };
+const STAND = { gap: 40, register: 28, aisle: 35, queue: { back: 70, apart: 40 }, pickup: 60, lane: 40, approach: 45 };
+
+/**
+ * How far beside the middle a waiter's own spot or track is.
+ *
+ * @param k - which waiter
+ * @param apart - how far the waiters are apart
+ * @returns its offset
+ */
+function beside(k: number, apart: number): number {
+  return (k - (WAITERS.length - 1) / 2) * apart;
+}
 
 /** Where the waiters walk: the lanes between the bar and the sets, before the counter, along the aisles. */
 const LANES = (() => {
@@ -1832,16 +1945,18 @@ function straightened(points: readonly Spot[]): Spot[] {
 }
 
 /**
- * The way from a spot to the bar's lane (the lanes join there).
+ * The way from a spot to the bar's lane (the lanes join there), on the
+ * waiter's own track in the lanes.
  *
+ * @param k - which waiter
  * @param spot - where from
  * @param viaFront - whether the way goes along the lane before the counter first
  * @returns the points
  */
-function toLane(spot: Spot, viaFront = false): Spot[] {
-  return viaFront
-    ? [spot, { x: spot.x, z: LANES.front }, { x: LANES.bar, z: LANES.front }]
-    : [spot, { x: LANES.bar, z: spot.z }];
+function toLane(k: number, spot: Spot, viaFront = false): Spot[] {
+  const bar = LANES.bar + beside(k, STAND.lane);
+  const front = LANES.front + beside(k, STAND.lane);
+  return viaFront ? [spot, { x: spot.x, z: front }, { x: bar, z: front }] : [spot, { x: bar, z: spot.z }];
 }
 
 /**
@@ -1887,6 +2002,7 @@ const PLACES = (() => {
   const registers = sceneRepeat("waiter-register").at;
   const barTables = sceneRepeat("bar-table").at;
   const food = sceneBounds("counter-2-top-board");
+
   return {
     // the right shoulder (at +x facing the register) over the register's NFC reader
     registers: registers.map((r) => ({
@@ -1900,8 +2016,15 @@ const PLACES = (() => {
         spots.reduce((sum, v) => sum + v, 0) / spots.length + (k - (WAITERS.length - 1) / 2) * STAND.queue.apart;
       return { x, z: closing.max.z + STAND.register + STAND.queue.back };
     },
-    drinks: { x: LANES.barFront + STAND.gap, z: barTables[Math.floor(barTables.length / 2)].z },
-    food: { x: (food.min.x + food.max.x) / 2, z: LANES.counterFront - STAND.gap },
+    // where a waiter fetches the drinks and the food: each its own spot along the bar and the counter
+    drinks: (k: number): Spot => ({
+      x: LANES.barFront + STAND.gap,
+      z: barTables[Math.floor(barTables.length / 2)].z + beside(k, STAND.pickup),
+    }),
+    food: (k: number): Spot => ({
+      x: (food.min.x + food.max.x) / 2 + beside(k, STAND.pickup),
+      z: LANES.counterFront - STAND.gap,
+    }),
   };
 })();
 
@@ -1956,26 +2079,29 @@ function roundMoves(k: number, r: number, plan: RegisterPlan, seconds?: number):
   const guestSeat = seatAt(set, SEATS.along[SEATS.along.length - 1], -1, 0);
   const register = PLACES.registers[plan.register];
   const queue = PLACES.queue(k);
+  const drinks = PLACES.drinks(k);
+  const food = PLACES.food(k);
   const ways: Record<Exclude<WaiterStop, "queue">, Spot[]> = {
-    order: toLane(guestSpot),
-    serve: toLane(guestSpot),
-    register: toLane(register.at),
-    drinks: toLane(PLACES.drinks),
-    food: toLane(PLACES.food, true),
+    order: toLane(k, guestSpot),
+    serve: toLane(k, guestSpot),
+    // stepping back from the register first
+    register: [register.at, ...toLane(k, { x: register.at.x, z: register.at.z + STAND.approach })],
+    drinks: toLane(k, drinks),
+    food: toLane(k, food, true),
   };
   const spots: Record<Exclude<WaiterStop, "queue">, Spot> = {
     order: guestSpot,
     serve: guestSpot,
     register: register.at,
-    drinks: PLACES.drinks,
-    food: PLACES.food,
+    drinks,
+    food,
   };
   const faces: Record<Exclude<WaiterStop, "queue">, number> = {
     order: facing(guestSpot, guestSeat),
     serve: facing(guestSpot, guestSeat),
     register: facing(register.at, register.register),
-    drinks: facing(PLACES.drinks, { x: LANES.barFront, z: PLACES.drinks.z }),
-    food: facing(PLACES.food, { x: PLACES.food.x, z: LANES.counterFront }),
+    drinks: facing(drinks, { x: LANES.barFront, z: drinks.z }),
+    food: facing(food, { x: food.x, z: LANES.counterFront }),
   };
   const moves: Move[] = [];
   let carry: Carry[] = [];
@@ -1985,7 +2111,7 @@ function roundMoves(k: number, r: number, plan: RegisterPlan, seconds?: number):
       const from = stops[i - 1];
       if (what === "register" && plan.wait > 0) {
         // both registers busy: waiting behind them until one is free
-        moves.push({ kind: "walk", points: straightened([...ways[from], ...toLane(queue).reverse()]), carry });
+        moves.push({ kind: "walk", points: straightened([...ways[from], ...toLane(k, queue).reverse()]), carry });
         moves.push({
           kind: "wait",
           what: "queue",
@@ -2013,7 +2139,11 @@ function roundMoves(k: number, r: number, plan: RegisterPlan, seconds?: number):
   const next = rounds[(r + 1) % rounds.length];
   const nextSet = servedSet(next.row, next.pair);
   const nextSpot = { x: nextSet.x, z: nextSet.z - BEER_SET.table.w / 2 - STAND.aisle };
-  moves.push({ kind: "walk", points: straightened([...toLane(guestSpot), ...toLane(nextSpot).reverse()]), carry: [] });
+  moves.push({
+    kind: "walk",
+    points: straightened([...toLane(k, guestSpot), ...toLane(k, nextSpot).reverse()]),
+    carry: [],
+  });
   if (seconds !== undefined) {
     // the serving as long as it takes to fill the round
     const serve = moves.length - 2;
@@ -2223,10 +2353,10 @@ export function waiterAt(route: Round, seconds: number): WaiterState {
       continue;
     }
     if (move.kind === "wait") {
-      // at the register: first the hand on the NFC reader, then typing on the screen
+      // at the register: first the hand on the NFC reader for a moment (logging in), then typing on the screen
       const n = (move.register ?? 0) + 1;
       const login: Pose | undefined =
-        move.what === "register" ? (t < move.seconds / 2 ? `nfc-${n}` : `type-${n}`) : undefined;
+        move.what === "register" ? (t < LOGIN_SECONDS ? `nfc-${n}` : `type-${n}`) : undefined;
       return {
         ...move.at,
         heading: move.face,

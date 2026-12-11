@@ -718,12 +718,12 @@ describe("festival people", () => {
     const helpers = [...repeat("helper", FESTIVAL_PEOPLE_REPEATS).at, ...serving.at];
     expect(helpers.length).toBeGreaterThanOrEqual(8);
     // those serving at the counter and the bar with their hands down
-    expect(serving.at.length).toBe(5);
+    expect(serving.at.length).toBe(6);
     const hands = modelBounds(serving.parts.filter((p) => p.name.startsWith("helper-serving-hand-")));
     expect(hands.max.y - FESTIVAL_FLOOR).toBeLessThan(95);
     const stations: { name: string; b: Bounds; count: number }[] = [
       { name: "food counter", b: group("counter-"), count: 3 },
-      { name: "bar", b: around(copies("bar-table")), count: 2 },
+      { name: "bar", b: around(copies("bar-table")), count: 3 },
       { name: "taps", b: partBounds(part("bar-tap-counter")), count: 1 },
       { name: "chicken grill", b: group("kitchen-chicken-grill-"), count: 1 },
       { name: "dishwashers", b: group("dish-trailer-dishwasher-2"), count: 1 },
@@ -872,7 +872,46 @@ describe("festival people", () => {
     expect(staff.filter((f) => !f.badge).length).toBeGreaterThan(4);
   });
 
-  it("puts someone behind each beer tap, facing the guests, a man among them", () => {
+  it("stands Matthias G. of the trumpets before the chicken grill, in the staff's clothes", () => {
+    const grill = group("kitchen-chicken-grill-");
+    const working = FESTIVAL_FIGURE_REPEATS.filter((r) => r.replaces.includes("helper"));
+    const atGrill = working.filter((r) =>
+      r.at.some((at) => at.z > grill.min.z && at.z < grill.max.z && at.x < grill.min.x && at.x > grill.min.x - 80),
+    );
+    expect(atGrill.length).toBe(1);
+    const [{ figure, at }] = atGrill;
+    expect(at.length).toBe(1);
+    expect(figure.file).toBe("matthiasG");
+    const onStage = FESTIVAL_MUSICIANS.find((m) => m.figure.file === "matthiasG")?.figure;
+    expect(figure.dress.Hair).toBe(onStage?.dress.Hair);
+    expect(figure.dress.Frame).toBe(onStage?.dress.Frame);
+    expect(figure.dress.Jacket).toBe("sumupWhite");
+    expect(figure.dress.Pants).toBe("black");
+    // nobody else of the helpers drawn from his file
+    expect(FESTIVAL_FIGURE_REPEATS.filter((r) => r.figure.file === "matthiasG").length).toBe(1);
+  });
+
+  it("stands Steffen of the saxophones at the dish trailer, in the staff's clothes, some room before it", () => {
+    const steffen = FESTIVAL_FIGURE_REPEATS.filter((r) => r.figure.file === "steffenSax");
+    expect(steffen.length).toBe(1);
+    const [{ figure, at }] = steffen;
+    expect(at.length).toBe(1);
+    const onStage = FESTIVAL_MUSICIANS.find((m) => m.figure.file === "steffenSax")?.figure;
+    expect(figure.dress.Hair).toBe(onStage?.dress.Hair);
+    expect(figure.dress.Frame).toBe(onStage?.dress.Frame);
+    expect(figure.dress.Jacket).toBe("sumupWhite");
+    expect(figure.dress.Pants).toBe("black");
+    // before the trailer's open side, by the closed dishwasher, facing it, a good step away
+    const trailer = group("dish-trailer-body-");
+    const washer = group("dish-trailer-dishwasher-2");
+    expect(at[0].z).toBeGreaterThan(washer.min.z);
+    expect(at[0].z).toBeLessThan(washer.max.z);
+    expect(at[0].x - trailer.max.x).toBeGreaterThan(40);
+    expect(at[0].x - trailer.max.x).toBeLessThan(70);
+    expect(Math.sin(at[0].turn ?? 0)).toBeCloseTo(-1, 5);
+  });
+
+  it("puts a man behind each beer tap, facing the guests", () => {
     const posts = FESTIVAL_PARTS.filter((p) => /^bar-tap-\d+-post$/.test(p.name)).map((p) => partBounds(p));
     expect(posts.length).toBe(2);
     const counter = partBounds(part("bar-tap-counter"));
@@ -889,13 +928,53 @@ describe("festival people", () => {
       expect(Math.sin(found[0].at.turn ?? 0)).toBeCloseTo(1, 5);
       return found[0].file;
     });
-    expect(atTaps.some((file) => file.startsWith("guestMan"))).toBe(true);
-    expect(atTaps.some((file) => file.startsWith("guestWoman"))).toBe(true);
+    expect(atTaps.every((file) => file.startsWith("guestMan"))).toBe(true);
   });
 
-  it("seats me at my register from my own file, facing the box, my hands where the drawn ones are", () => {
+  it("lets two women serve the food and two the drinks, men the beer and the chicken, men cook at the grill and the fryer", () => {
+    const serving = FESTIVAL_FIGURE_REPEATS.filter((r) => r.replaces.includes("helper-serving")).flatMap((r) =>
+      r.at.map((at) => ({ at, figure: r.figure })),
+    );
+    const counterBack = partBounds(part("counter-tarp-back")).max.z;
+    const chicken = partBounds(part("counter-tarp-chicken-top"));
+    const taps = partBounds(part("bar-tap-counter"));
+    const atCounter = serving.filter(({ at }) => at.z > counterBack);
+    const food = atCounter.filter(({ at }) => at.x < chicken.min.x);
+    const atBar = serving.filter(({ at }) => at.z < counterBack);
+    const drinks = atBar.filter(({ at }) => at.z > taps.max.z);
+    const beer = atBar.filter(({ at }) => at.z <= taps.max.z);
+    expect(food.length).toBe(2);
+    expect(drinks.length).toBe(2);
+    expect(beer.length).toBe(1);
+    for (const { figure } of [...food, ...drinks]) expect(figure.file).toMatch(/^guestWoman/);
+    for (const { figure } of [...beer, ...atCounter.filter(({ at }) => at.x > chicken.min.x)]) {
+      expect(figure.file).toMatch(/^guestMan/);
+    }
+    // the two at a place not the same person
+    expect(food[0].figure).not.toBe(food[1].figure);
+    expect(drinks[0].figure).not.toBe(drinks[1].figure);
+    // the two with the drinks each behind a table of bottles, side by side
+    const bottles = copies("bar-table")
+      .sort((a, b) => b.max.z - a.max.z)
+      .slice(0, 2);
+    for (const table of bottles) {
+      expect(drinks.filter(({ at }) => at.z > table.min.z && at.z < table.max.z).length).toBe(1);
+    }
+    // the cooks both men
+    for (const route of [WORKER_ROUTES.grill, WORKER_ROUTES.fryer]) {
+      expect(FESTIVAL_WALKERS.find((w) => w.route === route)?.figure?.file).toMatch(/^guestMan/);
+    }
+  });
+
+  it("seats Ute of the clarinets at my register in the staff's clothes, facing the box, her hands where the drawn ones are", () => {
     const { figure, at, sits, arms, parts } = FESTIVAL_CASHIER;
-    expect(figure.file).toBe("timoRegister");
+    expect(figure.file).toBe("uteClarinet");
+    // as on the stage (her hair), but in the staff's white top and black trousers, not the band's uniform
+    const onStage = FESTIVAL_MUSICIANS.find((m) => m.figure.file === "uteClarinet")?.figure;
+    expect(figure.dress.Hair).toBe(onStage?.dress.Hair);
+    expect(figure.dress.Jacket).toBe("sumupWhite");
+    expect(figure.dress.Vest).toBe("sumupWhite");
+    expect(onStage?.dress.Vest).toBe("vestRed");
     // the drawn me: what the file's figure stands in for once it is there
     const drawn = FESTIVAL_PARTS.filter((p) => p.name.startsWith("person-"));
     expect(parts.length).toBe(drawn.length);
@@ -1076,6 +1155,29 @@ describe("festival people", () => {
     expect(pickups).toEqual(new Set(["drinks", "food"]));
   });
 
+  it("keeps the waiters out of each other: each its own spot at the bar and the food counter, never long in one another", () => {
+    const total = Math.max(...WAITER_ROUTES.map((r) => r.seconds));
+    const step = 0.1;
+    const close = 45;
+    // how long two may be that close: only while passing or crossing each other
+    const passing = 1;
+    for (let a = 0; a < WAITER_ROUTES.length; a++) {
+      for (let b = a + 1; b < WAITER_ROUTES.length; b++) {
+        let together = 0;
+        for (let t = 0; t < total; t += step) {
+          const first = waiterAt(WAITER_ROUTES[a], t + WAITER_ROUTES[a].offset);
+          const second = waiterAt(WAITER_ROUTES[b], t + WAITER_ROUTES[b].offset);
+          const apart = Math.hypot(first.x - second.x, first.z - second.z);
+          together = apart < close ? together + step : 0;
+          expect(together, `waiters ${a + 1} and ${b + 1} at ${t.toFixed(1)}`).toBeLessThan(passing);
+          // never two standing in each other where they fetch
+          const fetching = (stop?: string): boolean => stop === "drinks" || stop === "food";
+          if (fetching(first.stop) && fetching(second.stop)) expect(apart).toBeGreaterThan(close);
+        }
+      }
+    }
+  });
+
   it("shares the two registers: never two at one, the other one if it is busy, waiting behind them if both are", () => {
     const registers = repeat("waiter-register").at.length;
     expect(registers).toBe(2);
@@ -1095,7 +1197,7 @@ describe("festival people", () => {
       }
     }
     // sometimes both are busy: then one waits a while behind them
-    expect(queued * step).toBeGreaterThan(2);
+    expect(queued * step).toBeGreaterThan(1);
     // not always the same register: most waiters use both over their rounds (one busy, they take the other)
     const both = WAITER_ROUTES.filter(
       (route) =>
@@ -1198,7 +1300,11 @@ describe("festival people", () => {
         }
         // first the reader, then the screen
         const arrive = startOf(route, i);
-        expect(waiterAt(route, arrive + stop.seconds * 0.25).pose).toBe(`nfc-${c + 1}`);
+        // the hand on the reader only half a second (logging in), typing on the screen all the rest of the time
+        expect(waiterAt(route, arrive + 0.25).pose).toBe(`nfc-${c + 1}`);
+        expect(waiterAt(route, arrive + 0.45).pose).toBe(`nfc-${c + 1}`);
+        expect(waiterAt(route, arrive + 0.55).pose).toBe(`type-${c + 1}`);
+        expect(waiterAt(route, arrive + stop.seconds * 0.25).pose).toBe(`type-${c + 1}`);
         expect(waiterAt(route, arrive + stop.seconds * 0.75).pose).toBe(`type-${c + 1}`);
       }
     }

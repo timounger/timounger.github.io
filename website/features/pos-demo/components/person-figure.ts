@@ -116,6 +116,7 @@ function dressed(
     // skinned: its bounds do not follow the bones
     o.frustumCulled = false;
   });
+  if (figure.trousersToWaist) trousersToWaist(root, materials[figure.dress.Pants ?? "black"]);
   return {
     root,
     scale,
@@ -131,6 +132,66 @@ function dressed(
         return bone;
       }),
   };
+}
+
+/**
+ * Draws a figure's trousers up to its waist: what it wears over them below
+ * the waist (a jacket's skirt, the vest's and the shirt's hem) is taken out
+ * of those parts and drawn in the trousers' material instead; the sleeves
+ * stay as they are.
+ *
+ * @param root - the figure (still in its file's resting pose)
+ * @param pants - the trousers' material
+ */
+function trousersToWaist(root: THREE.Object3D, pants: THREE.Material): void {
+  root.updateMatrixWorld(true);
+  const bone = root.getObjectByName(PERSON.bones.apron.waist);
+  if (!bone) throw new Error(`no ${PERSON.bones.apron.waist}`);
+  const waist = bone.getWorldPosition(new THREE.Vector3()).y;
+  const tops: THREE.SkinnedMesh[] = [];
+  root.traverse((o) => {
+    if (o instanceof THREE.SkinnedMesh && PERSON.overTrousers.includes(o.userData.part)) tops.push(o);
+  });
+  const p = new THREE.Vector3();
+  for (const top of tops) {
+    const { geometry } = top;
+    const position = geometry.getAttribute("position");
+    const { skinIndex, skinWeight } = geometry.attributes;
+    // mainly moved by an arm
+    const onArm = (i: number): boolean => {
+      let main = 0;
+      for (let j = 1; j < ITEM_SIZE.four; j++) {
+        if (skinWeight.getComponent(i, j) > skinWeight.getComponent(i, main)) main = j;
+      }
+      return PERSON.armBones.test(top.skeleton.bones[skinIndex.getComponent(i, main)].name);
+    };
+    const below = (i: number): boolean => p.fromBufferAttribute(position, i).applyMatrix4(top.matrixWorld).y < waist;
+    const index = geometry.getIndex();
+    const order = index ? Array.from(index.array) : Array.from({ length: position.count }, (_, i) => i);
+    const upper: number[] = [];
+    const lower: number[] = [];
+    for (let k = 0; k < order.length; k += ITEM_SIZE.xyz) {
+      const corners = order.slice(k, k + ITEM_SIZE.xyz);
+      (corners.some(below) && !corners.some(onArm) ? lower : upper).push(...corners);
+    }
+    const part = (corners: number[]): THREE.BufferGeometry => {
+      const cut = geometry.clone();
+      cut.setIndex(corners);
+      return cut;
+    };
+    if (lower.length > 0 && top.parent) {
+      const worn = new THREE.SkinnedMesh(part(lower), pants);
+      worn.position.copy(top.position);
+      worn.quaternion.copy(top.quaternion);
+      worn.scale.copy(top.scale);
+      worn.castShadow = true;
+      worn.frustumCulled = false;
+      worn.userData.part = "Pants";
+      top.parent.add(worn);
+      worn.bind(top.skeleton, top.bindMatrix);
+      top.geometry = part(upper);
+    }
+  }
 }
 
 /** The loaded files already built as their people (each file is one person's). */

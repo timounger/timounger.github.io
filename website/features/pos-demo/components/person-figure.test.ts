@@ -219,6 +219,62 @@ describe("person figure", () => {
     expect(still.max.y).toBeGreaterThan((guest.sits?.seat ?? 0) + 70);
   });
 
+  it.each(["matthiasG", "steffenSax"] as const)(
+    "draws the trousers of %s helping in the tent black up to the waist, not the uniform's jacket over the hips",
+    async (file) => {
+      const helper = FESTIVAL_FIGURE_REPEATS.find((r) => r.figure.file === file);
+      if (!helper) throw new Error(`${file} does not help`);
+      expect(helper.figure.trousersToWaist).toBe(true);
+      const own = new Map<PropertyKey, THREE.Material>();
+      const materials = new Proxy(
+        {},
+        {
+          get: (_, key) => {
+            const known = own.get(key) ?? new THREE.MeshBasicMaterial();
+            own.set(key, known);
+            return known;
+          },
+        },
+      ) as Parameters<typeof placeFigure>[3];
+      const place = { floor: FESTIVAL_FLOOR, arms: helper.arms };
+      const { root } = placeFigure(await load(file), helper.figure, place, materials);
+      const waistBone = root.getObjectByName(PERSON.bones.apron.waist);
+      if (!waistBone) throw new Error("no waist");
+      const waist = waistBone.getWorldPosition(new THREE.Vector3()).y;
+      const white = own.get("sumupWhite");
+      const black = own.get("black");
+      // by the material drawn in: the points of the trunk and the legs (not the arms, the hands hang lower)
+      const trunk = (material?: THREE.Material): THREE.Vector3[] => {
+        const points: THREE.Vector3[] = [];
+        root.traverse((o) => {
+          if (!(o instanceof THREE.SkinnedMesh) || o.material !== material) return;
+          const { skinIndex, skinWeight } = o.geometry.attributes;
+          const index = o.geometry.getIndex();
+          if (!index) throw new Error("no index");
+          for (const i of new Set<number>(Array.from(index.array as ArrayLike<number>))) {
+            let main = 0;
+            for (let j = 1; j < 4; j++) if (skinWeight.getComponent(i, j) > skinWeight.getComponent(i, main)) main = j;
+            if (PERSON.armBones.test(o.skeleton.bones[skinIndex.getComponent(i, main)].name)) continue;
+            points.push(placed(o, i));
+          }
+        });
+        return points;
+      };
+      const whites = trunk(white);
+      const blacks = trunk(black);
+      expect(whites.length).toBeGreaterThan(100);
+      // nothing white on the trunk well below the waist; the black reaching up to it
+      const lowestWhite = Math.min(...whites.map((p) => p.y));
+      const atWaist = blacks.filter((p) => Math.abs(p.y - waist) < 3).length;
+      expect(lowestWhite).toBeGreaterThan(waist - 6);
+      expect(atWaist).toBeGreaterThan(20);
+      // still bakes into one shape for each material
+      const baked = bakeFigure(root);
+      expect(baked.some((b) => b.material === black)).toBe(true);
+      expect(baked.some((b) => b.material === white)).toBe(true);
+    },
+  );
+
   it.each(BADGED.map((w) => [w.figure?.badge, w] as const))(
     "pins %s's name badge on the chest, on the side wanted, just in front of the shirt",
     async (_, walker) => {

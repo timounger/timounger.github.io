@@ -7,10 +7,25 @@
  */
 "use client";
 
-import { Archive, Cable, Import, PackageOpen, Printer, RotateCcw, Tent, type LucideIcon } from "lucide-react";
+import {
+  Archive,
+  Cable,
+  Footprints,
+  Import,
+  Music,
+  PackageOpen,
+  Printer,
+  RotateCcw,
+  Tent,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { clearMusicConsent, readMusicConsent, saveMusicConsent } from "../lib/music-consent";
+import { createPanKeys } from "./pan-keys";
+import { createTentMusic, type TentMusic } from "./tent-music";
 import { createTogglePicker, type ToggleHover, type ToggleMesh } from "./toggle-picker";
 import { VIEW_3D_SIZE } from "./view-3d-size";
+import { createWalkControls } from "./walk-controls";
 import { createTubeGeometry, tubePath } from "./tube-geometry";
 import { View3DLoading } from "./view-3d-loading";
 import * as THREE from "three";
@@ -78,6 +93,7 @@ import {
   FESTIVAL_CASHIER,
   FESTIVAL_FIGURE_REPEATS,
   FESTIVAL_MUSICIANS,
+  FESTIVAL_PACE,
   FESTIVAL_PEOPLE_REPEATS,
   FESTIVAL_WALKERS,
   nearBand,
@@ -575,8 +591,9 @@ const HANGING_SIGNS = {
   signFood: "Essen",
   signRegister: "Kasse",
   signDishes: "Geschirrrückgabe",
-  signDrinks: "Getränke",
+  signDrinks: "Wein/Cola",
   signBeer: "Bier",
+  signGlasses: "Gläserrückgabe",
 } as const;
 
 /** One of the wooden signs over the counter and the bar. */
@@ -1504,6 +1521,7 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     signDishes: new THREE.MeshStandardMaterial({ map: textures.hangingSigns.signDishes, roughness: 0.8 }),
     signDrinks: new THREE.MeshStandardMaterial({ map: textures.hangingSigns.signDrinks, roughness: 0.8 }),
     signBeer: new THREE.MeshStandardMaterial({ map: textures.hangingSigns.signBeer, roughness: 0.8 }),
+    signGlasses: new THREE.MeshStandardMaterial({ map: textures.hangingSigns.signGlasses, roughness: 0.8 }),
     // the signs' plain boards, the tent's folding LED lamps, the clear gable over the kitchen
     signWood: new THREE.MeshStandardMaterial({ color: 0xc8955a, roughness: 0.8 }),
     ledPanel: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6e0, emissiveIntensity: 2 }),
@@ -1518,6 +1536,7 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     // the green tarp over the food counter and the green cloth threaded along the tent's rafters
     tarpGreen: new THREE.MeshStandardMaterial({ color: 0x2f6b3a, roughness: 0.8 }),
     drapeGreen: new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.9 }),
+    clothLime: new THREE.MeshStandardMaterial({ color: 0xb4e08a, roughness: 0.9 }),
     hair: new THREE.MeshStandardMaterial({ color: 0x4a3222, roughness: 0.9 }),
     shirt: new THREE.MeshStandardMaterial({ color: 0x3f6fa8, roughness: 0.85 }),
     trousers: new THREE.MeshStandardMaterial({ color: 0x2b3445, roughness: 0.85 }),
@@ -1725,6 +1744,12 @@ function mergeByLook(
   });
 }
 
+/** How fast the keys move the view's middle in the tent (centimeters a second), and faster with Shift. */
+const PAN_KEY_SPEED = { normal: 800, fast: 1800 };
+
+/** The camera's near plane while walking through the tent: close, so nothing near the eyes is cut open. */
+const WALK_NEAR = 4;
+
 /** Where the camera looks and how far it may go: at the box alone, or in the festival tent. */
 interface Framing {
   /** The point it turns about at the start. */
@@ -1900,6 +1925,17 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
   // Whether the box stands in the festival tent (on a table, a person working it)
   const [festival, setFestival] = useState(false);
   const showFestivalRef = useRef<(on: boolean) => void>(() => undefined);
+  // Whether the visitor walks through the tent as a person (only in the tent)
+  const [walk, setWalk] = useState(false);
+  const walkRef = useRef<(on: boolean) => void>(() => undefined);
+  // Whether music plays in the tent (from YouTube, in a small player; only in the tent)
+  const [music, setMusic] = useState(false);
+  // Whether the visitor has agreed to load YouTube's player (asked with the first click; remembered in the browser
+  // for some months, until they take it back), and whether they are being asked
+  const [musicAllowed, setMusicAllowed] = useState(readMusicConsent);
+  const [musicAsked, setMusicAsked] = useState(false);
+  const musicHostRef = useRef<HTMLDivElement>(null);
+  const musicRef = useRef<TentMusic | null>(null);
   // Which devices are open (both start closed; nothing is stored)
   const [open, setOpen] = useState(ALL_CLOSED);
   const openRef = useRef(open);
@@ -1989,6 +2025,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       signDishes: sign("signDishes"),
       signDrinks: sign("signDrinks"),
       signBeer: sign("signBeer"),
+      signGlasses: sign("signGlasses"),
     };
     const materials = createMaterials({
       felt,
@@ -2658,11 +2695,66 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       controls.update();
     };
 
+    // In the tent the keys (W A S D) move the view's middle too, like dragging with the right mouse button
+    const panKeys = createPanKeys();
+    const panForward = new THREE.Vector3();
+    const panRight = new THREE.Vector3();
+    /**
+     * Moves the view's middle (and the camera with it) over the floor as the
+     * held keys say: forward is where the camera looks.
+     *
+     * @param seconds - how long ago the last picture was
+     */
+    const panWithKeys = (seconds: number): void => {
+      const move = panKeys.read();
+      if (move.forward !== 0 || move.right !== 0) {
+        // level with the floor; looking straight down, forward is the picture's top
+        camera.getWorldDirection(panForward);
+        panForward.y = 0;
+        if (panForward.lengthSq() < Number.EPSILON) panForward.set(0, 1, 0).applyQuaternion(camera.quaternion).setY(0);
+        panForward.normalize();
+        panRight.crossVectors(panForward, camera.up).normalize();
+        const far = (move.fast ? PAN_KEY_SPEED.fast : PAN_KEY_SPEED.normal) * Math.min(seconds, 1);
+        const by = panForward
+          .multiplyScalar(move.forward)
+          .addScaledVector(panRight, move.right)
+          .normalize()
+          .multiplyScalar(far);
+        const before = controls.target.clone();
+        controls.target.add(by).clamp(framing.panMin, framing.panMax);
+        // the camera goes along as far as the middle really moved
+        camera.position.add(controls.target.clone().sub(before));
+        touched = true;
+      }
+    };
+    // Walking through the tent as a person: the camera at their eyes, moved with keys and mouse
+    const walkControls = createWalkControls(camera, renderer.domElement, () => setWalk(false));
+    let walking = false;
     resetRef.current = () => {
       touched = false;
       spin = !reducedMotion;
       controls.autoRotate = spin && !festivalOn;
-      placeCamera();
+      // walking: back to where the walk starts
+      if (walking) walkControls.start();
+      else placeCamera();
+    };
+    walkRef.current = (on) => {
+      const wanted = on && festivalOn;
+      if (wanted !== walking) {
+        walking = wanted;
+        controls.enabled = !walking;
+        // the keys walk now, or move the view's middle again
+        panKeys.listen(festivalOn && !walking);
+        if (walking) {
+          camera.near = WALK_NEAR;
+          camera.updateProjectionMatrix();
+          walkControls.start();
+        } else {
+          walkControls.stop();
+          touched = false;
+          placeCamera();
+        }
+      }
     };
     /**
      * Shows the built tent round the box, or the box alone: the camera, the
@@ -2678,6 +2770,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       floor.visible = !on;
       setShadowExtent(keyLight, on ? LIGHT.festivalShadowExtent : LIGHT.shadowExtent);
       framing = on ? festivalFraming : boxFraming;
+      panKeys.listen(on);
       controls.autoRotate = spin && !on;
       touched = false;
       placeCamera();
@@ -2751,7 +2844,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       if (!reducedMotion && festival?.visible) {
         for (const spit of spits) spit.rotation.z += (elapsed / MS_PER_SECOND) * FESTIVAL_SPIN * 2 * Math.PI;
         if (carousel) carousel.rotation.y += (elapsed / MS_PER_SECOND) * FESTIVAL_CAROUSEL_SPIN * 2 * Math.PI;
-        festivalSeconds += elapsed / MS_PER_SECOND;
+        festivalSeconds += (elapsed / MS_PER_SECOND) * FESTIVAL_PACE;
       }
       if (festival?.visible) {
         // the band drawn from its files once the view comes near it
@@ -2776,16 +2869,22 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         if (turnedSausage) turnedSausage.rotation.z = sausageTurn(WORKER_ROUTES.grill, festivalSeconds);
         if (shakenBasket) shakenBasket.position.y = basketLift(WORKER_ROUTES.fryer, festivalSeconds);
       }
-      controls.target.clamp(framing.panMin, framing.panMax);
-      controls.update();
-      // in the festival tent the camera stays inside it
-      const held = framing.hold(camera.position);
-      camera.position.set(held.x, held.y, held.z);
-      // the near plane out with the distance, so thin layers far away (signs' lettering, screens) do not flicker
-      const near = nearPlane(camera.position.distanceTo(controls.target));
-      if (near !== camera.near) {
-        camera.near = near;
-        camera.updateProjectionMatrix();
+      if (walking) {
+        // on foot: the camera at the walker's eyes
+        walkControls.update(elapsed / MS_PER_SECOND);
+      } else {
+        if (festivalOn) panWithKeys(elapsed / MS_PER_SECOND);
+        controls.target.clamp(framing.panMin, framing.panMax);
+        controls.update();
+        // in the festival tent the camera stays inside it
+        const held = framing.hold(camera.position);
+        camera.position.set(held.x, held.y, held.z);
+        // the near plane out with the distance, so thin layers far away (signs' lettering, screens) do not flicker
+        const near = nearPlane(camera.position.distanceTo(controls.target));
+        if (near !== camera.near) {
+          camera.near = near;
+          camera.updateProjectionMatrix();
+        }
       }
       renderer.render(scene, camera);
       // the first picture is there: the loading screen can go
@@ -2801,6 +2900,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       picker.dispose();
       for (const { mesh } of toggleMeshes) mesh.material.dispose();
       observer.disconnect();
+      walkControls.dispose();
+      panKeys.listen(false);
       controls.dispose();
       for (const geometry of geometries) geometry.dispose();
       for (const owned of figureOwned) owned.dispose();
@@ -2838,12 +2939,28 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       resetRef.current = () => undefined;
       moveToRef.current = () => undefined;
       showFestivalRef.current = () => undefined;
+      walkRef.current = () => undefined;
       festivalBuiltRef.current = false;
     };
   }, [unsupported]);
 
   // Show or hide the festival tent
   useEffect(() => showFestivalRef.current(festival), [festival]);
+
+  // Walk through the tent or look at it from outside (walking only once the tent is there)
+  const walkable = festival && !festivalLoading;
+  useEffect(() => walkRef.current(walk && walkable), [walk, walkable]);
+
+  // Play the tent's music or stop it (nothing is loaded from YouTube before the first click on its button)
+  const playing = music && walkable;
+  useEffect(() => {
+    const host = musicHostRef.current;
+    if (!playing || !host) return undefined;
+    musicRef.current ??= createTentMusic(host, () => setMusic(false));
+    const tentMusic = musicRef.current;
+    tentMusic.play();
+    return () => tentMusic.stop();
+  }, [playing]);
 
   // Open or close printer and drawer
   useEffect(() => {
@@ -2926,12 +3043,48 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         </button>
       </div>
       {/* The surroundings, apart from the devices' buttons at the top: bottom right, the hint leaves room for it */}
-      <div className="absolute bottom-3 right-3">
+      <div className="absolute bottom-3 right-3 flex gap-2">
+        {/* Music in the tent: only once the tent is shown */}
+        {walkable && (
+          <button
+            type="button"
+            onClick={() => {
+              // the first time: asked before anything is loaded from YouTube
+              if (music || musicAllowed) setMusic(!music);
+              else setMusicAsked(true);
+            }}
+            title={music ? t.musicStopAction : t.musicStartAction}
+            aria-label={music ? t.musicStopAction : t.musicStartAction}
+            aria-pressed={music}
+            className={toggleButtonClass(music)}
+          >
+            <Music size={18} />
+          </button>
+        )}
+        {/* Walking through the tent as a person: only once the tent is shown */}
+        {walkable && (
+          <button
+            type="button"
+            onClick={() => setWalk(!walk)}
+            title={walk ? t.walkStopAction : t.walkStartAction}
+            aria-label={walk ? t.walkStopAction : t.walkStartAction}
+            aria-pressed={walk}
+            className={toggleButtonClass(walk)}
+          >
+            <Footprints size={18} />
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {
             // the first time the loading screen comes with the click (the tent is built once it is painted)
             if (!festival && !festivalBuiltRef.current) setFestivalLoading(true);
+            // leaving the tent ends the walk and the music
+            if (festival) {
+              setWalk(false);
+              setMusic(false);
+              setMusicAsked(false);
+            }
             setFestival(!festival);
           }}
           title={festival ? t.festivalHideAction : t.festivalShowAction}
@@ -2942,9 +3095,77 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           <Tent size={18} />
         </button>
       </div>
-      <p className="pointer-events-none absolute inset-x-0 bottom-3 px-14 text-center text-sm text-slate-500 dark:text-slate-400">
-        {t.view3dHint}
+      {/* YouTube's small player for the tent's music (shown while it plays: what plays, and its own controls) */}
+      <div className={`absolute bottom-14 right-3 flex w-[200px] flex-col items-end gap-1 ${playing ? "" : "hidden"}`}>
+        <div ref={musicHostRef} className="h-[113px] w-full overflow-hidden rounded-lg shadow" />
+        {/* Taking the consent back is as easy as giving it: the music stops, the visitor is asked again next time */}
+        <button
+          type="button"
+          onClick={() => {
+            clearMusicConsent();
+            setMusicAllowed(false);
+            setMusic(false);
+          }}
+          className="rounded-md bg-slate-900/80 px-2 py-0.5 text-xs text-white underline-offset-2 hover:underline"
+        >
+          {t.musicConsentRevoke}
+        </button>
+      </div>
+      <p className="pointer-events-none absolute inset-x-0 bottom-3 px-36 text-center text-sm text-slate-500 dark:text-slate-400">
+        {walk && walkable ? t.walkHint : festival ? t.festivalHint : t.view3dHint}
       </p>
+      {/* While walking: how to end it, clearly in sight */}
+      {walk && walkable && (
+        <p className="pointer-events-none absolute left-3 top-3 whitespace-nowrap rounded-md bg-slate-900/90 px-3 py-1.5 text-sm font-medium text-white shadow">
+          {t.walkEndHint}
+        </p>
+      )}
+      {/* Asked before YouTube's player is loaded: only with the visitor's consent */}
+      {musicAsked && walkable && (
+        <div className="absolute inset-0 flex items-center justify-center bg-slate-950/50 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="music-consent-title"
+            className="max-w-sm rounded-xl bg-white p-5 text-left shadow-xl dark:bg-slate-900"
+          >
+            <h2 id="music-consent-title" className="text-base font-semibold text-slate-900 dark:text-white">
+              {t.musicConsentTitle}
+            </h2>
+            <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">{t.musicConsentText}</p>
+            <a
+              href="/datenschutz/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-2 inline-block text-sm text-brand-600 hover:underline dark:text-brand-400"
+            >
+              {t.musicConsentPrivacy}
+            </a>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setMusicAsked(false)}
+                className="rounded-lg bg-slate-200 px-3 py-1.5 text-sm font-medium text-slate-800 transition hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100 dark:hover:bg-slate-600"
+              >
+                {t.musicConsentDecline}
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => {
+                  saveMusicConsent();
+                  setMusicAllowed(true);
+                  setMusicAsked(false);
+                  setMusic(true);
+                }}
+                className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-brand-700"
+              >
+                {t.musicConsentAccept}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <View3DLoading label={t.view3dLoading} done={drawn} />
       {festivalLoading && <View3DLoading label={t.festivalLoading} />}
     </div>

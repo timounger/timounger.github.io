@@ -241,6 +241,10 @@ export const PERSON = {
     apron: { hips: "Hips", right: "UpperLegR", left: "UpperLegL", waist: "Abdomen", knee: "LowerLegR" },
   },
   wornOn: ["Skin", "Shirt", "Shirt2", "Jacket", "LightJacket", "Pants"] as readonly string[],
+  // what the band's uniform wears over the trousers below the waist, and the bones of the arms (whose sleeves are
+  // no part of that)
+  overTrousers: ["Jacket", "Vest", "Shirt", "Cord", "Silver"] as readonly string[],
+  armBones: /Arm|Palm|Finger|Shoulder/,
   maxBytes: 700_000,
   band: { r: 3.2, w: 3, along: 0.85, segments: 16 },
   badge: { r: 3.4, x: 8, up: 16, gap: 0.5, segments: 24, pixels: 128 },
@@ -335,6 +339,8 @@ export interface PersonFigure {
   badge?: string;
   /** Which side of the chest the badge is on (the left if not said). */
   badgeOn?: "left" | "right";
+  /** The trousers drawn up to the waist: what the file wears over them below it (a jacket's skirt) as trousers. */
+  trousersToWaist?: boolean;
 }
 
 /**
