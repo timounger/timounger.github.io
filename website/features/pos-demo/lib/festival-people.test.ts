@@ -297,11 +297,36 @@ describe("festival people", () => {
     }
   });
 
-  it("seats a band on the stage: not every chair taken, all facing the conductor on her podium", () => {
+  it("seats a band on the stage: every chair taken, all facing the conductor on her podium", () => {
     const chairs = repeat("stage-chair").at;
     const musicians = FESTIVAL_MUSICIANS.filter((m) => m.sits?.back !== undefined);
     expect(musicians.length).toBeGreaterThan(chairs.length / 2);
-    expect(musicians.length).toBeLessThan(chairs.length);
+    // no empty chairs: only those taken stand; in the last row the tubas on the hall's left, the tenor horns and
+    // the trombones at its right end, a gap between them (before the drum kit)
+    expect(musicians.length).toBe(chairs.length);
+    const rostrum = partBounds(part("stage-podium"));
+    const middle = { x: (rostrum.min.x + rostrum.max.x) / 2, z: (rostrum.min.z + rostrum.max.z) / 2 };
+    const far = (at: { x: number; z: number }): number => Math.hypot(at.x - middle.x, at.z - middle.z);
+    const lastRow = chairs.filter((c) => far(c) > Math.max(...chairs.map(far)) - 20).sort((a, b) => a.x - b.x);
+    expect(lastRow.length).toBe(9);
+    const gaps = lastRow.slice(1).map((c, i) => Math.hypot(c.x - lastRow[i].x, c.z - lastRow[i].z));
+    expect(gaps.filter((gap) => gap > 100).length).toBe(1);
+    expect(gaps[2]).toBeGreaterThan(300);
+    const kindAt = (c: { x: number; z: number }): string | undefined =>
+      FESTIVAL_MUSICIANS.find((m) => Math.abs(m.at.x - c.x) < 0.01 && Math.abs(m.at.z - c.z) < 0.01)?.kind;
+    expect(lastRow.map(kindAt)).toEqual([
+      "tuba",
+      "tuba",
+      "tuba",
+      "tenorHorn",
+      "tenorHorn",
+      "tenorHorn",
+      "tenorHorn",
+      "trombone",
+      "trombone",
+    ]);
+    // the right end of the row as far right of the middle as its last place: three places further than the left
+    expect(lastRow[8].x - middle.x).toBeGreaterThan(middle.x - lastRow[0].x + 100);
     // each on a chair, turned like it (towards the podium)
     for (const { at } of musicians) {
       const chair = chairs.find((c) => Math.abs(c.x - at.x) < 0.01 && Math.abs(c.z - at.z) < 0.01);

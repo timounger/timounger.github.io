@@ -85,6 +85,7 @@ import {
   FESTIVAL_CAROUSEL,
   FESTIVAL_CAROUSEL_SPIN,
   FESTIVAL_OUTSIDE_PARTS,
+  FESTIVAL_RIVER,
   FESTIVAL_FLOOR,
   FESTIVAL_START_VIEW,
   holdCameraInTent,
@@ -594,6 +595,7 @@ const HANGING_SIGNS = {
   signDrinks: "Wein/Cola",
   signBeer: "Bier",
   signGlasses: "Gläserrückgabe",
+  signToilets: "Zu den Toiletten",
 } as const;
 
 /** One of the wooden signs over the counter and the bar. */
@@ -1522,6 +1524,7 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     signDrinks: new THREE.MeshStandardMaterial({ map: textures.hangingSigns.signDrinks, roughness: 0.8 }),
     signBeer: new THREE.MeshStandardMaterial({ map: textures.hangingSigns.signBeer, roughness: 0.8 }),
     signGlasses: new THREE.MeshStandardMaterial({ map: textures.hangingSigns.signGlasses, roughness: 0.8 }),
+    signToilets: new THREE.MeshStandardMaterial({ map: textures.hangingSigns.signToilets, roughness: 0.8 }),
     // the signs' plain boards, the tent's folding LED lamps, the clear gable over the kitchen
     signWood: new THREE.MeshStandardMaterial({ color: 0xc8955a, roughness: 0.8 }),
     ledPanel: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6e0, emissiveIntensity: 2 }),
@@ -1552,6 +1555,16 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     // outside the tent: the grass, the driveway's and the car park's asphalt, the site trailer's paint
     grass: new THREE.MeshStandardMaterial({ color: 0x5f8f3a, roughness: 1 }),
     asphalt: new THREE.MeshStandardMaterial({ color: 0x4a4a4d, roughness: 0.95 }),
+    // the bridge carrying the street over the stream
+    concrete: new THREE.MeshStandardMaterial({ color: 0x9a9a94, roughness: 0.9 }),
+    // the paved parking bays
+    paving: new THREE.MeshStandardMaterial({ color: 0xb5aea2, roughness: 1 }),
+    // the cords the bar's wooden signs hang on
+    cord: new THREE.MeshStandardMaterial({ color: 0xc9b48a, roughness: 1 }),
+    // the hedge behind the round bench
+    hedge: new THREE.MeshStandardMaterial({ color: 0x3f6b2e, roughness: 1 }),
+    // the stream beside the tent
+    water: new THREE.MeshStandardMaterial({ color: 0x4d7f86, roughness: 0.25 }),
     wagonBrown: new THREE.MeshStandardMaterial({ color: 0x3f2a1c, roughness: 0.8 }),
     // the lit emergency exit signs: glowing by themselves
     exitSign: new THREE.MeshStandardMaterial({
@@ -1606,6 +1619,9 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     spezi: new THREE.MeshStandardMaterial({ color: 0x6e3413, roughness: 0.15 }),
     appleSpritzer: new THREE.MeshStandardMaterial({ color: 0xd9b25c, roughness: 0.3 }),
     tentCanvas: new THREE.MeshStandardMaterial({ color: 0xf7f5ee, roughness: 0.95, side: THREE.DoubleSide }),
+    // the dark green stripes on the outside of the walls' tarps, and how faintly they show through inside
+    tentStripe: new THREE.MeshStandardMaterial({ color: 0x2c5a3a, roughness: 0.95 }),
+    tentStripeFaint: new THREE.MeshStandardMaterial({ color: 0xe3e8dc, roughness: 0.95 }),
     floorBoards: new THREE.MeshStandardMaterial({ map: textures.floorBoards, roughness: 0.9 }),
     gravel: new THREE.MeshStandardMaterial({ map: textures.gravel, roughness: 1 }),
     beer: new THREE.MeshStandardMaterial({ color: 0xe7a321, roughness: 0.15, metalness: 0.1 }),
@@ -2026,6 +2042,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       signDrinks: sign("signDrinks"),
       signBeer: sign("signBeer"),
       signGlasses: sign("signGlasses"),
+      signToilets: sign("signToilets"),
     };
     const materials = createMaterials({
       felt,
@@ -2621,6 +2638,15 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         geometries.push(geometry);
         group.add(new THREE.Mesh(geometry, materials[material]));
       }
+      // the stream behind the site trailer, aslant to the tent
+      const river = new THREE.Group();
+      for (const { material, geometry } of mergeByLook(FESTIVAL_RIVER.parts, new Set())) {
+        geometries.push(geometry);
+        river.add(new THREE.Mesh(geometry, materials[material]));
+      }
+      river.position.set(FESTIVAL_RIVER.at.x, FESTIVAL_RIVER.at.y, FESTIVAL_RIVER.at.z);
+      river.rotation.y = FESTIVAL_RIVER.at.turn ?? 0;
+      group.add(river);
       carousel = pivoted(FESTIVAL_CAROUSEL.parts, FESTIVAL_CAROUSEL.axis);
       group.add(carousel);
       turnedSausage = pivoted(FESTIVAL_GRILL_SAUSAGE.parts, FESTIVAL_GRILL_SAUSAGE.axis);

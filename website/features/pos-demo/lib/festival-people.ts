@@ -346,7 +346,8 @@ const SEATING: readonly { from: number; groups: readonly { kind: Kind; count: nu
     ],
   },
   {
-    from: 4,
+    // (only the chairs taken stand in the last row: the tubas' on the left, the others' at its right end)
+    from: 0,
     groups: [
       { kind: "tuba", count: 3 },
       { kind: "tenorHorn", count: 4 },
@@ -623,7 +624,7 @@ function musician(kind: Kind): Drawn {
 
 /**
  * The drummer sitting on his stool at the kit, facing +z: his sticks on the
- * snare and towards the hi-hat (on his right).
+ * snare and towards the hi-hat (on his left).
  *
  * @returns him
  */
@@ -648,10 +649,10 @@ function drummer(): Drawn {
   };
 }
 
-/** The drummer's arms (the right towards the hi-hat, the left on the snare) and his sticks' `tip`s, `stick` round. */
+/** The drummer's arms (the left towards the hi-hat, the right on the snare, both on his left) and his sticks' `tip`s, `stick` round. */
 const DRUMMER = {
-  right: { elbow: { x: -24, up: 22, z: 10 }, hand: { x: -26, up: 32, z: 28 }, tip: { x: -50, up: 40, z: 48 } },
-  left: { elbow: { x: 16, up: 22, z: 12 }, hand: { x: -8, up: 30, z: 30 }, tip: { x: -28, up: 20, z: 44 } },
+  right: { elbow: { x: -16, up: 22, z: 12 }, hand: { x: 8, up: 30, z: 30 }, tip: { x: 28, up: 20, z: 44 } },
+  left: { elbow: { x: 24, up: 22, z: 10 }, hand: { x: 26, up: 32, z: 28 }, tip: { x: 50, up: 40, z: 48 } },
   stick: 0.6,
 };
 
@@ -1227,7 +1228,9 @@ const HELPER_SPOTS: {
   const serving = barTables.at.slice(0, -1);
   const atDrinks = serving.filter((at) => at.z > taps.max.z).map(atBar);
   const beerTables = serving.filter((at) => at.z <= taps.max.z);
-  const atBeer = atBar(beerTables[beerTables.length - 1]);
+  // (behind the beer standing ready there: along the table, under the beer's sign)
+  const beerReady = modelBounds(FESTIVAL_PARTS.filter((q) => q.name.startsWith(`bar-drink-${serving.length}-`)));
+  const atBeer = { ...atBar(beerTables[beerTables.length - 1]), z: middle(beerReady).z };
   // one behind each tap
   const atTaps = FESTIVAL_PARTS.filter((q) => /^bar-tap-\d+-post$/.test(q.name)).map((q): Placement => ({
     x: taps.min.x - behind,
