@@ -4,16 +4,15 @@
  *
  * @module
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import * as THREE from "three";
-import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
 import { partBounds } from "../lib/box-model";
 import { FESTIVAL_FIGURE_REPEATS, FESTIVAL_MUSICIANS, FESTIVAL_WALKERS, type Walker } from "../lib/festival-people";
 import { FESTIVAL_FLOOR } from "../lib/festival-scene";
 import { part, repeat } from "../lib/festival-test-helpers";
 import { armPose, PERSON, PERSON_BUILD, PERSON_FILES, type PersonBuild, type PersonFile } from "../lib/person-model";
+import { loadModel } from "./model-test-helpers";
 import { bakeFigure, placeFigure, rigFigure } from "./person-figure";
 
 /**
@@ -39,9 +38,7 @@ function placed(mesh: THREE.Mesh, i: number): THREE.Vector3 {
  * @returns the parsed glTF
  */
 async function load(file: PersonFile): Promise<GLTF> {
-  const bytes = readFileSync(join("public", PERSON_FILES[file]));
-  const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  return new Promise<GLTF>((resolve, reject) => new GLTFLoader().parse(data, "", resolve, reject));
+  return loadModel(PERSON_FILES[file]);
 }
 
 /**
@@ -104,9 +101,7 @@ async function setUp(
   // the badge's face is drawn on a canvas: none here
   Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => null }) } });
   if (!walker.figure) throw new Error("no figure");
-  const bytes = readFileSync(join("public", PERSON_FILES[walker.figure.file]));
-  const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  const gltf = await new Promise<GLTF>((resolve, reject) => new GLTFLoader().parse(data, "", resolve, reject));
+  const gltf = await load(walker.figure.file);
   // the shirt's geometry (shared by the figure, whose materials are the scene's)
   const shirts = new Set<THREE.BufferGeometry>();
   gltf.scene.traverse((o) => {

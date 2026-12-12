@@ -14,6 +14,14 @@ Bearbeitet: aus FBX nach glTF (GLB) umgewandelt, nur die Bewegungen
 Gehen (walk), Stehen (idle, stand) bzw. Sitzen (sit) behalten, Eckpunkte zusammengefasst und
 glatte Normalen neu berechnet. Heruntergeladen am 03.12.2026.
 
+Am 12.12.2026 gepackt (Meshopt, EXT_meshopt_compression, Skript
+scripts/compress-models.mjs): Eckpunkte auf ein Raster von 1/8192 Einheit
+gerundet und als ganze Rasterschritte gespeichert (asset.extras.places;
+nur der Lader der Seite rechnet sie zurueck, andere Betrachter zeigen die
+Figuren verzerrt), Normalen und Gewichte auf 8 Bit, Punkte und Dreiecke neu
+geordnet; die Bewegungen, die viele Personen gemeinsam haben, liegen seitdem
+einmal in clips-men.glb und clips-women.glb.
+
 alica.glb: Smooth_Female_Casual mit der Frisur (Zopf) von
 Smooth_Female_Dress; dazu selbst gezeichnet: Augenbrauen, Mund,
 Sommersprossen, Creolen und Kette mit Anhaenger.

@@ -4,11 +4,12 @@
  *
  * @module
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import * as THREE from "three";
-import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
+import { loadModel } from "../components/model-test-helpers";
 import { FESTIVAL_MUSICIANS } from "./festival-people";
 import { INSTRUMENT_FILES, INSTRUMENT_MODEL, type InstrumentFile } from "./instrument-model";
 
@@ -19,9 +20,7 @@ import { INSTRUMENT_FILES, INSTRUMENT_MODEL, type InstrumentFile } from "./instr
  * @returns the parsed glTF
  */
 async function load(file: InstrumentFile): Promise<GLTF> {
-  const bytes = readFileSync(join("public", INSTRUMENT_FILES[file]));
-  const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  return new Promise((resolve, reject) => new GLTFLoader().parse(data, "", resolve, reject));
+  return loadModel(INSTRUMENT_FILES[file]);
 }
 
 /**

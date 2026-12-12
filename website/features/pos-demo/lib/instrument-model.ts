@@ -33,5 +33,5 @@ export const INSTRUMENT_MODEL: {
     horn: { x: -0.5188, y: -0.8501, z: -0.0904 },
   },
   dress: { Brass: "brass", Black: "black", Silver: "chrome", Pearl: "sumupWhite" },
-  maxBytes: 250_000,
+  maxBytes: 120_000,
 };

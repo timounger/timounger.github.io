@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { createTubeGeometry } from "./tube-geometry";
+import { createTubeGeometry, roundSegments } from "./tube-geometry";
 
 const STRAIGHT = [
   { x: 0, y: 0, z: 0 },
@@ -80,8 +80,74 @@ describe("tube geometry", () => {
     expect(facing.dot(new THREE.Vector3().fromBufferAttribute(normal, a))).toBeGreaterThan(0);
   });
 
-  it("takes as many segments as asked for, along and round", () => {
-    const geometry = createTubeGeometry({ radius: 1, points: STRAIGHT, segments: { along: 6, round: 10 } });
-    expect(geometry.getAttribute("position").count).toBe((6 + 1) * (10 + 1));
+  it("takes at most as many segments as asked for, along and round, and no more than its shape needs", () => {
+    const corners = (geometry: THREE.BufferGeometry): number => geometry.getAttribute("position").count;
+    const ring = Array.from({ length: 13 }, (_, k) => ({
+      x: 3 * Math.cos((k / 12) * 2 * Math.PI),
+      y: 3 * Math.sin((k / 12) * 2 * Math.PI),
+      z: 0,
+    }));
+    // a bent one that would get more: as asked
+    expect(corners(createTubeGeometry({ radius: 1, points: ring, segments: { along: 6, round: 10 } }))).toBe(
+      (6 + 1) * (10 + 1),
+    );
+    // a straight one needs only one stretch along, however many are asked for
+    expect(corners(createTubeGeometry({ radius: 1, points: STRAIGHT, segments: { along: 6, round: 10 } }))).toBe(
+      2 * (10 + 1),
+    );
+  });
+
+  it("is drawn with fewer faces the further it may be off its true shape", () => {
+    const corners = (geometry: THREE.BufferGeometry): number => geometry.getAttribute("position").count;
+    const bend = [
+      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 30, z: 30 },
+      { x: 0, y: 0, z: 60 },
+    ];
+    const fine = corners(createTubeGeometry({ radius: 4, points: bend }));
+    const coarse = corners(createTubeGeometry({ radius: 4, points: bend, off: 0.3 }));
+    expect(coarse).toBeLessThan(fine / 4);
+    expect(roundSegments(4, 0.3)).toBeLessThan(roundSegments(4) / 2);
+    // still within what it was allowed
+    expect(4 * (1 - Math.cos(Math.PI / roundSegments(4, 0.3)))).toBeLessThanOrEqual(0.3);
+  });
+
+  it("gives a tube only the segments it needs: one along a straight one, more the tighter it bends, none past the true shape by more than a hair", () => {
+    const corners = (geometry: THREE.BufferGeometry): number => geometry.getAttribute("position").count;
+    // a straight thin wire: one stretch, eight sides (two rings of nine corners)
+    const wire = createTubeGeometry({ radius: 0.2, points: STRAIGHT });
+    expect(corners(wire)).toBe(2 * 9);
+    // a ring of wire, 3 cm round: its middle line within 0.02 cm of the circle, with far fewer corners than before
+    const ring = Array.from({ length: 13 }, (_, k) => ({
+      x: 3 * Math.cos((k / 12) * 2 * Math.PI),
+      y: 3 * Math.sin((k / 12) * 2 * Math.PI),
+      z: 0,
+    }));
+    const bent = createTubeGeometry({ radius: 0.3, points: ring });
+    expect(corners(bent)).toBeLessThan(((96 + 1) * (32 + 1)) / 4);
+    const position = bent.getAttribute("position");
+    for (let k = 0; k < position.count; k++) {
+      const fromAxis = Math.hypot(position.getX(k), position.getY(k));
+      // (every corner on the wire's skin round the circle: between 2.7 and 3.3 from the middle, give or take)
+      expect(fromAxis).toBeGreaterThan(3 - 0.3 - 0.12);
+      expect(fromAxis).toBeLessThan(3 + 0.3 + 0.12);
+    }
+    // asked for fewer sides than it would get, it has those
+    expect(corners(createTubeGeometry({ radius: 0.2, points: STRAIGHT, segments: { along: 10, round: 6 } }))).toBe(
+      2 * 7,
+    );
+  });
+
+  it("draws round things with as many sides as their size needs: few for a wire, the most for a thick pipe", () => {
+    expect(roundSegments(0.1)).toBe(8);
+    expect(roundSegments(0.3)).toBeLessThanOrEqual(10);
+    expect(roundSegments(1)).toBeGreaterThanOrEqual(14);
+    expect(roundSegments(1)).toBeLessThan(20);
+    expect(roundSegments(5)).toBe(32);
+    expect(roundSegments(100)).toBe(32);
+    // never further off the circle than 0.02 cm (unless already at the most sides)
+    for (const radius of [0.2, 0.5, 1, 2, 3]) {
+      expect(radius * (1 - Math.cos(Math.PI / roundSegments(radius)))).toBeLessThanOrEqual(0.02 + 1e-9);
+    }
   });
 });

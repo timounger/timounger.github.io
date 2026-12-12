@@ -25,17 +25,18 @@ import { createPanKeys } from "./pan-keys";
 import { createTentMusic, type TentMusic } from "./tent-music";
 import { createTogglePicker, type ToggleHover, type ToggleMesh } from "./toggle-picker";
 import { VIEW_3D_SIZE } from "./view-3d-size";
-import { createWalkControls } from "./walk-controls";
-import { createTubeGeometry, tubePath } from "./tube-geometry";
+import type { WalkControls } from "./walk-controls";
+import type { FestivalKit } from "./festival-kit";
+import { createTubeGeometry, roundSegments, tubePath } from "./tube-geometry";
 import { View3DLoading } from "./view-3d-loading";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
-import { bakeFigure, type FigureRig, placeFigure, poseFigure, rigFigure } from "./person-figure";
-import { INSTRUMENT_FILES, INSTRUMENT_MODEL, type InstrumentFile } from "../lib/instrument-model";
+import { type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import type { FigureRig } from "./person-figure";
+import type { InstrumentFile } from "../lib/instrument-model";
 import { EXIT_SIGN_FACE } from "../lib/exit-sign-face";
-import { armPose, PERSON_FILES, type PersonFile } from "../lib/person-model";
+import type { ClipSet, PersonFile } from "../lib/person-model";
 import { T } from "../i18n/translations";
 import {
   BOX_PARTS,
@@ -70,41 +71,7 @@ import { drawGrain, GLAZED_SPRUCE, type Grain, SPRUCE } from "./wood-grain-canva
 import { CUSTOMER_DISPLAY_COLUMNS, CUSTOMER_DISPLAY_TOTAL, customerDisplayLines } from "../lib/customer-display";
 import { CARD_TERMINAL_AMOUNT } from "../lib/card-terminal";
 import { meshSmooth, POINT_SIZE } from "../lib/smooth-mesh";
-import {
-  FESTIVAL_CAMERA_REACH,
-  FESTIVAL_FRAME_PARTS,
-  FESTIVAL_PAN,
-  FESTIVAL_PARTS,
-  FESTIVAL_POWER_PARTS,
-  FESTIVAL_REPEATS,
-  FESTIVAL_SHADOW_CASTERS,
-  FESTIVAL_SPIN,
-  FESTIVAL_SPITS,
-  FESTIVAL_FRYER_BASKET,
-  FESTIVAL_GRILL_SAUSAGE,
-  FESTIVAL_CAROUSEL,
-  FESTIVAL_CAROUSEL_SPIN,
-  FESTIVAL_OUTSIDE_PARTS,
-  FESTIVAL_RIVER,
-  FESTIVAL_FLOOR,
-  FESTIVAL_START_VIEW,
-  holdCameraInTent,
-} from "../lib/festival-scene";
-import {
-  FESTIVAL_CASHIER,
-  FESTIVAL_FIGURE_REPEATS,
-  FESTIVAL_MUSICIANS,
-  FESTIVAL_PACE,
-  FESTIVAL_PEOPLE_REPEATS,
-  FESTIVAL_WALKERS,
-  nearBand,
-  WALK,
-  WORKER_ROUTES,
-  basketLift,
-  sausageTurn,
-  waiterAt,
-  type Round,
-} from "../lib/festival-people";
+import type { Round } from "../lib/festival-people";
 import { VIEW_DEPTH, nearPlane } from "../lib/view-depth";
 import { type Lang } from "../types";
 
@@ -141,6 +108,8 @@ const ORBIT = { damping: 0.08, autoRotateSpeed: 1.2, minZoom: 0.2, maxZoom: 2.2,
 
 /** Milliseconds in a second (the frames' times are in milliseconds, the spits' speed in turns per second). */
 const MS_PER_SECOND = 1000;
+/** How many of the people's and the instruments' files load at a time (the others wait their turn). */
+const MODEL_FETCHES = 6;
 /** Light colors, intensities and positions (centimeters, like the model). */
 const LIGHT = {
   sky: 0xffffff,
@@ -260,8 +229,6 @@ function createRoundedPlateGeometry(plate: RoundedPlatePart): THREE.BufferGeomet
   return geometry;
 }
 
-/** Number of sides used to draw round parts. */
-const CYLINDER_SEGMENTS = 32;
 /** Number of steps used to round a profile's edges. */
 const ROUNDING_SEGMENTS = 3;
 
@@ -462,7 +429,12 @@ function withVarnish(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
 function createShape(part: BoxPart): THREE.BufferGeometry {
   if (part.kind === "cylinder") {
     // Cylinders are built along y; a quarter turn lays them along z (facing the front) or along x (across)
-    const cylinder = new THREE.CylinderGeometry(part.radius, part.radius, part.length, CYLINDER_SEGMENTS);
+    const cylinder = new THREE.CylinderGeometry(
+      part.radius,
+      part.radius,
+      part.length,
+      roundSegments(part.radius, part.off),
+    );
     if (part.axis === "x") cylinder.rotateZ(Math.PI / 2);
     else if (part.axis !== "y") cylinder.rotateX(Math.PI / 2);
     return cylinder;
@@ -480,7 +452,7 @@ function createShape(part: BoxPart): THREE.BufferGeometry {
     // Lathes turn round y (upright as built); a quarter turn lays the axis along z, or along x
     const lathe = new THREE.LatheGeometry(
       part.profile.map((p) => new THREE.Vector2(p.r, p.along)),
-      CYLINDER_SEGMENTS,
+      roundSegments(Math.max(...part.profile.map((p) => p.r)), part.off),
     );
     if (part.axis === "x") lathe.rotateZ(-Math.PI / 2);
     else if (part.axis !== "y") lathe.rotateX(Math.PI / 2);
@@ -1708,16 +1680,20 @@ const MERGED_ATTRIBUTES = new Set(["position", "normal", "uv", "color"]);
 
 /**
  * A part's geometry moved and turned to where the part is, ready to be merged
- * with others (without an index, only {@link MERGED_ATTRIBUTES}).
+ * with others (with an index, so corners its faces share are there only
+ * once, and only {@link MERGED_ATTRIBUTES}).
  *
  * @param part - the part
  * @returns its geometry, in place
  */
 function placedGeometry(part: BoxPart): THREE.BufferGeometry {
   const built = createGeometry(part);
-  const geometry = built.index ? built.toNonIndexed() : built;
+  // one without normals gets flat faces: each face its own corners
+  const flat = !built.getAttribute("normal") && built.index !== null;
+  const geometry = flat ? built.toNonIndexed() : built;
   if (geometry !== built) built.dispose();
   if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
+  if (!geometry.index) geometry.setIndex(Array.from({ length: geometry.getAttribute("position").count }, (_, i) => i));
   if (!geometry.getAttribute("uv")) {
     const count = geometry.getAttribute("position").count;
     geometry.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
@@ -1758,6 +1734,22 @@ function mergeByLook(
     if (!geometry) throw new Error(`festival parts in ${material} do not fit together`);
     return { material, castShadow, geometry };
   });
+}
+
+/**
+ * How far (cm) the simple shapes drawn until a person's file is there may be off their true round: they are
+ * seen from far away or only for a moment, so they get fewer faces.
+ */
+const STAND_IN_OFF = 0.3;
+
+/**
+ * Parts drawn coarser: what stands in for a person until its file is there.
+ *
+ * @param parts - the parts
+ * @returns them, each allowed further off its true round
+ */
+function standIn(parts: readonly BoxPart[]): BoxPart[] {
+  return parts.map((part) => ({ ...part, off: STAND_IN_OFF }));
 }
 
 /** How fast the keys move the view's middle in the tent (centimeters a second), and faster with Shift. */
@@ -2239,6 +2231,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     }[] = [];
     // the people's files, each loaded once (when the tent is first shown); the view may be gone by then
     const personFiles = new Map<PersonFile, Promise<GLTF>>();
+    // the clips most of them share, each set's file loaded once too
+    const clipFiles = new Map<ClipSet, Promise<GLTF>>();
     // and the instruments' files, likewise
     const instrumentFiles = new Map<InstrumentFile, Promise<GLTF>>();
     // the scene's materials drawn from both sides, for a file's open single-sheet surfaces (a horn's bell)
@@ -2397,21 +2391,85 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
 
     // The box alone, or in the festival tent (built the first time it is shown)
     const boxFraming = createFraming(BOX_PARTS, CAMERA.direction, Infinity);
-    const festivalFraming = createFraming(
-      FESTIVAL_FRAME_PARTS,
-      CAMERA.festivalDirection,
-      FESTIVAL_CAMERA_REACH,
-      holdCameraInTent,
-      FESTIVAL_PAN,
-      FESTIVAL_START_VIEW,
-    );
+    // the tent's kit (its parts, its people, their files' loader): loaded when the tent is first shown, and with
+    // it the tent's framing
+    let kit: FestivalKit | null = null;
+    let festivalFraming: Framing | null = null;
     let framing = boxFraming;
     let festival: THREE.Group | null = null;
     // the waiters' figures, each settled once drawn from its file (or not loaded): the tent is ready to be seen
     const walkersDrawn: Promise<void>[] = [];
     // loads the band's players' files, once (when the view first comes near the band)
     let bandToLoad: (() => void) | null = null;
-    const buildFestival = (): THREE.Group => {
+    const buildFestival = (tent: FestivalKit): THREE.Group => {
+      const {
+        armPose,
+        bakeFigure,
+        CLIP_FILES,
+        FESTIVAL_CAROUSEL,
+        FESTIVAL_CASHIER,
+        FESTIVAL_FIGURE_REPEATS,
+        FESTIVAL_FLOOR,
+        FESTIVAL_FRYER_BASKET,
+        FESTIVAL_GRILL_SAUSAGE,
+        FESTIVAL_MUSICIANS,
+        FESTIVAL_OUTSIDE_PARTS,
+        FESTIVAL_PARTS,
+        FESTIVAL_PEOPLE_REPEATS,
+        FESTIVAL_POWER_PARTS,
+        FESTIVAL_REPEATS,
+        FESTIVAL_RIVER,
+        FESTIVAL_SHADOW_CASTERS,
+        FESTIVAL_SPITS,
+        FESTIVAL_WALKERS,
+        INSTRUMENT_FILES,
+        INSTRUMENT_MODEL,
+        PERSON_FILES,
+        placeFigure,
+        rigFigure,
+        withSharedClips,
+      } = tent;
+      // the people's and the instruments' files a few at a time, in the order asked for: asked for before the
+      // tent is built, so they are on their way while that holds the page
+      const models = tent.createModelQueue(MODEL_FETCHES);
+      /**
+       * A shared set of clips, its file loaded once.
+       *
+       * @param set - which
+       * @returns the loaded file
+       */
+      const clipsOf = (set: ClipSet): Promise<GLTF> => {
+        const loaded = clipFiles.get(set) ?? models.load(CLIP_FILES[set], true);
+        clipFiles.set(set, loaded);
+        return loaded;
+      };
+      // (asked for right away, not only once the first person's file names its set)
+      for (const set of Object.keys(CLIP_FILES) as ClipSet[]) clipsOf(set).catch(() => undefined);
+      /**
+       * A person's file, loaded once (shared by everyone drawn from it).
+       *
+       * @param file - which
+       * @param urgent - whether it is loaded before all that wait
+       * @returns the loaded file
+       */
+      const personFile = (file: PersonFile, urgent = false): Promise<GLTF> => {
+        const loaded =
+          personFiles.get(file) ??
+          models
+            .load(PERSON_FILES[file], urgent)
+            .then(owned)
+            .then((gltf) => withSharedClips(gltf, clipsOf));
+        personFiles.set(file, loaded);
+        return loaded;
+      };
+      // the waiters and the cooks first: the tent is shown once they are drawn, the guests follow
+      for (const walker of FESTIVAL_WALKERS) {
+        if (walker.figure) personFile(walker.figure.file, true).catch(() => undefined);
+      }
+      // and the guests' files after them, already while the tent is built
+      for (const { figure } of [...FESTIVAL_FIGURE_REPEATS, FESTIVAL_CASHIER]) {
+        personFile(figure.file).catch(() => undefined);
+      }
       const group = new THREE.Group();
       // Its many parts merged by look, so they take only a few draw calls; only the parts near
       // the box cast shadows, so the tent's roof does not darken the scene
@@ -2448,17 +2506,6 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           repeated.set(repeat.name, [...(repeated.get(repeat.name) ?? []), mesh]);
         }
       }
-      /**
-       * A person's file, loaded once (shared by everyone drawn from it).
-       *
-       * @param file - which
-       * @returns the loaded file
-       */
-      const personFile = (file: PersonFile): Promise<GLTF> => {
-        const loaded = personFiles.get(file) ?? new GLTFLoader().loadAsync(PERSON_FILES[file]).then(owned);
-        personFiles.set(file, loaded);
-        return loaded;
-      };
       // the guests, the customers and the helpers from the templates' files: each look posed once, baked still
       // and repeated at its places; the simple shapes they stand in for hidden once all of those are drawn
       const standIns = new Map<string, Promise<void>[]>();
@@ -2527,12 +2574,14 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       };
       const origin = { x: 0, y: 0, z: 0 };
       for (const walker of FESTIVAL_WALKERS) {
-        const body = pivoted(walker.body, origin);
-        const legs = walker.legs.map((leg) => pivoted(leg.parts, leg.hip));
+        // (coarser where a figure from a file takes its place)
+        const shaped = (parts: readonly BoxPart[]): readonly BoxPart[] => (walker.figure ? standIn(parts) : parts);
+        const body = pivoted(shaped(walker.body), origin);
+        const legs = walker.legs.map((leg) => pivoted(shaped(leg.parts), leg.hip));
         // the arms in each pose and what it carries: only one pose shown at a time
         const arms = new Map(
           Object.entries(walker.arms).flatMap(([pose, parts]) =>
-            parts ? [[pose, pivoted(parts, origin)] as const] : [],
+            parts ? [[pose, pivoted(shaped(parts), origin)] as const] : [],
           ),
         );
         const carry = new Map(Object.entries(walker.carry).map(([what, parts]) => [what, pivoted(parts, origin)]));
@@ -2574,9 +2623,10 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         const place = new THREE.Group();
         place.position.set(musician.at.x, musician.at.y, musician.at.z);
         place.rotation.y = musician.at.turn ?? 0;
-        const shapes = pivoted(musician.parts, origin);
+        const shapes = pivoted(standIn(musician.parts), origin);
         const played = new THREE.Group();
-        const heldShapes = pivoted(musician.held, origin);
+        // (the simple instrument too, where one from a file takes its place)
+        const heldShapes = pivoted(musician.instrumentFile ? standIn(musician.held) : musician.held, origin);
         played.add(heldShapes);
         place.add(shapes, played);
         group.add(place);
@@ -2585,8 +2635,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           // an instrument from its file instead of the simple one: its mouthpiece at the mouth, pointing as that one
           if (instrumentFile && mouthpiece) {
             const { file: which, toward } = instrumentFile;
-            const loaded =
-              instrumentFiles.get(which) ?? new GLTFLoader().loadAsync(INSTRUMENT_FILES[which]).then(owned);
+            const loaded = instrumentFiles.get(which) ?? models.load(INSTRUMENT_FILES[which]).then(owned);
             instrumentFiles.set(which, loaded);
             loaded
               .then((gltf) => {
@@ -2754,14 +2803,15 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       }
     };
     // Walking through the tent as a person: the camera at their eyes, moved with keys and mouse
-    const walkControls = createWalkControls(camera, renderer.domElement, () => setWalk(false));
+    // (made with the tent's kit)
+    let walkControls: WalkControls | null = null;
     let walking = false;
     resetRef.current = () => {
       touched = false;
       spin = !reducedMotion;
       controls.autoRotate = spin && !festivalOn;
       // walking: back to where the walk starts
-      if (walking) walkControls.start();
+      if (walking) walkControls?.start();
       else placeCamera();
     };
     walkRef.current = (on) => {
@@ -2774,9 +2824,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         if (walking) {
           camera.near = WALK_NEAR;
           camera.updateProjectionMatrix();
-          walkControls.start();
+          walkControls?.start();
         } else {
-          walkControls.stop();
+          walkControls?.stop();
           touched = false;
           placeCamera();
         }
@@ -2795,7 +2845,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       // the tent has its own floor; the box's shadow falls on the table
       floor.visible = !on;
       setShadowExtent(keyLight, on ? LIGHT.festivalShadowExtent : LIGHT.shadowExtent);
-      framing = on ? festivalFraming : boxFraming;
+      framing = on && festivalFraming ? festivalFraming : boxFraming;
       panKeys.listen(on);
       controls.autoRotate = spin && !on;
       touched = false;
@@ -2814,19 +2864,37 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       festivalBuilding = true;
       festivalBuiltRef.current = true;
       setFestivalLoading(true);
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          if (unmounted) return;
-          festival = buildFestival();
-          if (festivalWanted) applyFestival(true);
-          else festival.visible = false;
-          void Promise.all(walkersDrawn).then(() =>
-            requestAnimationFrame(() => {
-              if (!unmounted) setFestivalLoading(false);
-            }),
-          );
-        }),
-      );
+      const built = (tent: FestivalKit): void =>
+        void requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            if (unmounted) return;
+            kit = tent;
+            festivalFraming = createFraming(
+              tent.FESTIVAL_FRAME_PARTS,
+              CAMERA.festivalDirection,
+              tent.FESTIVAL_CAMERA_REACH,
+              tent.holdCameraInTent,
+              tent.FESTIVAL_PAN,
+              tent.FESTIVAL_START_VIEW,
+            );
+            walkControls = tent.createWalkControls(camera, renderer.domElement, () => setWalk(false));
+            festival = buildFestival(tent);
+            if (festivalWanted) applyFestival(true);
+            else festival.visible = false;
+            void Promise.all(walkersDrawn).then(() =>
+              requestAnimationFrame(() => {
+                if (!unmounted) setFestivalLoading(false);
+              }),
+            );
+          }),
+        );
+      import("./festival-kit").then(built).catch((error: unknown) => {
+        // not loaded (the line is gone): the box stays, the tent can be asked for again
+        console.error("festival: not loaded", error);
+        festivalBuilding = false;
+        festivalBuiltRef.current = false;
+        if (!unmounted) setFestivalLoading(false);
+      });
     };
 
     const resize = (): void => {
@@ -2867,12 +2935,13 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       }
       // the chickens turn slowly on their spits and the waiters walk their rounds (not for visitors who prefer
       // reduced motion: the waiters then stand at their first stop)
-      if (!reducedMotion && festival?.visible) {
-        for (const spit of spits) spit.rotation.z += (elapsed / MS_PER_SECOND) * FESTIVAL_SPIN * 2 * Math.PI;
-        if (carousel) carousel.rotation.y += (elapsed / MS_PER_SECOND) * FESTIVAL_CAROUSEL_SPIN * 2 * Math.PI;
-        festivalSeconds += (elapsed / MS_PER_SECOND) * FESTIVAL_PACE;
+      if (!reducedMotion && festival?.visible && kit) {
+        for (const spit of spits) spit.rotation.z += (elapsed / MS_PER_SECOND) * kit.FESTIVAL_SPIN * 2 * Math.PI;
+        if (carousel) carousel.rotation.y += (elapsed / MS_PER_SECOND) * kit.FESTIVAL_CAROUSEL_SPIN * 2 * Math.PI;
+        festivalSeconds += (elapsed / MS_PER_SECOND) * kit.FESTIVAL_PACE;
       }
-      if (festival?.visible) {
+      if (festival?.visible && kit) {
+        const { basketLift, nearBand, poseFigure, sausageTurn, waiterAt, WALK, WORKER_ROUTES } = kit;
         // the band drawn from its files once the view comes near it
         if (bandToLoad && nearBand(camera.position)) {
           bandToLoad();
@@ -2897,7 +2966,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       }
       if (walking) {
         // on foot: the camera at the walker's eyes
-        walkControls.update(elapsed / MS_PER_SECOND);
+        walkControls?.update(elapsed / MS_PER_SECOND);
       } else {
         if (festivalOn) panWithKeys(elapsed / MS_PER_SECOND);
         controls.target.clamp(framing.panMin, framing.panMax);
@@ -2926,7 +2995,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       picker.dispose();
       for (const { mesh } of toggleMeshes) mesh.material.dispose();
       observer.disconnect();
-      walkControls.dispose();
+      walkControls?.dispose();
       panKeys.listen(false);
       controls.dispose();
       for (const geometry of geometries) geometry.dispose();

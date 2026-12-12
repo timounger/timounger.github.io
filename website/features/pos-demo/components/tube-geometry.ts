@@ -18,16 +18,22 @@ export interface TubeShape {
   radii?: readonly number[];
   /** Drawn hollow with this wall: an inner surface too, facing inwards. */
   wall?: number;
-  /** Segments along its path and round it. */
+  /** Segments along its path and round it at most (fewer where it needs fewer for its shape). */
   segments?: { along: number; round: number };
+  /** How far (cm) its surface may be off its true shape instead of {@link TUBE_DETAIL}'s `off`. */
+  off?: number;
 }
 
 /**
- * Segments of a tube unless it asks for others: at least `along` along its
- * path, more for a long winding one (`alongPerPoint` for each point), `round`
- * round it.
+ * Segments of a tube unless it asks for others: at most `along` along its
+ * path (more for a long winding one: `alongPerPoint` for each point) and at
+ * most `round` round it. It gets only as many as it needs to stay within
+ * `off` (cm, less than a pixel from an arm's length) of its true shape:
+ * along its path one for a straight tube, more the tighter it bends; round
+ * it fewer the thinner it is, but at least `roundLeast`. A tube whose radius
+ * changes has at least `perStretch` to each stretch between two of its points.
  */
-const TUBE_DETAIL = { along: 96, alongPerPoint: 4, round: 32 };
+const TUBE_DETAIL = { along: 96, alongPerPoint: 4, round: 32, roundLeast: 8, off: 0.02, perStretch: 2 };
 
 /** The corners of a triangle. */
 const TRIANGLE = 3;
@@ -43,6 +49,22 @@ export function tubePath(points: readonly Vec3[]): THREE.CatmullRomCurve3 {
 }
 
 /**
+ * How many sides something round is drawn with: as many as it needs for its
+ * outline to stay within a hair of a true circle (see {@link TUBE_DETAIL}),
+ * so fewer the thinner it is.
+ *
+ * @param radius - its radius (cm)
+ * @param off - how far (cm) its outline may be off a true circle (a hair, unless given)
+ * @returns the sides
+ */
+export function roundSegments(radius: number, off: number = TUBE_DETAIL.off): number {
+  const { round, roundLeast } = TUBE_DETAIL;
+  // a side of a circle with `n` sides is `radius * (1 - cos(pi / n))` off it at its middle
+  const needed = radius > off ? Math.ceil(Math.PI / Math.acos(1 - off / radius)) : roundLeast;
+  return Math.min(Math.max(needed, roundLeast), round);
+}
+
+/**
  * Builds a tube's shape.
  *
  * @param tube - the tube
@@ -50,8 +72,12 @@ export function tubePath(points: readonly Vec3[]): THREE.CatmullRomCurve3 {
  */
 export function createTubeGeometry(tube: TubeShape): THREE.BufferGeometry {
   const path = tubePath(tube.points);
-  const along = tube.segments?.along ?? Math.max(TUBE_DETAIL.along, tube.points.length * TUBE_DETAIL.alongPerPoint);
-  const round = tube.segments?.round ?? TUBE_DETAIL.round;
+  // (what it asks for is the most it gets: no more than its shape needs)
+  const along = Math.min(segmentsAlong(path, tube), tube.segments?.along ?? Infinity);
+  const round = Math.min(
+    roundSegments(Math.max(tube.radius, ...(tube.radii ?? [])), tube.off),
+    tube.segments?.round ?? Infinity,
+  );
   const plain = new THREE.TubeGeometry(path, along, tube.radius, round, false);
   const { radii, wall } = tube;
   let geometry: THREE.BufferGeometry = plain;
@@ -64,6 +90,38 @@ export function createTubeGeometry(tube: TubeShape): THREE.BufferGeometry {
       inside && wall ? joined(outside, inward(shaped(inside, path, (u) => Math.max(outer(u) - wall, 0)))) : outside;
   }
   return geometry;
+}
+
+/**
+ * How many segments a tube needs along its path (see {@link TUBE_DETAIL}).
+ *
+ * @param path - its path
+ * @param tube - the tube
+ * @returns the segments
+ */
+function segmentsAlong(path: THREE.CatmullRomCurve3, tube: TubeShape): number {
+  const { perStretch } = TUBE_DETAIL;
+  const off = tube.off ?? TUBE_DETAIL.off;
+  const most = Math.max(TUBE_DETAIL.along, tube.points.length * TUBE_DETAIL.alongPerPoint);
+  // how tightly the path bends at most: the turn between two of its finest steps, by the step's length
+  const fine = path.getSpacedPoints(most);
+  let bend = 0;
+  for (let i = 1; i < fine.length - 1; i++) {
+    const before = fine[i].clone().sub(fine[i - 1]);
+    const after = fine[i + 1].clone().sub(fine[i]);
+    const step = (before.length() + after.length()) / 2;
+    if (step > 0) bend = Math.max(bend, before.angleTo(after) / step);
+  }
+  // a chord `l` long of a bend `1 / bend` round is `l * l * bend / 8` off it
+  const length = path.getLength();
+  const forBends = Math.ceil(length * Math.sqrt(bend / (2 * 2 * 2 * off)));
+  // a radius that changes from point to point: steps short enough for the shortest stretch between two points
+  const stretches = tube.points
+    .slice(1)
+    .map((p, k) => Math.hypot(p.x - tube.points[k].x, p.y - tube.points[k].y, p.z - tube.points[k].z))
+    .filter((l) => l > 0);
+  const forRadii = tube.radii || tube.wall ? Math.ceil((length / Math.min(...stretches, length)) * perStretch) : 1;
+  return Math.min(Math.max(forBends, forRadii, 1), most);
 }
 
 /**

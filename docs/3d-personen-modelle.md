@@ -33,13 +33,13 @@ Die Webseite und das Repository sind **öffentlich**. Alles, was unter
 `website/public/` liegt, kann jeder herunterladen. Deshalb nur Modelle nehmen,
 deren Lizenz das **Weitergeben** erlaubt:
 
-| Lizenz | Geeignet? | Bemerkung |
-|---|---|---|
-| CC0 (gemeinfrei) | ja | keine Bedingungen, keine Namensnennung nötig |
-| CC BY | ja | Urheber muss genannt werden (z. B. im Impressum oder in `LIZENZ.txt`) |
-| CC BY-NC | nein | nicht kommerziell; die Seite wirbt für ein Produkt |
-| "Nur zur Nutzung, nicht zur Weitergabe" (z. B. Mixamo) | nur eingebettet | siehe [Mixamo](#quelle-3-mixamo-nur-bewegungen) |
-| ohne Angabe | nein | dann ist nichts erlaubt |
+| Lizenz                                                 | Geeignet?       | Bemerkung                                                             |
+| ------------------------------------------------------ | --------------- | --------------------------------------------------------------------- |
+| CC0 (gemeinfrei)                                       | ja              | keine Bedingungen, keine Namensnennung nötig                          |
+| CC BY                                                  | ja              | Urheber muss genannt werden (z. B. im Impressum oder in `LIZENZ.txt`) |
+| CC BY-NC                                               | nein            | nicht kommerziell; die Seite wirbt für ein Produkt                    |
+| "Nur zur Nutzung, nicht zur Weitergabe" (z. B. Mixamo) | nur eingebettet | siehe [Mixamo](#quelle-3-mixamo-nur-bewegungen)                       |
+| ohne Angabe                                            | nein            | dann ist nichts erlaubt                                               |
 
 Die Lizenz steht meist auf der Download-Seite oder als Textdatei im
 heruntergeladenen Paket. Diese Textdatei aufheben.
@@ -160,6 +160,59 @@ Ohne Installation im Browser:
    - Rechts unten bzw. im Info-Bereich: Anzahl Dreiecke unter etwa **10.000**
      je Figur, sonst wird das Festzelt mit rund 200 Personen zu langsam.
    - Dateigröße unter etwa **3 MB**.
+
+## Dateien klein halten (Packen)
+
+Alle Modelle unter `website/public/pos-demo/people/` und
+`website/public/pos-demo/instruments/` sind gepackt. Nach dem Ablegen oder
+Ändern einer `.glb`-Datei im Ordner `website` ausführen:
+
+```text
+npm run models:compress
+```
+
+Das Skript `scripts/compress-models.mjs`
+
+- nimmt die Bewegungen (walk, idle, sit) heraus, wenn sie mit denen der Männer
+  oder der Frauen übereinstimmen. Diese liegen nur einmal in `clips-men.glb`
+  und `clips-women.glb`; die Datei der Person nennt nur noch ihren Satz
+  (`asset.extras.clips`);
+- entfernt Reste des Konverters an den Knochen (`extras`);
+- rundet die Zahlen der Körper weiter, als man sehen kann:
+  - Eckpunkte auf ein Raster von 1/8192 Einheit (bei einer Person höchstens
+    0,02 mm daneben),
+  - Normalen auf 8 Bit (höchstens 0,4 Grad gedreht),
+  - Gewichte der Knochen auf 8 Bit (die Summe je Punkt bleibt genau 1);
+- ordnet Punkte und Dreiecke so, dass sie sich gut packen lassen (das Bild
+  bleibt dasselbe);
+- speichert die Eckpunkte als ganze Rasterschritte ab der untersten Ecke des
+  Modells (`asset.extras.places`: Raster und Ursprung). Der Lader der Seite
+  rechnet daraus exakt dieselben Positionen zurück. **Achtung:** Andere
+  Betrachter (z. B. der glTF-Viewer oben) zeigen eine gepackte Datei deshalb
+  verzerrt; zum Ansehen die ungepackte Quelldatei nehmen;
+- schreibt die Ruhewerte des Skeletts nur so lang, wie sie genau sind;
+- packt alles mit Meshopt (`EXT_meshopt_compression`). Skelett und Bewegungen
+  werden nicht gerundet;
+- markiert eine fertige Datei (`asset.extras.packed`), damit sie nicht noch
+  einmal gerundet wird, und liest jedes Ergebnis vor dem Schreiben zurück.
+  Ein zweiter Lauf ändert nichts.
+
+Stand 12.12.2026: 62 Modelle und 2 Dateien mit Bewegungen, ursprünglich
+35,6 MB, jetzt 6,0 MB (übertragen mit gzip rund 4,1 MB). Die Tests in
+`lib/person-model.test.ts` prüfen, dass jede Datei gepackt ist und die
+Personen zusammen unter 6,5 MB bleiben.
+
+### Laden in der Seite
+
+- `components/model-loader.ts` entpackt die Dateien (Meshopt-Decoder von
+  three.js), rechnet die Rasterschritte in Positionen zurück und hängt die
+  gemeinsamen Bewegungen an.
+- Die Dateien laden über eine Warteschlange (`lib/load-queue.ts`), sechs
+  gleichzeitig: zuerst die Bewegungen und die Bedienungen (danach
+  verschwindet der Ladebildschirm), dann Gäste und Helfer. Das Orchester
+  lädt erst, wenn die Kamera in seine Nähe kommt.
+- Der gesamte Zelt-Code steckt hinter `components/festival-kit.ts` und wird
+  erst geladen, wenn das Festzelt zum ersten Mal eingeblendet wird.
 
 ## Was danach im Code passiert
 

@@ -80,6 +80,20 @@ export const PERSON_FILES = {
 export type PersonFile = keyof typeof PERSON_FILES;
 
 /**
+ * The clips (walk, idle, sit) most of the people share, each set in a file of
+ * its own beside theirs: a person's file names its set instead of holding
+ * the same clips again (`asset.extras.clips`, see
+ * `scripts/compress-models.mjs`, which also rounds and packs the meshes).
+ */
+export const CLIP_FILES = {
+  men: "/pos-demo/people/clips-men.glb",
+  women: "/pos-demo/people/clips-women.glb",
+} as const;
+
+/** Which of the shared sets of clips. */
+export type ClipSet = keyof typeof CLIP_FILES;
+
+/**
  * How the files are measured and used: each one's `top` (its head's top, in
  * the file's units) and `height` in the scene (cm); the `stride` (how far the
  * planted foot moves in one walk cycle, in the file's units; the same for
@@ -245,7 +259,7 @@ export const PERSON = {
   // no part of that)
   overTrousers: ["Jacket", "Vest", "Shirt", "Cord", "Silver"] as readonly string[],
   armBones: /Arm|Palm|Finger|Shoulder/,
-  maxBytes: 700_000,
+  maxBytes: 220_000,
   band: { r: 3.2, w: 3, along: 0.85, segments: 16 },
   badge: { r: 3.4, x: 8, up: 16, gap: 0.5, segments: 24, pixels: 128 },
   apron: { w: 36, below: 6, gap: 0.6, columns: 10, rows: 12, hips: 0.2, reach: 9, band: 4 },

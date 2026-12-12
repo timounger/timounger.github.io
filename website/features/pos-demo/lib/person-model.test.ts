@@ -7,8 +7,9 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import * as THREE from "three";
-import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
+import { loadModel } from "../components/model-test-helpers";
 import { type Vec3 } from "./box-model";
 import {
   FESTIVAL_CASHIER,
@@ -22,6 +23,8 @@ import {
 import {
   apronSheet,
   armPose,
+  CLIP_FILES,
+  type ClipSet,
   gaitTime,
   PERSON,
   PERSON_BUILD,
@@ -38,9 +41,7 @@ import {
  * @returns the parsed glTF
  */
 async function load(file: PersonFile): Promise<GLTF> {
-  const bytes = readFileSync(join("public", PERSON_FILES[file]));
-  const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  return new Promise((resolve, reject) => new GLTFLoader().parse(data, "", resolve, reject));
+  return loadModel(PERSON_FILES[file]);
 }
 
 const FILES = Object.keys(PERSON_FILES) as PersonFile[];
@@ -97,6 +98,81 @@ function waiterOf(file: PersonFile): PersonFigure {
 const distance = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 describe("bought-in people", () => {
+  it("keeps the download small: every file packed with meshopt, the clips most share in two files of their own", () => {
+    /**
+     * A file's description (the JSON at its start).
+     *
+     * @param path - the file as the site serves it
+     * @returns the description
+     */
+    const described = (
+      path: string,
+    ): {
+      asset: { extras?: { clips?: string; packed?: number; places?: { grid: number; origin: number[] } } };
+      animations?: { name: string }[];
+      extensionsRequired?: string[];
+    } => {
+      const bytes = readFileSync(join("public", path));
+      return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString("utf8"));
+    };
+    const sets = Object.keys(CLIP_FILES) as ClipSet[];
+    for (const set of sets) {
+      const clips = described(CLIP_FILES[set]);
+      expect(clips.extensionsRequired, set).toContain("EXT_meshopt_compression");
+      expect((clips.animations ?? []).map((a) => a.name).sort(), set).toEqual(["idle", "sit", "walk"]);
+    }
+    const sharing: Record<string, number> = {};
+    let bytes = 0;
+    for (const file of FILES) {
+      const person = described(PERSON_FILES[file]);
+      expect(person.extensionsRequired, file).toContain("EXT_meshopt_compression");
+      // its mesh rounded (further than one sees) and ordered to pack well
+      expect(person.asset.extras?.packed, file).toBe(3);
+      // (its points' places as whole steps of a grid from its lowest corner: the loader puts them back)
+      expect(person.asset.extras?.places?.grid, file).toBe(8192);
+      expect(person.asset.extras?.places?.origin.length, file).toBe(3);
+      expect(person.extensionsRequired, file).toContain("KHR_mesh_quantization");
+      const set = person.asset.extras?.clips;
+      // either its own clips or a shared set's, never both
+      if (set === undefined) {
+        expect((person.animations ?? []).length, file).toBeGreaterThan(0);
+      } else {
+        expect(sets, file).toContain(set);
+        expect(person.animations, file).toBeUndefined();
+        sharing[set] = (sharing[set] ?? 0) + 1;
+      }
+      bytes += statSync(join("public", PERSON_FILES[file])).size;
+    }
+    // nearly everyone shares (the four waiters have clips of their own)
+    expect(sharing.men + sharing.women).toBeGreaterThanOrEqual(FILES.length - 4);
+    for (const set of sets) bytes += statSync(join("public", CLIP_FILES[set])).size;
+    // all of them together: about a sixth of what they were unpacked (34 MB)
+    expect(bytes).toBeLessThan(6_500_000);
+  });
+
+  it("puts the points of a loaded file back where they belong: floats on the grid, shared by the file's parts", async () => {
+    for (const file of ["alica", "timo"] as PersonFile[]) {
+      const gltf = await load(file);
+      const positions = new Set<THREE.BufferAttribute | THREE.InterleavedBufferAttribute>();
+      gltf.scene.traverse((o) => {
+        if (o instanceof THREE.Mesh) positions.add((o.geometry as THREE.BufferGeometry).getAttribute("position"));
+      });
+      expect(positions.size, file).toBe(1);
+      for (const position of positions) {
+        expect(position.array, file).toBeInstanceOf(Float32Array);
+        const array = Array.from(position.array as Float32Array);
+        expect(
+          array.every((v) => Number.isInteger(v * 8192)),
+          file,
+        ).toBe(true);
+        // a person some five of the file's units tall, standing on its floor
+        const heights = array.filter((_v, i) => i % 3 === 1);
+        expect(Math.max(...array.filter((_v, i) => i % 3 === 2)) + Math.max(...heights), file).toBeGreaterThan(3);
+        expect(Math.max(...array.map(Math.abs)), file).toBeLessThan(8);
+      }
+    }
+  });
+
   it("has a small file for each, with the walk and the idle clips and the arms' bones", async () => {
     for (const file of FILES) {
       expect(statSync(join("public", PERSON_FILES[file])).size, file).toBeLessThan(PERSON.maxBytes);

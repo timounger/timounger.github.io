@@ -398,6 +398,11 @@ export type BoxPart = (
   holder?: "mounted" | "stowed";
   /** Shown only while the power cable is out, or only while it is stowed in the box; always when missing. */
   cable?: "out" | "stowed";
+  /**
+   * How far (cm) its round surfaces may be off their true shape, instead of a hair: more for what is only seen
+   * from some steps away, which the 3D view then draws with fewer faces.
+   */
+  off?: number;
   /** Part of the sliding drawer: the 3D view moves it out by {@link DRAWER_TRAVEL} when the drawer opens. */
   slidesWithDrawer?: boolean;
   /** Shown only while the lid is open (or opening); always when missing. */

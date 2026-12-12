@@ -974,11 +974,12 @@ const LAYOUT = {
     // above the speakers; at the back, before the tent's end wall, they keep to the wall), along each its
     // lobed leaves (`leaf`: `l` across the lobes, `w` across the notches
     // between them, `t` thick, every `every` along the branch from `from` of its length on, `side` to both
-    // sides, a little `below` it)
+    // sides, a little `below` it); a branch may be `off` its smooth bend by that much (it is seen from below
+    // the stage)
     linden: {
       inset: 4,
       trunk: { r: 2.5, h: 330 },
-      branch: { r: 1 },
+      branch: { r: 1, off: 0.1 },
       fronds: [
         { angle: 0, from: 110, out: 70, rise: 90, droop: 15 },
         { angle: 0.12, from: 150, out: 80, rise: 100, droop: 20 },
@@ -6739,6 +6740,7 @@ function lindenTree(name: string, foot: Vec3, inward: { x: number; z: number }):
           radius: branch.r,
           points,
           position: ORIGIN,
+          off: branch.off,
         },
         ...spots.flatMap((spot) =>
           [-1, 1].map((s) => {
