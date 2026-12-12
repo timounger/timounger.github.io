@@ -195,7 +195,7 @@ const TENT = {
   // the gravel this far below the boards (what stands on it sinks in a little)
   sink: 0.5,
   // the wooden boards lie on the gravel and reach `lift` over the tent's floor level; they are cut out round the
-  // posts' feet (which stand on the gravel), `footGap` round each foot's plate
+  // posts' feet (which stand on their concrete pads, the boards over those), `footGap` round each foot's plate
   boards: { lift: 2, footGap: 2 },
   binder: BINDER,
   purlin: 10,
@@ -209,11 +209,14 @@ const TENT = {
   // `lug` (`w` wide along the binder, `h` high, `t` thick) with two eyes in a line at the ends of its top (`eye`:
   // `r` round, `l` long each). The post ends in a steel `shoe` (`w` × `d`, `h` high, `gap` over the eyes) with a
   // tongue down between the two eyes; a `pin` through the eyes and the tongue holds it (`r` round, `over` the
-  // eyes at both ends, a `head` on one: `r` round, `l` long): the binder is tilted up round it
+  // eyes at both ends, a `head` on one: `r` round, `l` long): the binder is tilted up round it. Under each foot a
+  // square concrete `pad` set into the ground (`s` square, drawn `h` thick as only its top shows, that `proud` of
+  // the gravel: no street, gravel or grass shows there)
   foot: {
     w: 40,
     d: 48,
     t: 1.5,
+    pad: { s: 100, h: 2, proud: 0.3 },
     hole: { r: 1.6, steps: 12, in: 5, count: 3 },
     nail: { r: 3.4, h: 2 },
     lug: { w: 11, h: 11, t: 2.5 },
@@ -2713,8 +2716,9 @@ function tentFeet(): { name: string; at: FloorSpot }[] {
 }
 
 /**
- * The steel foot under a tent post (see `TENT.foot`, as in the photos): its
- * base plate on the floor, nailed down through its holes; the upright lug
+ * The steel foot under a tent post (see `TENT.foot`, as in the photos): a
+ * square concrete pad in the ground, on it its
+ * base plate, nailed down through its holes; the upright lug
  * with its two eyes in the plate's middle; the post's steel shoe over it, its
  * tongue down between the eyes, and the pin through eyes and tongue (along
  * the binder: the binder was tilted up round it).
@@ -2724,8 +2728,8 @@ function tentFeet(): { name: string; at: FloorSpot }[] {
  * @returns its parts
  */
 function postFoot(name: string, at: FloorSpot): BoxPart[] {
-  const { w, d, t, hole, nail, lug, eye, shoe, pin } = TENT.foot;
-  // (it stands on the gravel, not on the boards: they are cut out round it)
+  const { w, d, t, hole, nail, lug, eye, shoe, pin, pad } = TENT.foot;
+  // (it stands at the gravel's level, not on the boards: they are cut out round it)
   const ground = FESTIVAL_FLOOR - TENT.sink;
   const top = ground + t;
   const eyeY = top + lug.h - eye.r;
@@ -2747,6 +2751,12 @@ function postFoot(name: string, at: FloorSpot): BoxPart[] {
     position: { x, y: eyeY, z: at.z },
   });
   return [
+    block(
+      `${name}-pad`,
+      "concrete",
+      { x: at.x, y: ground + pad.proud - pad.h / 2, z: at.z },
+      { w: pad.s, h: pad.h, d: pad.s },
+    ),
     {
       kind: "flat",
       name: `${name}-plate`,
@@ -3311,7 +3321,8 @@ function floorBoards(): BoxPart[] {
     /** Along, to. */
     z1: number;
   }
-  // the boards are cut out round every post's foot
+  // the boards are cut out round every post's foot (only round its steel plate: its concrete pad is level
+  // with the ground, the boards lie over it)
   const cuts = tentFeet().map(({ at }): Area => ({
     x0: at.x - foot.w / 2 - boards.footGap,
     x1: at.x + foot.w / 2 + boards.footGap,
@@ -7466,7 +7477,8 @@ export const FESTIVAL_REPEATS: readonly FestivalRepeat[] = (() => {
  * ground, the water `water` deep, the ground `under` its bed thick; `trees` on
  * both banks: `count` on each, `out` from the bank's edge, a `trunk` and a
  * `crown` whose `shape` gives its radius `at` each part of its height, each
- * tree up to `vary` bigger or smaller); between the stream and the tent, by
+ * tree up to `vary` bigger or smaller, none on the street across: those stand
+ * beside it, their trunks `clear` of it); between the stream and the tent, by
  * the stage's end (as marked on the map), a bigger tree (`round`: `left` of
  * the side wall, `past` the stage's end wall towards the kitchen, its `tree`),
  * beside it, away from the kitchen, a half circle in line with the stream, not
@@ -7489,6 +7501,9 @@ export const FESTIVAL_REPEATS: readonly FestivalRepeat[] = (() => {
  */
 const OUTSIDE = {
   grass: { margin: 3000, sink: 1, h: 1 },
+  // the tent's gravel reaches this far out past its walls, all round: the posts' concrete pads lie in it, not
+  // in the street or the grass
+  gravel: { out: 55 },
   siteTrailer: {
     gap: 250,
     l: 650,
@@ -7533,6 +7548,7 @@ const OUTSIDE = {
         { r: 0, at: 1 },
       ],
       vary: 0.25,
+      clear: 150,
     },
   },
   round: {
@@ -7925,7 +7941,34 @@ function roundBench(): BoxPart[] {
  */
 export const FESTIVAL_RIVER: { parts: readonly BoxPart[]; at: Placement } = (() => {
   const { near, far, l, top, bed, depth, water, under, trees } = OUTSIDE.river;
+  const { street } = OUTSIDE;
   const floor = GROUND - depth;
+  const at = {
+    x: TENT.side - (near + far) / 2,
+    y: 0,
+    z: TENT_MIDDLE.z,
+    turn: Math.atan((far - near) / TENT.d),
+  };
+  // the street across and its pavement (along the tent), and what the trees keep clear of it
+  const road = {
+    from: TENT.end + street.gap - street.walk - trees.clear,
+    to: TENT.end + street.gap + street.w + trees.clear,
+  };
+  /**
+   * Where along the stream a tree stands: where it is meant to, but not on the street crossing the stream -
+   * there it stands beside the street, on the side it is nearer to.
+   *
+   * @param x - where it stands across the stream
+   * @param z - where it is meant to stand along it
+   * @returns where it stands along it
+   */
+  const offStreet = (x: number, z: number): number => {
+    const along = (worldZ: number): number => (worldZ - at.z + x * Math.sin(at.turn)) / Math.cos(at.turn);
+    const worldZ = at.z - x * Math.sin(at.turn) + z * Math.cos(at.turn);
+    const onStreet = worldZ > road.from && worldZ < road.to;
+    const nearer = worldZ - road.from < road.to - worldZ ? road.from : road.to;
+    return onStreet ? along(nearer) : z;
+  };
   const bank = (way: number): BoxPart => ({
     kind: "section",
     name: `outside-river-bank-${way < 0 ? "left" : "right"}`,
@@ -7943,7 +7986,7 @@ export const FESTIVAL_RIVER: { parts: readonly BoxPart[]; at: Placement } = (() 
     const size = 1 + trees.vary * Math.sin(i + way);
     const x = way * (top / 2 + trees.out);
     // (those on the one bank between those on the other)
-    const z = -l / 2 + ((i + (way + 2) / 2 / 2) * l) / trees.count;
+    const z = offStreet(x, -l / 2 + ((i + (way + 2) / 2 / 2) * l) / trees.count);
     return outsideTree(
       `outside-river-tree-${way < 0 ? "left" : "right"}-${i + 1}`,
       { x, z },
@@ -7968,12 +8011,7 @@ export const FESTIVAL_RIVER: { parts: readonly BoxPart[]; at: Placement } = (() 
       ),
       ...[-1, 1].flatMap((way) => Array.from({ length: trees.count }, (_, i) => tree(way, i)).flat()),
     ],
-    at: {
-      x: TENT.side - (near + far) / 2,
-      y: 0,
-      z: TENT_MIDDLE.z,
-      turn: Math.atan((far - near) / TENT.d),
-    },
+    at,
   };
 })();
 
@@ -8043,7 +8081,8 @@ function streetBridge(): BoxPart[] {
 
 /** What is outside the tent (see {@link OUTSIDE}), all but the turning carousel and the stream. */
 export const FESTIVAL_OUTSIDE_PARTS: readonly BoxPart[] = (() => {
-  const { grass, driveway, carPark, street, bays, kerb, embankment } = OUTSIDE;
+  const { grass, driveway, carPark, street, bays, kerb, embankment, gravel } = OUTSIDE;
+  const gravelY = FESTIVAL_FLOOR - TENT.sink - TENT.floor / 2;
   // where the embankment begins, and how far it runs: from the grass's edge beyond the stage to the green strip
   const bankX = DRIVEWAY.park + carPark.w + embankment.gap;
   const grassFar = TENT.end - TENT.d - grass.margin;
@@ -8104,6 +8143,22 @@ export const FESTIVAL_OUTSIDE_PARTS: readonly BoxPart[] = (() => {
       ],
       position: { x: TENT_MIDDLE.x, y: GROUND - grass.h / 2, z: TENT_MIDDLE.z },
     },
+    // the tent's gravel a little way out past its walls, all round (level with the gravel inside, over the grass
+    // and the tarmac beside the tent)
+    ...[-1, 1].flatMap((way, k) => [
+      block(
+        `outside-gravel-side-${k + 1}`,
+        "gravel",
+        { x: TENT_MIDDLE.x + way * (TENT.w / 2 + gravel.out / 2), y: gravelY, z: TENT_MIDDLE.z },
+        { w: gravel.out, h: TENT.floor, d: TENT.d + 2 * gravel.out },
+      ),
+      block(
+        `outside-gravel-end-${k + 1}`,
+        "gravel",
+        { x: TENT_MIDDLE.x, y: gravelY, z: TENT_MIDDLE.z + way * (TENT.d / 2 + gravel.out / 2) },
+        { w: TENT.w, h: TENT.floor, d: gravel.out },
+      ),
+    ]),
     // the street past the kitchen end, across (over the stream), its dashed middle line
     block(
       "outside-street",

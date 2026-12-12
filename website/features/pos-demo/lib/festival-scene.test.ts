@@ -509,6 +509,15 @@ describe("festival scene", () => {
     const pavement = partBounds(part("outside-pavement-1", FESTIVAL_OUTSIDE_PARTS));
     expect(deck.min.z).toBeCloseTo(pavement.min.z, 5);
     expect(deck.max.z).toBeCloseTo(street.max.z, 5);
+    // no tree stands on the street or its pavement: those that would, stand beside it
+    const trunks = parts.filter((p) => /^outside-river-tree-.*-trunk$/.test(p.name)).map((p) => partBounds(p));
+    const besideStreet = trunks.map((trunk) => {
+      const where = placed((trunk.min.x + trunk.max.x) / 2, (trunk.min.z + trunk.max.z) / 2);
+      return Math.max(deck.min.z - where.z, where.z - deck.max.z);
+    });
+    for (const clear of besideStreet) expect(clear).toBeGreaterThan(100);
+    // (one was moved there: it stands right beside the street)
+    expect(Math.min(...besideStreet)).toBeLessThan(200);
     for (const k of [1, 2]) {
       const railing = outside(`outside-bridge-railing-${k}-`);
       const z = (railing.min.z + railing.max.z) / 2;
@@ -2003,10 +2012,10 @@ describe("festival scene", () => {
       expect(fridge.min.y).toBeCloseTo(FESTIVAL_FLOOR, 1);
       expect(fridge.max.y - fridge.min.y).toBeGreaterThan(170);
       expect(FESTIVAL_PARTS.some((q) => q.name === `kitchen-fridge-${k}-door`)).toBe(true);
-      // clear of the gable's posts and their feet
-      for (const post of FESTIVAL_PARTS.filter((q) => /^(tent-gable-post|post-foot-gable)-front-/.test(q.name)).map(
-        partBounds,
-      )) {
+      // clear of the gable's posts and their steel feet (the feet's concrete pads are level with the ground)
+      for (const post of FESTIVAL_PARTS.filter(
+        (q) => /^(tent-gable-post|post-foot-gable)-front-/.test(q.name) && !q.name.endsWith("-pad"),
+      ).map(partBounds)) {
         expect(fridge.min.x >= post.max.x || fridge.max.x <= post.min.x).toBe(true);
       }
     }
@@ -2244,8 +2253,50 @@ describe("festival scene", () => {
       // the plate flat on the gravel (not on the boards), wider than the post all round, thin, of galvanised steel
       expect(plate.material).toBe("steelSheet");
       expect(q.min.y).toBeCloseTo(gravel, 5);
-      // where boards are laid they go round it: none over or under the plate, but close by
+      // under it a square concrete pad a metre across, set into the ground: its top just over the
+      // gravel (and over the grass and the street outside), the plate within it - no street, gravel or grass
+      // shows at the foot
+      const pad = partBounds(part(`${name}-pad`));
+      expect(part(`${name}-pad`).material).toBe("concrete");
+      expect(pad.max.x - pad.min.x).toBeCloseTo(100, 5);
+      expect(pad.max.z - pad.min.z).toBeCloseTo(100, 5);
+      expect((pad.min.x + pad.max.x) / 2).toBeCloseTo(middle.x, 5);
+      expect((pad.min.z + pad.max.z) / 2).toBeCloseTo(middle.z, 5);
+      expect(pad.max.y).toBeGreaterThan(gravel);
+      expect(pad.max.y).toBeLessThan(q.max.y - 1);
+      for (const ground of FESTIVAL_OUTSIDE_PARTS.map(partBounds).filter((o) => overlap(o, pad))) {
+        expect(ground.max.y, post.name).toBeLessThan(pad.max.y);
+      }
+      // it lies in the tent's gravel, which reaches out past the walls: not in the street or the grass
+      const floor = partBounds(part("tent-floor"));
+      const strips = FESTIVAL_OUTSIDE_PARTS.filter((o) => o.name.startsWith("outside-gravel-"));
+      expect(strips.length).toBe(4);
+      for (const strip of strips) {
+        expect(strip.material).toBe("gravel");
+        expect(partBounds(strip).max.y).toBeCloseTo(gravel, 5);
+        expect(overlap(partBounds(strip), floor)).toBe(false);
+        // (over the grass and the tarmac it lies on)
+        for (const under of FESTIVAL_OUTSIDE_PARTS.filter(
+          (o) => /^outside-(grass|driveway|street|pavement)/.test(o.name) && overlap(partBounds(o), partBounds(strip)),
+        )) {
+          expect(partBounds(under).max.y, under.name).toBeLessThan(gravel);
+        }
+      }
+      const graveled = modelBounds(strips);
+      expect(pad.min.x).toBeGreaterThan(graveled.min.x);
+      expect(pad.max.x).toBeLessThan(graveled.max.x);
+      expect(pad.min.z).toBeGreaterThan(graveled.min.z);
+      expect(pad.max.z).toBeLessThan(graveled.max.z);
+      expect(floor.min.x - graveled.min.x).toBeGreaterThan(40);
+      expect(floor.min.x - graveled.min.x).toBeLessThan(70);
+      expect(pad.min.x).toBeLessThanOrEqual(q.min.x);
+      expect(pad.max.x).toBeGreaterThanOrEqual(q.max.x);
+      expect(pad.min.z).toBeLessThanOrEqual(q.min.z);
+      expect(pad.max.z).toBeGreaterThanOrEqual(q.max.z);
+      // where boards are laid they go round the plate only: none over or under it, but close by (the pad is
+      // level with the ground: the boards lie over it, their top well above it)
       for (const board of boardPieces) expect(overlap(board, q), post.name).toBe(false);
+      expect(boardsFood.max.y).toBeGreaterThan(pad.max.y + 1.5);
       if (q.min.z > boardsFood.min.z) {
         const near = boardPieces.filter(
           (board) =>

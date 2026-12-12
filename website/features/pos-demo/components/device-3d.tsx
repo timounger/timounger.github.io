@@ -1752,6 +1752,9 @@ function standIn(parts: readonly BoxPart[]): BoxPart[] {
   return parts.map((part) => ({ ...part, off: STAND_IN_OFF }));
 }
 
+/** A device used with the fingers first (a phone, a tablet). */
+const TOUCH_FIRST = "(pointer: coarse)";
+
 /** How fast the keys move the view's middle in the tent (centimeters a second), and faster with Shift. */
 const PAN_KEY_SPEED = { normal: 800, fast: 1800 };
 
@@ -1935,6 +1938,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
   const showFestivalRef = useRef<(on: boolean) => void>(() => undefined);
   // Whether the visitor walks through the tent as a person (only in the tent)
   const [walk, setWalk] = useState(false);
+  // on a phone or a tablet the view is turned and the walk steered by touch: the hints say how
+  const [touch] = useState(() => typeof window !== "undefined" && window.matchMedia(TOUCH_FIRST).matches);
   const walkRef = useRef<(on: boolean) => void>(() => undefined);
   // Whether music plays in the tent (from YouTube, in a small player; only in the tent)
   const [music, setMusic] = useState(false);
@@ -3044,6 +3049,11 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
 
   // Walk through the tent or look at it from outside (walking only once the tent is there)
   const walkable = festival && !festivalLoading;
+  // how the view is steered, said for what the visitor steers it with: walking, in the tent, or at the box alone
+  const mouseHint = festival ? t.festivalHint : t.view3dHint;
+  const turnHint = touch ? t.view3dTouchHint : mouseHint;
+  const walkHint = touch ? t.walkTouchHint : t.walkHint;
+  const viewHint = walk && walkable ? walkHint : turnHint;
   useEffect(() => walkRef.current(walk && walkable), [walk, walkable]);
 
   // Play the tent's music or stop it (nothing is loaded from YouTube before the first click on its button)
@@ -3206,13 +3216,16 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           {t.musicConsentRevoke}
         </button>
       </div>
-      <p className="pointer-events-none absolute inset-x-0 bottom-3 px-36 text-center text-sm text-slate-500 dark:text-slate-400">
-        {walk && walkable ? t.walkHint : festival ? t.festivalHint : t.view3dHint}
+      {/* (on a narrow screen above the buttons, all across; over the tent's picture on a dark ground, to be read) */}
+      <p className="pointer-events-none absolute inset-x-0 bottom-14 px-3 text-center text-sm text-slate-500 sm:bottom-3 sm:px-36 dark:text-slate-400">
+        <span className={touch && festival ? "inline-block rounded-md bg-slate-900/75 px-2 py-1 text-white" : ""}>
+          {viewHint}
+        </span>
       </p>
       {/* While walking: how to end it, clearly in sight */}
       {walk && walkable && (
-        <p className="pointer-events-none absolute left-3 top-3 whitespace-nowrap rounded-md bg-slate-900/90 px-3 py-1.5 text-sm font-medium text-white shadow">
-          {t.walkEndHint}
+        <p className="pointer-events-none absolute left-3 top-14 whitespace-nowrap rounded-md bg-slate-900/90 px-3 py-1.5 text-sm font-medium text-white shadow sm:top-3">
+          {touch ? t.walkTouchEndHint : t.walkEndHint}
         </p>
       )}
       {/* Asked before YouTube's player is loaded: only with the visitor's consent */}

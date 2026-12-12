@@ -321,14 +321,15 @@ describe("bought-in people", () => {
         const { skinIndex, skinWeight } = o.geometry.attributes;
         const index = o.geometry.getIndex();
         const count = index ? index.count : skinIndex.count;
+        // (the bones its corners follow most, each checked once: there are many corners)
+        const followed = new Set<string>();
         for (let k = 0; k < count; k++) {
           const i = index ? index.getX(k) : k;
           let main = 0;
           for (let j = 1; j < 4; j++) if (skinWeight.getComponent(i, j) > skinWeight.getComponent(i, main)) main = j;
-          expect(o.skeleton.bones[skinIndex.getComponent(i, main)].name, figure.file).not.toMatch(
-            /^(Thumb2|MiddleHand|Fingers)/,
-          );
+          followed.add(o.skeleton.bones[skinIndex.getComponent(i, main)].name);
         }
+        for (const bone of followed) expect(bone, figure.file).not.toMatch(/^(Thumb2|MiddleHand|Fingers)/);
       });
       // no badge, no apron
       expect(figure.badge, figure.file).toBeUndefined();
