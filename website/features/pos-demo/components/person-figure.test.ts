@@ -215,11 +215,10 @@ describe("person figure", () => {
   });
 
   it.each(["matthiasG", "steffenSax"] as const)(
-    "draws the trousers of %s helping in the tent black up to the waist, not the uniform's jacket over the hips",
+    "draws %s helping in the tent as one of the staff, a template's body in their clothes, with his own head on it",
     async (file) => {
-      const helper = FESTIVAL_FIGURE_REPEATS.find((r) => r.figure.file === file);
-      if (!helper) throw new Error(`${file} does not help`);
-      expect(helper.figure.trousersToWaist).toBe(true);
+      const helper = FESTIVAL_FIGURE_REPEATS.find((r) => r.figure.head?.file === file);
+      if (!helper?.figure.head) throw new Error(`${file} does not help`);
       const own = new Map<PropertyKey, THREE.Material>();
       const materials = new Proxy(
         {},
@@ -232,41 +231,51 @@ describe("person figure", () => {
         },
       ) as Parameters<typeof placeFigure>[3];
       const place = { floor: FESTIVAL_FLOOR, arms: helper.arms };
-      const { root } = placeFigure(await load(file), helper.figure, place, materials);
-      const waistBone = root.getObjectByName(PERSON.bones.apron.waist);
-      if (!waistBone) throw new Error("no waist");
-      const waist = waistBone.getWorldPosition(new THREE.Vector3()).y;
-      const white = own.get("sumupWhite");
-      const black = own.get("black");
-      // by the material drawn in: the points of the trunk and the legs (not the arms, the hands hang lower)
-      const trunk = (material?: THREE.Material): THREE.Vector3[] => {
-        const points: THREE.Vector3[] = [];
-        root.traverse((o) => {
-          if (!(o instanceof THREE.SkinnedMesh) || o.material !== material) return;
+      const body = await load(helper.figure.file);
+      const { root } = placeFigure(body, helper.figure, place, materials, await load(file));
+      const { root: plain } = placeFigure(body, { ...helper.figure, head: undefined }, place, materials);
+      // by the part: where the points are that the head's bone moves most, and the others
+      const pointsBy = (figure: THREE.Object3D): { head: Map<string, THREE.Vector3[]>; rest: Map<string, number> } => {
+        const head = new Map<string, THREE.Vector3[]>();
+        const rest = new Map<string, number>();
+        figure.updateMatrixWorld(true);
+        figure.traverse((o) => {
+          if (!(o instanceof THREE.SkinnedMesh)) return;
           const { skinIndex, skinWeight } = o.geometry.attributes;
           const index = o.geometry.getIndex();
           if (!index) throw new Error("no index");
           for (const i of new Set<number>(Array.from(index.array as ArrayLike<number>))) {
             let main = 0;
             for (let j = 1; j < 4; j++) if (skinWeight.getComponent(i, j) > skinWeight.getComponent(i, main)) main = j;
-            if (PERSON.armBones.test(o.skeleton.bones[skinIndex.getComponent(i, main)].name)) continue;
-            points.push(placed(o, i));
+            const part: string = o.userData.part;
+            if (PERSON.headBones.test(o.skeleton.bones[skinIndex.getComponent(i, main)].name)) {
+              head.set(part, [...(head.get(part) ?? []), placed(o, i)]);
+            } else rest.set(part, (rest.get(part) ?? 0) + 1);
           }
         });
-        return points;
+        return { head, rest };
       };
-      const whites = trunk(white);
-      const blacks = trunk(black);
-      expect(whites.length).toBeGreaterThan(100);
-      // nothing white on the trunk well below the waist; the black reaching up to it
-      const lowestWhite = Math.min(...whites.map((p) => p.y));
-      const atWaist = blacks.filter((p) => Math.abs(p.y - waist) < 3).length;
-      expect(lowestWhite).toBeGreaterThan(waist - 6);
-      expect(atWaist).toBeGreaterThan(20);
-      // still bakes into one shape for each material
+      const worn = pointsBy(root);
+      const template = pointsBy(plain);
+      // the body the template's, untouched: its shirt, its trousers, its arms
+      for (const part of ["Shirt", "Pants", "Shoes"]) expect(worn.rest.get(part)).toBe(template.rest.get(part));
+      expect(worn.rest.get("Jacket")).toBeUndefined();
+      // the head his own: his file's glasses (the template wears none), a face and eyes
+      expect(worn.head.get("Frame")?.length).toBeGreaterThan(100);
+      expect(template.head.get("Frame")).toBeUndefined();
+      expect(worn.head.get("Skin")?.length).toBeGreaterThan(300);
+      expect(worn.head.get("Eyes")?.length).toBeGreaterThan(20);
+      // and it sits where the template's head was: on the neck, as high and as far forward (a few cm)
+      const middle = (points: THREE.Vector3[]): THREE.Vector3 =>
+        new THREE.Box3().setFromPoints(points).getCenter(new THREE.Vector3());
+      const moved = middle(worn.head.get("Skin") ?? []).sub(middle(template.head.get("Skin") ?? []));
+      expect(Math.abs(moved.x)).toBeLessThan(2);
+      expect(Math.abs(moved.y)).toBeLessThan(4);
+      expect(Math.abs(moved.z)).toBeLessThan(4);
+      // baked still like the others: each of its points where the bones put it
       const baked = bakeFigure(root);
-      expect(baked.some((b) => b.material === black)).toBe(true);
-      expect(baked.some((b) => b.material === white)).toBe(true);
+      expect(baked.some((b) => b.material === own.get("sumupWhite"))).toBe(true);
+      expect(baked.some((b) => b.material === own.get("black"))).toBe(true);
     },
   );
 

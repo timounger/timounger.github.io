@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The bought-in people (glTF files with a skeleton and animations): where
  * they are, how they are measured, how they are dressed in the scene's
  * materials, and the arithmetic to put their arms in the scene's poses and
@@ -249,16 +249,34 @@ export const PERSON = {
     left: ["UpperArmL", "LowerArmL", "PalmL"],
     fingers: ["FingersR_end", "FingersL_end"],
     top: "Head_end",
+    head: "Head",
     foot: "FootL",
     legs: { right: ["UpperLegR", "LowerLegR", "FootR"], left: ["UpperLegL", "LowerLegL", "FootL"] },
     hips: "Hips",
     apron: { hips: "Hips", right: "UpperLegR", left: "UpperLegL", waist: "Abdomen", knee: "LowerLegR" },
   },
   wornOn: ["Skin", "Shirt", "Shirt2", "Jacket", "LightJacket", "Pants"] as readonly string[],
-  // what the band's uniform wears over the trousers below the waist, and the bones of the arms (whose sleeves are
-  // no part of that)
-  overTrousers: ["Jacket", "Vest", "Shirt", "Cord", "Silver"] as readonly string[],
-  armBones: /Arm|Palm|Finger|Shoulder/,
+  // a uniform's collar made neat (a file with a `vest` has one): the `neck`'s lower rim drawn in under it (to
+  // `tuck` of its width), the `shirt`'s collar and what lies on it (`onShirt`) brought forward before the vest
+  // by `lift` (a share of the collar's height; less and less below the collar, over `fade` of its height); the
+  // `jacket`'s collar `loose` (so many times as wide) round the neck: what of it is within `reach` neck rims'
+  // widths of the neck's middle, fading out over `fade` of that width below the rim; its own rim there evened
+  // out in so many `passes`
+  collar: {
+    neck: "Skin",
+    vest: "Vest",
+    shirt: "Shirt",
+    jacket: "Jacket",
+    onShirt: ["Cord", "Silver"] as readonly string[],
+    tuck: 0.7,
+    lift: 0.06,
+    loose: 1.12,
+    reach: 1.6,
+    fade: 0.6,
+    passes: 4,
+  },
+  // the bones that move the head alone (it and its end)
+  headBones: /^Head/,
   maxBytes: 220_000,
   band: { r: 3.2, w: 3, along: 0.85, segments: 16 },
   badge: { r: 3.4, x: 8, up: 16, gap: 0.5, segments: 24, pixels: 128 },
@@ -353,8 +371,8 @@ export interface PersonFigure {
   badge?: string;
   /** Which side of the chest the badge is on (the left if not said). */
   badgeOn?: "left" | "right";
-  /** The trousers drawn up to the waist: what the file wears over them below it (a jacket's skirt) as trousers. */
-  trousersToWaist?: boolean;
+  /** Another file's head worn instead of its own (face, hair, glasses): which, and how that is dressed. */
+  head?: { file: PersonFile; dress: Readonly<Record<string, BoxMaterial>> };
 }
 
 /**
@@ -403,8 +421,8 @@ export interface ArmPose {
 }
 
 /**
- * The elbows and hands of a pose's drawn arms: the right arm's (`…-arm-1`,
- * `…-forearm-1`) and the left's.
+ * The elbows and hands of a pose's drawn arms: the right arm's (`â€¦-arm-1`,
+ * `â€¦-forearm-1`) and the left's.
  *
  * @param parts - the arms' parts
  * @returns the right and the left arm

@@ -81,10 +81,17 @@ const DEGREES_PER_HALF_TURN = 180;
  * The instruments' measures (cm, seated: see {@link SeatedPoint}; tubes
  * through points with their radius `r` there).
  *
- * The flute (silver, 66 cm): held out to the right `from` its crown `to` its
- * foot, `r` round; its `crown`, its `lipPlate` (at a share of its length), its
- * `joints` (rings at shares `t`), its `keys` on top (rings `r` wide, from and
- * to shares), its `rod` beside them.
+ * The flute (silver, 66 cm, after its photo): held out to the right `from` its
+ * crown `to` its foot, `r` round (the `head` a little thinner at the crown,
+ * `until` a share of its length); its `crown` with a `rim`, its `lipPlate`
+ * (at a share of its length) with the blow `hole`, the `barrel` with a ring
+ * at both ends, the ring at the `footJoint`, the ring at its `end`. Its
+ * `keys` on top, each a `cup` at a share `t` (`sunk` a little into the tube's
+ * top, the `open` ones with a hole in their middle, an `arm` to the rod), two
+ * small `trills`, the `rod` they hang on (`turn`ed round the tube from the
+ * top towards the player, `out` from the axis, on `posts`), two `levers`
+ * (touches on arms, turned to either side), and the `foot`'s keys, touches
+ * and rod.
  *
  * The clarinet (black, 67 cm, silver keys): from the mouth down `way`, its
  * parts each to a length `to` along it: the `mouthpiece` (widening), the
@@ -92,10 +99,17 @@ const DEGREES_PER_HALF_TURN = 180;
  * its joints: the barrel's end, its `middle`, its end), the `bell` (widening,
  * a silver `ring` at its rim); its `keys` (rings on its front) and `rods`.
  *
- * The alto saxophone (gold, a 12 cm bell): the black `mouthpiece`, the
- * `neck`, the `body`, the `bow` forward, the `bell` up and opening forward;
- * on the body's front its pearl `keys` in brass `cups`, on its left side the
- * `holes`' rims. The
+ * The alto saxophone (gold, a 12 cm bell, after its photo): the black
+ * `mouthpiece` with its brass `ligature` (two `screws`), the neck's `cork`,
+ * the `neck` with the `octave` key along its top (a `pad`, a `ring` round
+ * the neck's end), the `receiver` with its `screw`, the `body`, the `bow`
+ * forward, the `bell` up and opening forward, its `rim` rolled, `ferrules`
+ * where they join, a `brace` from the body to the bell; on the body's front
+ * its pearl `keys` in brass cups (shares `at` of its length), big `pads`
+ * without pearls, the `rods` along it on posts (`turn`ed round the body from
+ * its front), on its left side the `holes`' rims, the `palm` and the `side`
+ * keys, at its back the `thumb`'s rest and hook and the strap's ring; the
+ * `low` keys' big cups on the bell and the bow, a wire `guard` over each. The
  * baritone: the alto `scale`d about the mouth, `aside` to the left (from
  * `asideBelow` under the mouth on), a `loop` at the neck.
  *
@@ -126,12 +140,44 @@ const MEASURES = {
     r: 0.95,
     from: { x: 8, up: 65, z: 10 },
     to: { x: -58, up: 62, z: 13 },
-    crown: { r: 1.15, length: 1.6 },
-    lipPlate: { at: 0.12, r: 1.3, h: 0.7, lift: 0.5, back: 0.5 },
-    joints: { at: [{ t: 0.3 }, { t: 0.86 }], r: 1.1, length: 1.2 },
-    keys: { count: 13, from: 0.36, to: 0.83, r: 0.7, depth: 0.35 },
-    footKeys: { count: 3, from: 0.89, to: 0.97, r: 0.6, depth: 0.35 },
-    rod: { r: 0.18, from: 0.35, to: 0.97, up: 0.7, back: 0.9 },
+    head: { r: 0.86, until: 0.2 },
+    crown: { r: 0.98, length: 1.1, rim: { r: 1.1, length: 0.3 } },
+    lipPlate: { at: 0.12, r: 1.7, h: 0.75, lift: 0.42, back: 0.5, hole: { r: 0.5, depth: 0.04 } },
+    barrel: { from: 0.268, to: 0.325, r: 1.04, rings: { r: 1.14, length: 0.3 } },
+    footJoint: { at: 0.775, r: 1.1, length: 0.5 },
+    end: { r: 1.02, length: 0.35 },
+    cup: { depth: 0.3, sunk: 0.12, hole: { r: 0.3, depth: 0.03 }, arm: 0.11 },
+    keys: [
+      { t: 0.435, r: 0.5 },
+      { t: 0.48, r: 0.72 },
+      { t: 0.512, r: 0.82 },
+      { t: 0.543, r: 0.82, open: true },
+      { t: 0.575, r: 0.82, open: true },
+      { t: 0.604, r: 0.82 },
+      { t: 0.636, r: 0.82 },
+      { t: 0.68, r: 0.82, open: true },
+      { t: 0.718, r: 0.82, open: true },
+      { t: 0.754, r: 0.82, open: true },
+    ],
+    trills: { at: [{ t: 0.375 }, { t: 0.405 }], r: 0.4, turn: 0.9 },
+    rod: { r: 0.13, from: 0.36, to: 0.765, turn: 0.95, out: 1.15, posts: { count: 6, r: 0.16 } },
+    levers: [
+      { t: 0.573, turn: -1.25, out: 1.7, r: 0.5, h: 0.35 },
+      { t: 0.648, turn: 1.45, out: 1.9, r: 0.45, h: 0.3 },
+    ],
+    foot: {
+      keys: [
+        { t: 0.8, r: 0.8, turn: -0.35 },
+        { t: 0.846, r: 0.8, turn: 0.55 },
+        { t: 0.9, r: 0.8, turn: 0.55 },
+        { t: 0.942, r: 0.8, turn: 0.55 },
+      ],
+      touches: [
+        { t: 0.792, turn: 0.75, r: 0.6, h: 0.35 },
+        { t: 0.815, turn: 1.05, r: 0.55, h: 0.35 },
+      ],
+      rod: { from: 0.785, to: 0.955, turn: -0.3 },
+    },
   },
   clarinet: {
     way: { x: 0, up: -0.8, z: 0.6 },
@@ -191,8 +237,69 @@ const MEASURES = {
       { x: 4.8, up: 27.6, z: 31, r: 5.2 },
       { x: 4.8, up: 28.8, z: 33.2, r: 6.2 },
     ],
-    keys: { count: 6, from: 0.12, to: 0.62, r: 0.55, depth: 0.3, cup: 1, cupDepth: 0.4 },
+    cork: { length: 1.3, r: 0.8 },
+    ligature: {
+      from: 0.3,
+      to: 0.72,
+      out: 0.16,
+      screws: { at: [{ t: 0.4 }, { t: 0.62 }], r: 0.14, length: 1.1, down: 1 },
+    },
+    octave: { r: 0.13, out: 0.35, pad: { at: 1, r: 0.45, depth: 0.25 }, ring: { r: 1.25, wire: 0.13, points: 10 } },
+    receiver: { length: 1.6, out: 0.22, screw: { r: 0.2, length: 1.4, knob: { r: 0.45, h: 0.35 } } },
+    // the pearls of the upper and the lower stack (a small one between two of the upper), each in its cup
+    keys: {
+      at: [
+        { t: 0.26, r: 0.55, cup: 1 },
+        { t: 0.31, r: 0.55, cup: 1 },
+        { t: 0.345, r: 0.36, cup: 0.65 },
+        { t: 0.38, r: 0.55, cup: 1 },
+        { t: 0.43, r: 0.55, cup: 1 },
+        { t: 0.58, r: 0.55, cup: 1.4 },
+        { t: 0.66, r: 0.55, cup: 1.4 },
+        { t: 0.74, r: 0.55, cup: 1.4 },
+      ],
+      depth: 0.3,
+      cupDepth: 0.4,
+    },
+    // big pad cups without a pearl down the front (`turn`ed a little to the right), the lowest the biggest
+    pads: {
+      at: [
+        { t: 0.12, r: 0.85 },
+        { t: 0.5, r: 1.3 },
+        { t: 0.82, r: 1.6 },
+        { t: 0.92, r: 1.8 },
+      ],
+      depth: 0.45,
+      turn: -0.75,
+    },
     holes: { count: 8, from: 0.08, to: 0.92, r: 0.7, grow: 0.8, depth: 0.5 },
+    rods: {
+      turns: [{ turn: 0.55 }, { turn: 0.85 }, { turn: -0.6 }],
+      from: 0.05,
+      to: 0.95,
+      r: 0.13,
+      out: 0.55,
+      posts: { count: 5, r: 0.17 },
+    },
+    // the palm keys (upper left) and the side keys (right): flat touches on short arms
+    palm: { at: [{ t: 0.09 }, { t: 0.15 }, { t: 0.21 }], turn: 2.1, out: 1.5, r: 0.55, h: 0.3, arm: 0.14 },
+    side: { at: [{ t: 0.4 }, { t: 0.46 }, { t: 0.52 }], turn: -1.6, out: 1.1, r: 0.5, h: 0.3, arm: 0.14 },
+    thumb: {
+      rest: { t: 0.13, r: 0.7, depth: 0.3 },
+      hook: { t: 0.56, out: 1.6, drop: 1.4, r: 0.2 },
+      strap: { t: 0.37, r: 0.55, wire: 0.12, points: 8 },
+    },
+    ferrules: { out: 0.18, length: 0.9 },
+    brace: { t: 0.9, bell: 0.9, r: 0.28, ring: { r: 0.75, depth: 0.3 } },
+    rim: { out: 0.14, length: 0.35 },
+    // the low keys' big cups on the bell's right side and on the bow, a wire guard over each
+    low: {
+      bell: [{ t: 0.22 }, { t: 0.6 }],
+      bow: [{ t: 0.5 }],
+      r: 1.7,
+      depth: 0.4,
+      guard: { r: 0.12, over: 1.1, wide: 2.2, points: 6 },
+    },
     baritone: { scale: 1.6, aside: 8, asideBelow: 8, loop: { r: 3.2, points: 10 } },
   },
   flugelhorn: {
@@ -667,38 +774,84 @@ class Drawing {
 }
 
 /**
- * The flute: silver, held out to the right, its keys on top.
+ * The flute: silver, held out to the right, its keys on top, their rod on the
+ * player's side.
  *
  * @param draw - the drawing
  */
 function flute(draw: Drawing): void {
-  const { r, from, to, crown, lipPlate, joints, keys, footKeys, rod } = MEASURES.flute;
+  const m = MEASURES.flute;
+  const { r, from, to, head, crown, lipPlate, barrel, footJoint, end, cup, keys, trills, rod, levers, foot } = m;
   const axis = (t: number): SeatedPoint => mix(from, to, t);
   const way = unit(minus(to, from));
   const up = { x: 0, up: 1, z: 0 };
-  draw.pipe("body", "chrome", [from, to], r);
+  const back = { x: 0, up: 0, z: -1 };
+  // out from the axis, turned round the tube from the top towards the player
+  const out = (turn: number): SeatedPoint => plus(scaled(up, Math.cos(turn)), scaled(back, Math.sin(turn)));
+  const sleeve = (part: string, t: number, length: number, radius: number): void =>
+    draw.pipe(part, "chrome", [axis(t), along(axis(t), way, length)], radius);
+  draw.tube("body", "chrome", [
+    { ...from, r: head.r },
+    { ...axis(head.until), r },
+    { ...to, r },
+  ]);
   draw.pipe("crown", "chrome", [along(from, way, -crown.length), from], crown.r);
-  draw.knob(
-    "lip-plate",
-    "chrome",
-    plus(axis(lipPlate.at), { x: 0, up: lipPlate.lift, z: -lipPlate.back }),
-    lipPlate.r,
-    lipPlate.h,
-  );
-  joints.at.forEach(({ t }, k) =>
-    draw.pipe(`joint-${k + 1}`, "chrome", [axis(t), along(axis(t), way, joints.length)], joints.r),
-  );
-  for (const [set, label] of [
-    [keys, "key"],
-    [footKeys, "foot-key"],
-  ] as const) {
-    for (let k = 0; k < set.count; k++) {
-      const t = spread(set, k);
-      draw.ring(`${label}-${k + 1}`, "chrome", along(axis(t), up, r), up, set.r, set.depth);
+  draw.pipe("crown-rim", "chrome", [along(from, way, -crown.rim.length), from], crown.rim.r);
+  // the lip plate with the hole one blows over
+  const plate = plus(axis(lipPlate.at), { x: 0, up: lipPlate.lift, z: -lipPlate.back });
+  draw.knob("lip-plate", "chrome", plate, lipPlate.r, lipPlate.h);
+  draw.ring("blow-hole", "black", along(plate, up, lipPlate.h), up, lipPlate.hole.r, lipPlate.hole.depth);
+  sleeve("barrel", barrel.from, distance(axis(barrel.from), axis(barrel.to)), barrel.r);
+  [barrel.from, barrel.to].forEach((t, k) => sleeve(`joint-${k + 1}`, t, barrel.rings.length, barrel.rings.r));
+  sleeve("joint-foot", footJoint.at, footJoint.length, footJoint.r);
+  draw.pipe("end", "chrome", [along(to, way, -end.length), to], end.r);
+  /**
+   * A key's cup on the tube, with its arm to a rod.
+   *
+   * @param part - its name
+   * @param key - where along the tube, how big, whether it has a hole
+   * @param key.t - its share of the flute's length
+   * @param key.r - its radius
+   * @param key.open - whether it has a hole in its middle
+   * @param turn - turned round the tube from the top
+   * @param rodTurn - where its rod is, round the tube
+   */
+  const key = (part: string, key: { t: number; r: number; open?: boolean }, turn: number, rodTurn: number): void => {
+    const on = along(axis(key.t), out(turn), r - cup.sunk);
+    const top = along(on, out(turn), cup.depth);
+    draw.ring(part, "chrome", on, out(turn), key.r, cup.depth);
+    if (key.open) draw.ring(`${part}-hole`, "black", top, out(turn), cup.hole.r, cup.hole.depth);
+    draw.pipe(`${part}-arm`, "chrome", [top, along(axis(key.t), out(rodTurn), rod.out)], cup.arm);
+  };
+  keys.forEach((k, i) => key(`key-${i + 1}`, k, 0, rod.turn));
+  trills.at.forEach(({ t }, i) => key(`trill-${i + 1}`, { t, r: trills.r }, trills.turn, rod.turn));
+  foot.keys.forEach((k, i) => key(`foot-key-${i + 1}`, k, k.turn, foot.rod.turn));
+  /**
+   * A rod along the tube, on posts.
+   *
+   * @param part - its name
+   * @param span - from and to which share of the flute's length, turned how far round the tube
+   * @param span.from - from which share
+   * @param span.to - to which share
+   * @param span.turn - turned how far round the tube
+   * @param posts - how many posts
+   */
+  const rodOn = (part: string, span: { from: number; to: number; turn: number }, posts: number): void => {
+    const at = (t: number): SeatedPoint => along(axis(t), out(span.turn), rod.out);
+    draw.pipe(part, "chrome", [at(span.from), at(span.to)], rod.r);
+    for (let k = 0; k < posts; k++) {
+      const t = span.from + ((span.to - span.from) * k) / (posts - 1);
+      draw.pipe(`${part}-post-${k + 1}`, "chrome", [along(axis(t), out(span.turn), r), at(t)], rod.posts.r);
     }
-  }
-  const beside = { x: 0, up: rod.up, z: -rod.back };
-  draw.pipe("rod", "chrome", [plus(axis(rod.from), beside), plus(axis(rod.to), beside)], rod.r);
+  };
+  rodOn("rod", rod, rod.posts.count);
+  rodOn("foot-rod", foot.rod, 2);
+  // the touches: on arms out from the tube (a lever for the thumb, one for the little finger; the foot's two)
+  [...levers, ...foot.touches.map((q) => ({ ...q, out: rod.out }))].forEach((lever, k) => {
+    const at = along(axis(lever.t), out(lever.turn), lever.out);
+    draw.pipe(`lever-${k + 1}`, "chrome", [along(axis(lever.t), out(lever.turn), r), at], cup.arm);
+    draw.knob(`touch-${k + 1}`, "chrome", { ...at, up: at.up - lever.h / 2 }, lever.r, lever.h);
+  });
 }
 
 /**
@@ -736,17 +889,21 @@ function clarinet(draw: Drawing, mouth: SeatedPoint): void {
 }
 
 /**
- * The alto (or the baritone) saxophone: gold, a black mouthpiece, its bell
- * in front of the body opening forward, pearl keys down its front.
+ * The alto (or the baritone) saxophone: gold, a black mouthpiece with its
+ * ligature, the octave key on its neck, its bell in front of the body
+ * opening forward, pearl keys and big pad cups down its front, its rods, its
+ * side and palm keys, the low keys' cups under their guards.
  *
  * @param draw - the drawing
  * @param big - the baritone
  */
 function saxophone(draw: Drawing, big: boolean): void {
-  const { mouthpiece, neck, body, bow, bell, keys, holes, baritone: bigger } = MEASURES.saxophone;
+  const m = MEASURES.saxophone;
+  const { mouthpiece, neck, body, bow, bell, baritone: bigger } = m;
   const size = big ? bigger.scale : 1;
   const place = (q: SeatedPoint): SeatedPoint => (big ? baritone(q) : q);
   const sized = (rings: readonly Ring[]): Ring[] => rings.map((q) => ({ ...place(q), r: q.r * size }));
+  const at = (ring: Ring): Ring => sized([ring])[0];
   draw.tube("mouthpiece", "black", sized(mouthpiece));
   draw.tube("neck", "brass", sized(neck));
   draw.tube("body", "brass", sized(body));
@@ -756,19 +913,128 @@ function saxophone(draw: Drawing, big: boolean): void {
   const top = body[0];
   const bottom = body[body.length - 1];
   const rAt = (t: number): number => (top.r + (bottom.r - top.r) * t) * size;
+  const bodyAt = (t: number): SeatedPoint => place(mix(top, bottom, t));
+  const down = unit(minus(place(bottom), place(top)));
   const forward = { x: 0, up: 0, z: 1 };
   const left = { x: 1, up: 0, z: 0 };
-  for (let k = 0; k < keys.count; k++) {
-    const t = spread(keys, k);
-    const on = along(place(mix(top, bottom, t)), forward, rAt(t));
-    draw.ring(`cup-${k + 1}`, "brass", on, forward, keys.cup * size, keys.cupDepth * size);
-    draw.ring(`key-${k + 1}`, "sumupWhite", on, forward, keys.r * size, (keys.cupDepth + keys.depth) * size);
-  }
+  // out from the body, turned round it from its front towards the player's left
+  const out = (turn: number): SeatedPoint => plus(scaled(forward, Math.cos(turn)), scaled(left, Math.sin(turn)));
+  const on = (t: number, turn: number, off = 0): SeatedPoint => along(bodyAt(t), out(turn), rAt(t) + off * size);
+  saxophoneHead(draw, size, place);
+  // the pearls in their cups, and the big pad cups without one
+  const { keys, pads, holes, rods } = m;
+  keys.at.forEach(({ t, r: pearl, cup }, k) => {
+    draw.ring(`cup-${k + 1}`, "brass", on(t, 0), forward, cup * size, keys.cupDepth * size);
+    draw.ring(`key-${k + 1}`, "sumupWhite", on(t, 0), forward, pearl * size, (keys.cupDepth + keys.depth) * size);
+  });
+  pads.at.forEach(({ t, r: wide }, k) =>
+    draw.ring(`pad-${k + 1}`, "brass", on(t, pads.turn), out(pads.turn), wide * size, pads.depth * size),
+  );
   for (let k = 0; k < holes.count; k++) {
     const t = spread(holes, k);
-    const on = along(place(mix(top, bottom, t)), left, rAt(t));
-    draw.ring(`hole-${k + 1}`, "brass", on, left, (holes.r + holes.grow * t) * size, holes.depth * size);
+    draw.ring(
+      `hole-${k + 1}`,
+      "brass",
+      on(t, Math.PI / 2),
+      left,
+      (holes.r + holes.grow * t) * size,
+      holes.depth * size,
+    );
   }
+  // the rods along the body, on posts
+  rods.turns.forEach(({ turn }, k) => {
+    draw.pipe(`rod-${k + 1}`, "brass", [on(rods.from, turn, rods.out), on(rods.to, turn, rods.out)], rods.r * size);
+    for (let i = 0; i < rods.posts.count; i++) {
+      const t = spread({ ...rods, count: rods.posts.count }, i);
+      draw.pipe(`rod-${k + 1}-post-${i + 1}`, "brass", [on(t, turn), on(t, turn, rods.out)], rods.posts.r * size);
+    }
+  });
+  // the palm keys and the side keys: flat touches on short arms
+  for (const [label, row] of [
+    ["palm", m.palm],
+    ["side", m.side],
+  ] as const) {
+    row.at.forEach(({ t }, k) => {
+      const touch = on(t, row.turn, row.out);
+      draw.pipe(`${label}-${k + 1}-arm`, "brass", [on(t, row.turn), touch], row.arm * size);
+      draw.knob(
+        `${label}-${k + 1}`,
+        "brass",
+        { ...touch, up: touch.up - (row.h * size) / 2 },
+        row.r * size,
+        row.h * size,
+      );
+    });
+  }
+  // at the back: the thumb's rest (black), its hook, the strap's ring
+  const { rest, hook, strap } = m.thumb;
+  draw.ring("thumb-rest", "black", on(rest.t, Math.PI), out(Math.PI), rest.r * size, rest.depth * size);
+  const hooked = on(hook.t, Math.PI, hook.out);
+  draw.pipe("thumb-hook", "brass", [on(hook.t, Math.PI), hooked, along(hooked, down, hook.drop * size)], hook.r * size);
+  const eye = on(strap.t, Math.PI, strap.r);
+  draw.pipe(
+    "strap-ring",
+    "brass",
+    Array.from({ length: strap.points + 1 }, (_, k) => {
+      const angle = (k / strap.points) * 2 * Math.PI;
+      return plus(
+        eye,
+        plus(scaled(out(Math.PI), strap.r * size * Math.cos(angle)), scaled(down, strap.r * size * Math.sin(angle))),
+      );
+    }),
+    strap.wire * size,
+  );
+  // rings where the body, the bow and the bell join; the bell's rolled rim; the brace from the body to the bell
+  const { ferrules, rim, brace } = m;
+  const sleeve = (part: string, ring: Ring, way: SeatedPoint, length: number, wider: number, wall?: number): void =>
+    draw.pipe(part, "brass", [ring, along(ring, way, length * size)], ring.r + wider * size, wall);
+  sleeve("ferrule-body", at(bottom), scaled(down, -1), ferrules.length, ferrules.out);
+  const bowEnd = at(bow[bow.length - 1]);
+  sleeve("ferrule-bell", bowEnd, unit(minus(at(bell[1]), bowEnd)), ferrules.length, ferrules.out);
+  const lip = at(bell[bell.length - 1]);
+  sleeve("bell-rim", lip, unit(minus(at(bell[bell.length - 2]), lip)), rim.length, rim.out, BELL_WALL);
+  const bellAt = (t: number): Ring => {
+    const [a, b] = [at(bell[0]), at(bell[1])];
+    return { ...mix(a, b, t), r: a.r + (b.r - a.r) * t };
+  };
+  const held = bellAt(brace.bell);
+  const braced = [on(brace.t, 0), along(held, forward, -held.r)];
+  draw.pipe("brace", "brass", braced, brace.r * size);
+  draw.ring(
+    "brace-ring",
+    "brass",
+    mix(braced[0], braced[1], 1 / 2),
+    left,
+    brace.ring.r * size,
+    brace.ring.depth * size,
+  );
+  // the low keys: big cups on the bell's right side and on the bow's, a wire guard over each
+  const { low } = m;
+  const right = scaled(left, -1);
+  const bowAt = (t: number): Ring => {
+    const [a, b] = [at(bow[1]), at(bow[bow.length - 2])];
+    return { ...mix(a, b, t), r: a.r + (b.r - a.r) * t };
+  };
+  [...low.bell.map(({ t }) => bellAt(t)), ...low.bow.map(({ t }) => bowAt(t))].forEach((ring, k) => {
+    const seat = along(ring, right, ring.r);
+    draw.ring(`low-${k + 1}`, "brass", seat, right, low.r * size, low.depth * size);
+    const { guard } = low;
+    draw.pipe(
+      `low-${k + 1}-guard`,
+      "brass",
+      Array.from({ length: guard.points + 1 }, (_, i) => {
+        const angle = (i / guard.points) * Math.PI;
+        return plus(
+          seat,
+          plus(
+            scaled(right, guard.over * size * Math.sin(angle)),
+            scaled(forward, -guard.wide * size * Math.cos(angle)),
+          ),
+        );
+      }),
+      guard.r * size,
+    );
+  });
   if (big) {
     // the baritone's loop at the top of its body
     const start = place(top);
@@ -782,6 +1048,79 @@ function saxophone(draw: Drawing, big: boolean): void {
     });
     draw.pipe("loop", "brass", loop, top.r * size);
   }
+}
+
+/**
+ * What is on a saxophone's mouthpiece and neck: the ligature with its two
+ * screws, the neck's cork, the octave key along the neck's top with its pad
+ * and its ring, the receiver the neck sits in with its screw.
+ *
+ * @param draw - the drawing
+ * @param size - how many times the alto's size
+ * @param place - an alto's point where this saxophone's is
+ */
+function saxophoneHead(draw: Drawing, size: number, place: (q: SeatedPoint) => SeatedPoint): void {
+  const { mouthpiece, neck, body, cork, ligature, octave, receiver } = MEASURES.saxophone;
+  const sized = (ring: Ring): Ring => ({ ...place(ring), r: ring.r * size });
+  const [tip, , shank] = mouthpiece.map(sized);
+  const left = { x: 1, up: 0, z: 0 };
+  // the ligature round the mouthpiece, its two screws under it
+  const onMouthpiece = (t: number): Ring => ({ ...mix(tip, shank, t), r: tip.r + (shank.r - tip.r) * t });
+  const [clampFrom, clampTo] = [onMouthpiece(ligature.from), onMouthpiece(ligature.to)];
+  draw.tube("ligature", "brass", [
+    { ...clampFrom, r: clampFrom.r + ligature.out * size },
+    { ...clampTo, r: clampTo.r + ligature.out * size },
+  ]);
+  const { screws } = ligature;
+  screws.at.forEach(({ t }, k) => {
+    const under = onMouthpiece(t);
+    const middle = { ...under, up: under.up - under.r - screws.down * screws.r * size };
+    draw.pipe(
+      `ligature-screw-${k + 1}`,
+      "brass",
+      [along(middle, left, (-screws.length * size) / 2), along(middle, left, (screws.length * size) / 2)],
+      screws.r * size,
+    );
+  });
+  // the cork the mouthpiece is pushed onto
+  const necks = neck.map(sized);
+  const corked = unit(minus(necks[1], necks[0]));
+  draw.pipe("cork", "beechWood", [necks[0], along(necks[0], corked, cork.length * size)], cork.r * size);
+  // the octave key along the neck's outer side (up and forward), its pad near the mouthpiece
+  const outer = unit({ x: 0, up: 1, z: 1 });
+  const over = necks.map((q) => along(q, outer, q.r + octave.out * size));
+  draw.pipe("octave-key", "brass", over.slice(octave.pad.at), octave.r * size);
+  const padOn = necks[octave.pad.at];
+  draw.ring("octave-pad", "brass", along(padOn, outer, padOn.r), outer, octave.pad.r * size, octave.pad.depth * size);
+  // the receiver at the body's top, its ring and its screw; the octave key's ring round the neck's end
+  const top = sized(body[0]);
+  const down = unit(minus(sized(body[1]), top));
+  draw.pipe("receiver", "brass", [top, along(top, down, receiver.length * size)], top.r + receiver.out * size);
+  const { screw } = receiver;
+  const screwed = along(along(top, down, (receiver.length * size) / 2), { x: 0, up: 0, z: -1 }, top.r);
+  const knob = along(screwed, left, screw.length * size);
+  draw.pipe("receiver-screw", "brass", [screwed, knob], screw.r * size);
+  draw.knob(
+    "receiver-knob",
+    "brass",
+    { ...knob, up: knob.up - (screw.knob.h * size) / 2 },
+    screw.knob.r * size,
+    screw.knob.h * size,
+  );
+  const { ring } = octave;
+  draw.pipe(
+    "octave-ring",
+    "brass",
+    Array.from({ length: ring.points + 1 }, (_, k) => {
+      const angle = (k / ring.points) * 2 * Math.PI;
+      return {
+        x: top.x + ring.r * size * Math.cos(angle),
+        up: top.up + ring.wire * size,
+        z: top.z + ring.r * size * Math.sin(angle),
+      };
+    }),
+    ring.wire * size,
+  );
 }
 
 /**

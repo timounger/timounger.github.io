@@ -10,6 +10,7 @@ import { partBounds, type Bounds, type BoxPart, type Vec3 } from "./box-model";
 import { FESTIVAL_PEOPLE_REPEATS } from "./festival-people";
 import {
   FESTIVAL_FLOOR,
+  FESTIVAL_HOME,
   FESTIVAL_OUTSIDE_PARTS,
   FESTIVAL_PARTS,
   FESTIVAL_REPEATS,
@@ -30,8 +31,8 @@ export const WALKER = {
   eye: 165,
   step: 30,
   tread: 25,
-  speed: 300,
-  run: 600,
+  speed: 600,
+  run: 3000,
   turn: 1.8,
   stride: 10,
   clear: 185,
@@ -124,7 +125,8 @@ function placed(b: Bounds, at: Placement): Bounds {
 
 /**
  * Everything solid in and round the festival tent, as boxes: the scene's
- * parts, the copies of what is set up many times, the people sitting and
+ * parts, the copies of what is set up many times, the senior citizens' home
+ * standing aslant, the people sitting and
  * standing (not those walking about); without what is over a walker's head.
  *
  * @returns the boxes
@@ -135,7 +137,8 @@ export function festivalSolids(): Bounds[] {
     const own = repeat.parts.flatMap(solidsOf);
     return repeat.at.flatMap((at) => own.map((b) => placed(b, at)));
   });
-  return [...single, ...copies].filter((b) => b.min.y < FESTIVAL_FLOOR + WALKER.clear);
+  const home = FESTIVAL_HOME.parts.flatMap(solidsOf).map((b) => placed(b, FESTIVAL_HOME.at));
+  return [...single, ...copies, ...home].filter((b) => b.min.y < FESTIVAL_FLOOR + WALKER.clear);
 }
 
 /**

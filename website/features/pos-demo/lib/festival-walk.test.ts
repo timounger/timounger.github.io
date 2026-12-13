@@ -4,8 +4,8 @@
  * @module
  */
 import { describe, expect, it } from "vitest";
-import { partBounds, type Vec3 } from "./box-model";
-import { FESTIVAL_FLOOR, FESTIVAL_WALK_START } from "./festival-scene";
+import { modelBounds, partBounds, type Vec3 } from "./box-model";
+import { FESTIVAL_FLOOR, FESTIVAL_OUTSIDE_PARTS, FESTIVAL_WALK_START } from "./festival-scene";
 import { copies, group, part } from "./festival-test-helpers";
 import { festivalWalkWorld, WALKER, walkWorld } from "./festival-walk";
 
@@ -86,11 +86,13 @@ describe("walking through the festival tent", () => {
     // (the sets' boxes hold the room between table and bench too: nobody fits in there standing)
     const among = places.filter((p) => tables.some((table) => inside(p, table, -WALKER.radius)));
     expect(among.map((p) => `${p.x},${p.z}`)).toEqual([]);
-    // nobody stands on a table: the only heights reached above a step are the stage and what lies on it
+    // nobody stands on a table: the only heights reached above a step are the stage and what lies on it, and
+    // the terrace up the steps before the bank
     const deck = partBounds(part("stage-deck"));
     const stage = group("stage-");
+    const terrace = modelBounds(FESTIVAL_OUTSIDE_PARTS.filter((p) => /^outside-bank-(terrace|step-)/.test(p.name)));
     const high = places.filter((p) => p.y > FESTIVAL_FLOOR + WALKER.step);
-    expect(high.filter((p) => !inside(p, stage)).map((p) => `${p.x},${p.y},${p.z}`)).toEqual([]);
+    expect(high.filter((p) => !inside(p, stage) && !inside(p, terrace)).map((p) => `${p.x},${p.y},${p.z}`)).toEqual([]);
     expect(Math.max(...high.map((p) => p.y))).toBeLessThan(deck.max.y + WALKER.step);
   });
 

@@ -36,7 +36,8 @@ import { type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import type { FigureRig } from "./person-figure";
 import type { InstrumentFile } from "../lib/instrument-model";
 import { EXIT_SIGN_FACE } from "../lib/exit-sign-face";
-import type { ClipSet, PersonFile } from "../lib/person-model";
+import { FIRE_SIGN_FACE } from "../lib/fire-sign-face";
+import type { ClipSet, PersonFigure, PersonFile } from "../lib/person-model";
 import { T } from "../i18n/translations";
 import {
   BOX_PARTS,
@@ -73,6 +74,7 @@ import { CARD_TERMINAL_AMOUNT } from "../lib/card-terminal";
 import { meshSmooth, POINT_SIZE } from "../lib/smooth-mesh";
 import type { Round } from "../lib/festival-people";
 import { VIEW_DEPTH, nearPlane } from "../lib/view-depth";
+import { SKY, skySpot, skyStretch } from "../lib/festival-sky";
 import { type Lang } from "../types";
 
 /** Props for the {@link Device3D} component. */
@@ -603,6 +605,287 @@ const BAR_SIGN: Lettering = {
   runs: [{ text: "BAR", font: "bold 150px Georgia, serif" }],
 };
 
+/** "FEUERWEHR" in red letters on the fire station's wall, nothing round them (the plaster shows). */
+const FIRE_STATION_SIGN: Lettering = {
+  width: 1024,
+  height: 150,
+  plate: "rgba(0, 0, 0, 0)",
+  color: "#b3262b",
+  runs: [{ text: "FEUERWEHR", font: "bold 150px Arial, sans-serif" }],
+  fit: 0.98,
+};
+
+/** "Autowäsche" in black letters on the salmon sign over the petrol station's car wash. */
+const CAR_WASH_SIGN: Lettering = {
+  width: 512,
+  height: 80,
+  plate: "#f0825a",
+  color: "#1a1a1a",
+  runs: [{ text: "Autowäsche", font: "bold 60px Arial, sans-serif" }],
+  fit: 0.9,
+};
+
+/**
+ * The white tiles on the car wash's front (canvas pixels): one tile `size`
+ * square in its `base` color, the `grout` round it `line` wide; how many of
+ * them lie `across` and `up` each `pier` and the `lintel` over the bay.
+ */
+const CAR_WASH_TILES = {
+  size: 64,
+  line: 3,
+  base: "#f3f3ee",
+  grout: "#b4b4ac",
+  pier: { across: 9, up: 19 },
+  lintel: { across: 45, up: 6 },
+};
+
+/**
+ * Draws the car wash's tiles into a repeating texture.
+ *
+ * @param count - how many tiles lie across and up the face it is for
+ * @param count.across - across it
+ * @param count.up - up it
+ * @returns the texture
+ */
+function createTilesTexture(count: { across: number; up: number }): THREE.CanvasTexture {
+  const { size, line, base, grout } = CAR_WASH_TILES;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = grout;
+    context.fillRect(0, 0, size, size);
+    context.fillStyle = base;
+    context.fillRect(line / 2, line / 2, size - line, size - line);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(count.across, count.up);
+  return texture;
+}
+
+/**
+ * The petrol station's price sign, as in the photo (canvas pixels, one face
+ * of its panel). At the top the `header` (`h` high): white, across it
+ * `stripes` slanting up to the right (each `w` wide, `lean`ing that far
+ * across over the header's height, beginning `at` these places across), on
+ * it the station's `name` in `font`, `color` with an `edge` (`w` wide)
+ * round it, slanted by `slant`, its middle `at` this share across. Under it
+ * the red `board`: white `rows` in the board's order (a fuel's name left in
+ * the `name` font, a line for each of its words, the lines `line` apart; its price right in `font`, the last digit
+ * raised and `small`er), each on a `band` of its own with a `gap` between,
+ * `pad` from the board's edges (the prices as in the photo). At the bottom the `foot` strip (`h` high, white, its
+ * corners `r` round): the `ec` card symbol (a `w` wide box, its left half
+ * `blue` with a white "E", its right half `red` with a white "C", in
+ * `font`) and beside it the `text` in `textFont`.
+ */
+const FUEL_PRICES = {
+  width: 384,
+  height: 814,
+  header: {
+    h: 270,
+    plate: "#ffffff",
+    stripe: "#ef7d1a",
+    stripes: { w: 70, lean: 250, at: [{ x: 60 }, { x: 170 }, { x: 280 }] },
+    name: "bft",
+    font: "italic 900 150px Arial Black, Arial, sans-serif",
+    color: "#111111",
+    edge: { w: 14, color: "#ffffff" },
+    at: 0.5,
+  },
+  board: {
+    plate: "#c8281e",
+    band: "#1d1d1f",
+    color: "#ffffff",
+    pad: 16,
+    gap: 12,
+    font: "bold 64px Courier New, monospace",
+    name: "bold 30px Arial, sans-serif",
+    line: 30,
+    small: 0.6,
+    rows: [
+      { fuel: ["Diesel"], price: "1.73", last: "9" },
+      { fuel: ["Super", "E10"], price: "1.83", last: "9" },
+      { fuel: ["Super"], price: "1.89", last: "9" },
+      { fuel: ["Super", "Plus"], price: "1.98", last: "9" },
+    ],
+  },
+  foot: {
+    h: 84,
+    plate: "#ffffff",
+    r: 8,
+    ec: { w: 76, blue: "#1c4fa1", red: "#d2232a", color: "#ffffff", font: "bold 40px Arial, sans-serif" },
+    text: "24h Tankautomat",
+    textFont: "bold 30px Arial, sans-serif",
+    color: "#111111",
+  },
+};
+
+/**
+ * Draws the petrol station's price sign (see {@link FUEL_PRICES}).
+ *
+ * @returns the texture
+ */
+function createFuelPricesTexture(): THREE.CanvasTexture {
+  const { width, height, header, board, foot } = FUEL_PRICES;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (context) {
+    // the header: white, orange stripes slanting up to the right, the name on them
+    context.fillStyle = header.plate;
+    context.fillRect(0, 0, width, header.h);
+    context.save();
+    context.beginPath();
+    context.rect(0, 0, width, header.h);
+    context.clip();
+    context.fillStyle = header.stripe;
+    for (const stripe of header.stripes.at) {
+      context.beginPath();
+      context.moveTo(stripe.x, header.h);
+      context.lineTo(stripe.x + header.stripes.w, header.h);
+      context.lineTo(stripe.x + header.stripes.w + header.stripes.lean, 0);
+      context.lineTo(stripe.x + header.stripes.lean, 0);
+      context.closePath();
+      context.fill();
+    }
+    context.restore();
+    context.font = header.font;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.lineJoin = "round";
+    context.lineWidth = header.edge.w;
+    context.strokeStyle = header.edge.color;
+    context.strokeText(header.name, width * header.at, header.h / 2, width - 2 * board.pad);
+    context.fillStyle = header.color;
+    context.fillText(header.name, width * header.at, header.h / 2, width - 2 * board.pad);
+    // the board: a dark band for each fuel, its name left, its price right
+    const boardTop = header.h;
+    const boardH = height - header.h - foot.h - board.pad;
+    context.fillStyle = board.plate;
+    context.fillRect(0, boardTop, width, height - boardTop);
+    const row = (boardH - 2 * board.pad - (board.rows.length - 1) * board.gap) / board.rows.length;
+    board.rows.forEach(({ fuel, price, last }, k) => {
+      const top = boardTop + board.pad + k * (row + board.gap);
+      const middle = top + row / 2;
+      context.fillStyle = board.band;
+      context.fillRect(board.pad, top, width - 2 * board.pad, row);
+      context.fillStyle = board.color;
+      context.textAlign = "left";
+      context.font = board.name;
+      fuel.forEach((word, i) => {
+        const y = middle + (i - (fuel.length - 1) / 2) * board.line;
+        context.fillText(word, 2 * board.pad, y, width / 2 - 2 * board.pad);
+      });
+      // the price at the right, its last digit raised and smaller
+      context.textAlign = "right";
+      context.font = board.font;
+      context.save();
+      context.translate(width - 2 * board.pad, top + row * board.small * board.small);
+      context.scale(board.small, board.small);
+      context.fillText(last, 0, 0);
+      const lastWidth = context.measureText(last).width * board.small;
+      context.restore();
+      context.fillText(price, width - 2 * board.pad - lastWidth, middle, width / 2 - lastWidth);
+    });
+    // the foot strip: the card symbol and the text
+    const footTop = height - foot.h - board.pad;
+    const footW = width - 2 * board.pad;
+    context.fillStyle = foot.plate;
+    context.beginPath();
+    context.roundRect(board.pad, footTop, footW, foot.h, foot.r);
+    context.fill();
+    const ecX = 2 * board.pad;
+    const ecH = foot.h - 2 * board.pad;
+    const ecY = footTop + board.pad;
+    context.font = foot.ec.font;
+    context.textAlign = "center";
+    [
+      { letter: "E", color: foot.ec.blue },
+      { letter: "C", color: foot.ec.red },
+    ].forEach((half, i) => {
+      const x = ecX + (i * foot.ec.w) / 2;
+      context.fillStyle = half.color;
+      context.fillRect(x, ecY, foot.ec.w / 2, ecH);
+      context.fillStyle = foot.ec.color;
+      context.fillText(half.letter, x + foot.ec.w / 2 / 2, ecY + ecH / 2, foot.ec.w / 2);
+    });
+    context.fillStyle = foot.color;
+    context.font = foot.textFont;
+    context.textAlign = "left";
+    const textX = ecX + foot.ec.w + board.pad / 2;
+    context.fillText(foot.text, textX, footTop + foot.h / 2, board.pad + footW - textX - board.pad / 2);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
+ * Paints the sky over the festival tent (see {@link SKY}): blue, paler
+ * towards the horizon, haze below it; the sun with its glow, no clouds. What lies away from the horizon is
+ * drawn wider, so it looks round on the dome.
+ *
+ * @returns the texture, laid round the sky's dome
+ */
+function createSkyTexture(): THREE.CanvasTexture {
+  const { width, height, sun } = SKY;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (context) {
+    const blue = context.createLinearGradient(0, 0, 0, height / 2);
+    blue.addColorStop(0, SKY.top);
+    blue.addColorStop(SKY.midAt, SKY.mid);
+    blue.addColorStop(1, SKY.horizon);
+    context.fillStyle = blue;
+    context.fillRect(0, 0, width, height / 2);
+    const haze = context.createLinearGradient(0, height / 2, 0, height);
+    haze.addColorStop(0, SKY.horizon);
+    haze.addColorStop(SKY.midAt, SKY.haze);
+    context.fillStyle = haze;
+    context.fillRect(0, height / 2, width, height / 2);
+    /**
+     * A round blob fading out, as wide on the dome as it is high.
+     *
+     * @param x - its middle across (pixels)
+     * @param y - its middle down (pixels)
+     * @param r - its radius (pixels)
+     * @param stops - its colors from the middle out (each `at` 0..1)
+     */
+    const blob = (x: number, y: number, r: number, stops: readonly { at: number; color: string }[]): void => {
+      context.save();
+      context.translate(x, y);
+      context.scale(skyStretch(y / height), 1);
+      const fade = context.createRadialGradient(0, 0, 0, 0, 0, r);
+      for (const stop of stops) fade.addColorStop(stop.at, stop.color);
+      context.fillStyle = fade;
+      context.beginPath();
+      context.arc(0, 0, r, 0, 2 * Math.PI);
+      context.fill();
+      context.restore();
+    };
+    // the sun: its glow, then its disc
+    const at = skySpot(sun.direction);
+    blob(at.u * width, at.v * height, sun.halo * height, [
+      { at: 0, color: sun.glow },
+      { at: 1, color: sun.clear },
+    ]);
+    blob(at.u * width, at.v * height, sun.r * height, [
+      { at: 0, color: sun.color },
+      { at: 1, color: sun.color },
+    ]);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 /**
  * The lattice of the glass crates' sides (canvas pixels, one side 60 × 21 cm):
  * the plastic's `color`, a solid `band` at the top and the `foot` at the
@@ -712,6 +995,69 @@ function createExitSignTexture(): THREE.CanvasTexture {
       context.closePath();
       context.fill();
     }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
+ * Draws the fire extinguisher sign's face (see {@link FIRE_SIGN_FACE}): white
+ * on red in a white border, the extinguisher and its hose.
+ *
+ * @returns the texture
+ */
+function createFireSignTexture(): THREE.CanvasTexture {
+  const { size, border, red, white, body, base, slot, highlights, neck, handle, nozzle, hose } = FIRE_SIGN_FACE;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = white;
+    context.fillRect(0, 0, size, size);
+    context.fillStyle = red;
+    context.fillRect(border, border, size - 2 * border, size - 2 * border);
+    context.fillStyle = white;
+    context.strokeStyle = white;
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    // the body's outline: up its left side, round over its shoulder, down its right side
+    const middle = (body.left + body.right) / 2;
+    context.lineWidth = body.w;
+    context.beginPath();
+    context.moveTo(body.left, body.bottom);
+    context.lineTo(body.left, body.shoulder);
+    context.bezierCurveTo(body.left, body.top, middle, body.top, middle, body.top);
+    context.bezierCurveTo(middle, body.top, body.right, body.top, body.right, body.shoulder);
+    context.lineTo(body.right, body.bottom);
+    context.stroke();
+    for (const box of [base, neck, handle]) context.fillRect(box.x, box.y, box.w, box.h);
+    for (const line of [...highlights, nozzle]) {
+      context.lineWidth = line.w;
+      context.beginPath();
+      context.moveTo(line.points[0].x, line.points[0].y);
+      for (const p of line.points.slice(1)) context.lineTo(p.x, p.y);
+      context.stroke();
+    }
+    // the hose, thicker towards its end: piece by piece, each a bow round one of its points from the middle
+    // before it to the middle after it (the first and the last reaching to the hose's ends)
+    const last = hose.points.length - 1;
+    const between = (a: number, b: number): { x: number; y: number } => ({
+      x: (hose.points[a].x + hose.points[b].x) / 2,
+      y: (hose.points[a].y + hose.points[b].y) / 2,
+    });
+    for (let k = 1; k < last; k++) {
+      const from = k === 1 ? hose.points[0] : between(k - 1, k);
+      const to = k === last - 1 ? hose.points[last] : between(k, k + 1);
+      context.lineWidth = hose.w.from + ((hose.w.to - hose.w.from) * k) / last;
+      context.beginPath();
+      context.moveTo(from.x, from.y);
+      context.quadraticCurveTo(hose.points[k].x, hose.points[k].y, to.x, to.y);
+      context.stroke();
+    }
+    context.fillStyle = red;
+    context.fillRect(slot.x, slot.y, slot.w, slot.h);
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -1365,10 +1711,22 @@ interface Textures {
   floorBoards: THREE.Texture;
   /** "BAR" painted on the wooden bar. */
   barSign: THREE.Texture;
+  /** The petrol station's price board. */
+  fuelPrices: THREE.Texture;
+  /** "Autowäsche" over the petrol station's car wash. */
+  carWashSign: THREE.Texture;
+  /** The tiles on the car wash's piers. */
+  washTilesPier: THREE.Texture;
+  /** The tiles over the car wash's bay. */
+  washTilesLintel: THREE.Texture;
+  /** "FEUERWEHR" on the fire station's wall. */
+  fireStationSign: THREE.Texture;
   /** The glass crates' lattice sides. */
   crateLattice: THREE.Texture;
   /** The emergency exit signs' face. */
   exitSign: THREE.Texture;
+  /** The fire extinguisher sign's face. */
+  fireSign: THREE.Texture;
   /** The festival tent's gravel. */
   gravel: THREE.Texture;
   /** Box ID card under the lid. */
@@ -1545,6 +1903,8 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
       emissiveMap: textures.exitSign,
       emissiveIntensity: 0.9,
     }),
+    // the fire extinguisher sign at the post behind the food counter
+    fireSign: new THREE.MeshStandardMaterial({ map: textures.fireSign, roughness: 0.6 }),
     // "BAR" painted on the wooden bar: the letters only, the wood showing round them
     signBar: new THREE.MeshStandardMaterial({
       map: textures.barSign,
@@ -1552,6 +1912,22 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
       alphaTest: 0.3,
       roughness: 0.8,
     }),
+    // the fire station beyond the stream: its plastered walls, and "FEUERWEHR" on them (the letters only)
+    plaster: new THREE.MeshStandardMaterial({ color: 0xd6d0c2, roughness: 0.95 }),
+    signFireStation: new THREE.MeshStandardMaterial({
+      map: textures.fireStationSign,
+      transparent: true,
+      alphaTest: 0.3,
+      roughness: 0.8,
+    }),
+    // the petrol station across the street: the orange stripe round its canopy, the sign over its car wash
+    stationOrange: new THREE.MeshStandardMaterial({ color: 0xef7d1a, roughness: 0.7 }),
+    signCarWash: new THREE.MeshStandardMaterial({ map: textures.carWashSign, roughness: 0.7 }),
+    // the car wash's front of white tiles, the reddish floor of its bay
+    washTilesPier: new THREE.MeshStandardMaterial({ map: textures.washTilesPier, roughness: 0.35 }),
+    washTilesLintel: new THREE.MeshStandardMaterial({ map: textures.washTilesLintel, roughness: 0.35 }),
+    washFloor: new THREE.MeshStandardMaterial({ color: 0x8a4f3f, roughness: 0.8 }),
+    signFuelPrices: new THREE.MeshStandardMaterial({ map: textures.fuelPrices, roughness: 0.6 }),
     shirtRed: new THREE.MeshStandardMaterial({ color: 0xb5473a, roughness: 0.85 }),
     shirtGreen: new THREE.MeshStandardMaterial({ color: 0x5c8a45, roughness: 0.85 }),
     lederhose: new THREE.MeshStandardMaterial({ color: 0x5a3b22, roughness: 0.8 }),
@@ -2019,8 +2395,14 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const glazedSpruce = createGrainTexture(GLAZED_SPRUCE);
     const floorBoards = repeatingTexture(drawPlanks());
     const barSign = createLetteringTexture(BAR_SIGN);
+    const fuelPrices = createFuelPricesTexture();
+    const carWashSign = createLetteringTexture(CAR_WASH_SIGN);
+    const washTilesPier = createTilesTexture(CAR_WASH_TILES.pier);
+    const washTilesLintel = createTilesTexture(CAR_WASH_TILES.lintel);
+    const fireStationSign = createLetteringTexture(FIRE_STATION_SIGN);
     const crateLattice = createCrateLatticeTexture();
     const exitSign = createExitSignTexture();
+    const fireSign = createFireSignTexture();
     const gravel = repeatingTexture(drawGravel());
     const safescanLabel = createLetteringTexture(SAFESCAN_LABEL);
     const bixolonLabel = createLetteringTexture(BIXOLON_LABEL);
@@ -2063,8 +2445,14 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       boxIdSign,
       floorBoards,
       barSign,
+      fuelPrices,
+      carWashSign,
+      washTilesPier,
+      washTilesLintel,
+      fireStationSign,
       crateLattice,
       exitSign,
+      fireSign,
       gravel,
     });
     const geometries: THREE.BufferGeometry[] = [];
@@ -2394,6 +2782,23 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     floor.receiveShadow = true;
     scene.add(floor);
 
+    // the sky over the festival tent: a dome round the camera, behind everything else (shown with the tent)
+    const skyTexture = createSkyTexture();
+    const skyGeometry = new THREE.SphereGeometry(SKY.radius, SKY.segments.across, SKY.segments.down);
+    geometries.push(skyGeometry);
+    const skyMaterial = new THREE.MeshBasicMaterial({
+      map: skyTexture,
+      side: THREE.BackSide,
+      depthTest: false,
+      depthWrite: false,
+      fog: false,
+    });
+    const sky = new THREE.Mesh(skyGeometry, skyMaterial);
+    sky.renderOrder = -1;
+    sky.frustumCulled = false;
+    sky.visible = false;
+    scene.add(sky);
+
     // The box alone, or in the festival tent (built the first time it is shown)
     const boxFraming = createFraming(BOX_PARTS, CAMERA.direction, Infinity);
     // the tent's kit (its parts, its people, their files' loader): loaded when the tent is first shown, and with
@@ -2411,16 +2816,19 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         armPose,
         bakeFigure,
         CLIP_FILES,
+        FESTIVAL_BOX_RISE,
         FESTIVAL_CAROUSEL,
         FESTIVAL_CASHIER,
         FESTIVAL_FIGURE_REPEATS,
         FESTIVAL_FLOOR,
         FESTIVAL_FRYER_BASKET,
         FESTIVAL_GRILL_SAUSAGE,
+        FESTIVAL_HOME,
         FESTIVAL_MUSICIANS,
         FESTIVAL_OUTSIDE_PARTS,
         FESTIVAL_PARTS,
         FESTIVAL_PEOPLE_REPEATS,
+        FESTIVAL_PITCH,
         FESTIVAL_POWER_PARTS,
         FESTIVAL_REPEATS,
         FESTIVAL_RIVER,
@@ -2474,7 +2882,16 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       // and the guests' files after them, already while the tent is built
       for (const { figure } of [...FESTIVAL_FIGURE_REPEATS, FESTIVAL_CASHIER]) {
         personFile(figure.file).catch(() => undefined);
+        if (figure.head) personFile(figure.head.file).catch(() => undefined);
       }
+      /**
+       * A figure's file and, if it wears another file's head, that one's.
+       *
+       * @param figure - the figure
+       * @returns the loaded files
+       */
+      const figureFiles = (figure: PersonFigure): Promise<[GLTF, GLTF | undefined]> =>
+        Promise.all([personFile(figure.file), figure.head ? personFile(figure.head.file) : undefined]);
       const group = new THREE.Group();
       // Its many parts merged by look, so they take only a few draw calls; only the parts near
       // the box cast shadows, so the tent's roof does not darken the scene
@@ -2515,13 +2932,14 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       // and repeated at its places; the simple shapes they stand in for hidden once all of those are drawn
       const standIns = new Map<string, Promise<void>[]>();
       for (const look of FESTIVAL_FIGURE_REPEATS) {
-        const drawn = personFile(look.figure.file).then((gltf) => {
+        const drawn = figureFiles(look.figure).then(([gltf, head]) => {
           if (unmounted) return;
           const { root } = placeFigure(
             gltf,
             look.figure,
             { floor: FESTIVAL_FLOOR, sits: look.sits, arms: look.arms },
             materials,
+            head,
           );
           for (const { material, geometry } of bakeFigure(root)) {
             geometries.push(geometry);
@@ -2543,14 +2961,15 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       }
       // I at the register from my own file, sitting on the chair, my hands at the screen and on the table
       const cashier = FESTIVAL_CASHIER;
-      personFile(cashier.figure.file)
-        .then((gltf) => {
+      figureFiles(cashier.figure)
+        .then(([gltf, head]) => {
           if (unmounted) return;
           const { root } = placeFigure(
             gltf,
             cashier.figure,
             { floor: FESTIVAL_FLOOR, sits: cashier.sits, arms: cashier.arms },
             materials,
+            head,
           );
           const place = new THREE.Group();
           place.position.set(cashier.at.x, cashier.at.y, cashier.at.z);
@@ -2692,15 +3111,18 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         geometries.push(geometry);
         group.add(new THREE.Mesh(geometry, materials[material]));
       }
-      // the stream behind the site trailer, aslant to the tent
-      const river = new THREE.Group();
-      for (const { material, geometry } of mergeByLook(FESTIVAL_RIVER.parts, new Set())) {
-        geometries.push(geometry);
-        river.add(new THREE.Mesh(geometry, materials[material]));
+      // the stream behind the site trailer, aslant to the tent, and the football pitch along it; the senior
+      // citizens' home with its road, aslant the other way
+      for (const aslant of [FESTIVAL_RIVER, FESTIVAL_PITCH, FESTIVAL_HOME]) {
+        const turned = new THREE.Group();
+        for (const { material, geometry } of mergeByLook(aslant.parts, new Set())) {
+          geometries.push(geometry);
+          turned.add(new THREE.Mesh(geometry, materials[material]));
+        }
+        turned.position.set(aslant.at.x, aslant.at.y, aslant.at.z);
+        turned.rotation.y = aslant.at.turn ?? 0;
+        group.add(turned);
       }
-      river.position.set(FESTIVAL_RIVER.at.x, FESTIVAL_RIVER.at.y, FESTIVAL_RIVER.at.z);
-      river.rotation.y = FESTIVAL_RIVER.at.turn ?? 0;
-      group.add(river);
       carousel = pivoted(FESTIVAL_CAROUSEL.parts, FESTIVAL_CAROUSEL.axis);
       group.add(carousel);
       turnedSausage = pivoted(FESTIVAL_GRILL_SAUSAGE.parts, FESTIVAL_GRILL_SAUSAGE.axis);
@@ -2718,9 +3140,13 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         spits.push(turning);
         group.add(turning);
       }
+      // the box is drawn apart, at the origin: the tent set lower by what the box's table stands over its floor
+      // level (on the wooden floor), so the table's top is the box's floor
+      group.position.y = -FESTIVAL_BOX_RISE;
       scene.add(group);
       // the register's cable plugged into the power strip under the table, shown only in the tent
       festivalPower = new THREE.Group();
+      festivalPower.position.y = -FESTIVAL_BOX_RISE;
       for (const { material, geometry } of mergeByLook(FESTIVAL_POWER_PARTS, new Set())) {
         geometries.push(geometry);
         festivalPower.add(new THREE.Mesh(geometry, materials[material]));
@@ -2846,6 +3272,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const applyFestival = (on: boolean): void => {
       festivalOn = on;
       if (festival) festival.visible = on;
+      sky.visible = on;
       motions.cable.show();
       // the tent has its own floor; the box's shadow falls on the table
       floor.visible = !on;
@@ -2884,6 +3311,20 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
             );
             walkControls = tent.createWalkControls(camera, renderer.domElement, () => setWalk(false));
             festival = buildFestival(tent);
+            // nothing is drawn past the map's edges: what runs on aslant (the stream, the football pitch along
+            // it) is cut off there, so the ground ends as a rectangle
+            const { min, max } = tent.FESTIVAL_GROUND;
+            const edges = [
+              new THREE.Plane(new THREE.Vector3(1, 0, 0), -min.x),
+              new THREE.Plane(new THREE.Vector3(-1, 0, 0), max.x),
+              new THREE.Plane(new THREE.Vector3(0, 0, 1), -min.z),
+              new THREE.Plane(new THREE.Vector3(0, 0, -1), max.z),
+            ];
+            renderer.localClippingEnabled = true;
+            for (const material of [...Object.values(materials), ...bothSides.values()]) {
+              material.clippingPlanes = edges;
+              material.needsUpdate = true;
+            }
             if (festivalWanted) applyFestival(true);
             else festival.visible = false;
             void Promise.all(walkersDrawn).then(() =>
@@ -2946,7 +3387,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         festivalSeconds += (elapsed / MS_PER_SECOND) * kit.FESTIVAL_PACE;
       }
       if (festival?.visible && kit) {
-        const { basketLift, nearBand, poseFigure, sausageTurn, waiterAt, WALK, WORKER_ROUTES } = kit;
+        const { basketLift, floorRise, nearBand, poseFigure, sausageTurn, waiterAt, WALK, WORKER_ROUTES } = kit;
         // the band drawn from its files once the view comes near it
         if (bandToLoad && nearBand(camera.position)) {
           bandToLoad();
@@ -2954,7 +3395,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         }
         for (const walker of walkers) {
           const state = waiterAt(walker.route, festivalSeconds + walker.route.offset);
-          walker.body.position.set(state.x, 0, state.z);
+          // (on the wooden floor higher by it)
+          walker.body.position.set(state.x, floorRise(state.x, state.z), state.z);
           walker.body.rotation.y = state.heading;
           for (const [what, carried] of walker.carry) carried.visible = state.carry.some((c) => c === what);
           for (const [pose, held] of walker.tools) held.visible = pose === state.pose;
@@ -2986,6 +3428,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           camera.updateProjectionMatrix();
         }
       }
+      // the sky stays round the camera
+      sky.position.copy(camera.position);
       renderer.render(scene, camera);
       // the first picture is there: the loading screen can go
       if (!firstDrawn) {
@@ -3010,6 +3454,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       for (const material of Object.values(materials)) material.dispose();
       for (const material of bothSides.values()) material.dispose();
       floorMaterial.dispose();
+      skyMaterial.dispose();
+      skyTexture.dispose();
       monitorScreen.dispose();
       nfcMark.dispose();
       acsLogo.dispose();
@@ -3026,8 +3472,14 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       boxIdSign.dispose();
       floorBoards.dispose();
       barSign.dispose();
+      fuelPrices.dispose();
+      carWashSign.dispose();
+      washTilesPier.dispose();
+      washTilesLintel.dispose();
+      fireStationSign.dispose();
       crateLattice.dispose();
       exitSign.dispose();
+      fireSign.dispose();
       gravel.dispose();
       felt.dispose();
       braid.dispose();

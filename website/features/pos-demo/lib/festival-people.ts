@@ -25,7 +25,9 @@ import {
   FESTIVAL_GRILL_SAUSAGE,
   FESTIVAL_PARTS,
   FESTIVAL_REPEATS,
+  floorRise,
   mug,
+  onFloor,
   TABLE_HEIGHT,
   type DishKind,
   type DrinkKind,
@@ -1208,15 +1210,17 @@ const HELPER_SPOTS: {
   const back = Math.PI;
   const towardsBar = Math.PI / 2;
   const counterBack = sceneBounds("counter-tarp-back").max.z;
-  // at every other table of the food, at the first of the chicken's (under their own tarp)
+  // at the food's tables with dishes standing ready, at the first of the chicken's (under their own tarp)
   const tables = FESTIVAL_PARTS.filter((q) => /^counter-\d+-top-board$/.test(q.name))
-    .map((q) => middle(partBounds(q)).x)
-    .sort((x1, x2) => x1 - x2);
+    .map((q) => ({ x: middle(partBounds(q)).x, dishes: `food-${q.name.split("-")[1]}-` }))
+    .sort((one, other) => one.x - other.x);
   const chicken = sceneBounds("counter-tarp-chicken-top");
-  const food = tables.filter((x) => x < chicken.min.x);
-  const chickenFirst = tables.filter((x) => x > chicken.min.x)[0];
+  const food = tables.filter(({ x }) => x < chicken.min.x);
+  const chickenFirst = tables.filter(({ x }) => x > chicken.min.x)[0].x;
   const atCounter = (x: number): Placement => ({ x, y: 0, z: counterBack + behind, turn: back });
-  const atFood = food.filter((_, k) => k % 2 === 0).map(atCounter);
+  const atFood = food
+    .filter(({ dishes }) => FESTIVAL_PARTS.some((q) => q.name.startsWith(dishes)))
+    .map(({ x }) => atCounter(x));
   const atChicken = atCounter(chickenFirst);
   // behind the bar's tables (their depth turned across the tent): at each of those with the drinks (before the
   // tap counter), at the last of those with the beer (by the tap counter); nobody at the last table, where the
@@ -1533,7 +1537,10 @@ export function nearBand(p: Vec3): boolean {
   return Math.hypot(x, y, z) < BAND_SHARP_WITHIN;
 }
 
-/** The people sitting and standing in the tent, each kind drawn once and repeated where they are. */
+/**
+ * The people sitting and standing in the tent, each kind drawn once and
+ * repeated where they are (on the wooden floor higher by it).
+ */
 export const FESTIVAL_PEOPLE_REPEATS: readonly FestivalRepeat[] = [
   ...GUEST_LOOKS.map((look, k) => ({
     name: `guest-${k + 1}`,
@@ -1553,7 +1560,7 @@ export const FESTIVAL_PEOPLE_REPEATS: readonly FestivalRepeat[] = [
   { name: "helper", parts: helper("helper"), at: HELPER_SPOTS.working },
   { name: "helper-serving", parts: helper("helper-serving", true), at: HELPER_SPOTS.serving },
   { name: "customer", parts: standingPerson("customer", CUSTOMER_LOOK, ARMS_DOWN), at: QUEUE_SPOTS },
-];
+].map((repeat) => ({ ...repeat, at: repeat.at.map(onFloor) }));
 
 // ------------------------------------------------------------------ the people drawn from the templates
 
@@ -1686,22 +1693,17 @@ function shirtAndPants(): { shirt: BoxMaterial; pants: BoxMaterial } {
 }
 
 /**
- * One of the band helping in the tent: as their file shows them (face, hair,
- * glasses), but in the staff's clothes: the jacket, the vest and the shirt
- * white (the cords with them), black trousers up to the waist.
+ * One of the band helping in the tent: one of the staff like the others (a
+ * template's body in the staff's clothes), with their own head (face, hair,
+ * glasses) as their file shows it.
  *
  * @param file - whose file
+ * @param body - the staff's look they are drawn in
  * @returns the figure
  */
-function bandHelper(file: PersonFile): PersonFigure {
-  const figure = bandFigure(file);
-  const { shirt, pants } = shirtAndPants();
-  return {
-    ...figure,
-    dress: { ...figure.dress, Jacket: shirt, Vest: shirt, Shirt: shirt, Cord: shirt, Silver: shirt, Pants: pants },
-    // the uniform's jacket hangs over the hips: black there, as trousers up to the waist
-    trousersToWaist: true,
-  };
+function bandHelper(file: PersonFile, body: PersonFigure): PersonFigure {
+  const own = bandFigure(file);
+  return { ...body, dress: { ...body.dress, Skin: own.dress.Skin }, head: { file, dress: own.dress } };
 }
 
 /**
@@ -1719,8 +1721,8 @@ const HELPER_CAST: readonly { at: Placement; figure: PersonFigure }[] = (() => {
   return [
     ...cast([...HELPER_SPOTS.food, ...HELPER_SPOTS.drinks], women),
     ...cast([...HELPER_SPOTS.taps, HELPER_SPOTS.beer, HELPER_SPOTS.chicken], men),
-    { at: HELPER_SPOTS.grill, figure: bandHelper("matthiasG") },
-    { at: HELPER_SPOTS.dishes, figure: bandHelper("steffenSax") },
+    { at: HELPER_SPOTS.grill, figure: bandHelper("matthiasG", men[0]) },
+    { at: HELPER_SPOTS.dishes, figure: bandHelper("steffenSax", men[0]) },
   ];
 })();
 
@@ -1764,7 +1766,7 @@ function byLook(
  * their files are there; until then from simple shapes): the guests sitting
  * on the benches as the drawn ones, their hands on the table, a look picked
  * for each seat in turn; the customers and the helpers standing at their
- * places.
+ * places (on the wooden floor higher by it).
  */
 export const FESTIVAL_FIGURE_REPEATS: readonly FigureRepeat[] = (() => {
   const guests = GUEST_LOOKS.map((_, k) => `guest-${k + 1}`);
@@ -1789,13 +1791,13 @@ export const FESTIVAL_FIGURE_REPEATS: readonly FigureRepeat[] = (() => {
         figures.findIndex((figure) => HELPER_CAST.some((c) => c.at === spots[i] && c.figure === figure));
       return byLook(figures, spots, pick, { arms: armPose(drawn(name)), replaces: [name] });
     }),
-  ];
+  ].map((repeat) => ({ ...repeat, at: repeat.at.map(onFloor) }));
 })();
 
 /** Who sits at my register: Ute of the clarinets, in the staff's white top and black trousers. */
 export const FESTIVAL_CASHIER: typeof FESTIVAL_CASHIER_SEAT & { figure: PersonFigure } = {
   ...FESTIVAL_CASHIER_SEAT,
-  figure: bandHelper("uteClarinet"),
+  figure: bandHelper("uteClarinet", HELPER_FIGURES.women[0]),
 };
 
 // ------------------------------------------------------------------ the waiters
@@ -2669,7 +2671,12 @@ export interface WorkerRoute extends Round {
 function seenFrom(q: Vec3, spot: Spot, face: number): Vec3 {
   const x = q.x - spot.x;
   const z = q.z - spot.z;
-  return { x: x * Math.cos(face) - z * Math.sin(face), y: q.y, z: x * Math.sin(face) + z * Math.cos(face) };
+  // (standing on the wooden floor, it is higher by it)
+  return {
+    x: x * Math.cos(face) - z * Math.sin(face),
+    y: q.y - floorRise(spot.x, spot.z),
+    z: x * Math.sin(face) + z * Math.cos(face),
+  };
 }
 
 /**

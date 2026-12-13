@@ -35,6 +35,7 @@ import {
   FESTIVAL_FRYER_BASKET,
   FESTIVAL_GRILL_SAUSAGE,
   FESTIVAL_PARTS,
+  floorRise,
   TABLE_HEIGHT,
 } from "./festival-scene";
 import { copies, group, overlap, part, repeat } from "./festival-test-helpers";
@@ -906,25 +907,30 @@ describe("festival people", () => {
     expect(atGrill.length).toBe(1);
     const [{ figure, at }] = atGrill;
     expect(at.length).toBe(1);
-    expect(figure.file).toBe("matthiasG");
+    // one of the staff like the others (a template's body in their clothes), his own head on it
+    expect(figure.file).toMatch(/^guestMan/);
+    expect(figure.head?.file).toBe("matthiasG");
     const onStage = FESTIVAL_MUSICIANS.find((m) => m.figure.file === "matthiasG")?.figure;
-    expect(figure.dress.Hair).toBe(onStage?.dress.Hair);
-    expect(figure.dress.Frame).toBe(onStage?.dress.Frame);
-    expect(figure.dress.Jacket).toBe("sumupWhite");
+    expect(figure.head?.dress.Hair).toBe(onStage?.dress.Hair);
+    expect(figure.head?.dress.Frame).toBe(onStage?.dress.Frame);
+    expect(figure.dress.Skin).toBe(onStage?.dress.Skin);
+    expect(figure.dress.Shirt).toBe("sumupWhite");
     expect(figure.dress.Pants).toBe("black");
-    // nobody else of the helpers drawn from his file
-    expect(FESTIVAL_FIGURE_REPEATS.filter((r) => r.figure.file === "matthiasG").length).toBe(1);
+    // nobody else of the helpers with his head
+    expect(FESTIVAL_FIGURE_REPEATS.filter((r) => r.figure.head?.file === "matthiasG").length).toBe(1);
   });
 
   it("stands Steffen of the saxophones at the dish trailer, in the staff's clothes, some room before it", () => {
-    const steffen = FESTIVAL_FIGURE_REPEATS.filter((r) => r.figure.file === "steffenSax");
+    const steffen = FESTIVAL_FIGURE_REPEATS.filter((r) => r.figure.head?.file === "steffenSax");
     expect(steffen.length).toBe(1);
     const [{ figure, at }] = steffen;
     expect(at.length).toBe(1);
+    // one of the staff like the others (a template's body in their clothes), his own head on it
+    expect(figure.file).toMatch(/^guestMan/);
     const onStage = FESTIVAL_MUSICIANS.find((m) => m.figure.file === "steffenSax")?.figure;
-    expect(figure.dress.Hair).toBe(onStage?.dress.Hair);
-    expect(figure.dress.Frame).toBe(onStage?.dress.Frame);
-    expect(figure.dress.Jacket).toBe("sumupWhite");
+    expect(figure.head?.dress.Hair).toBe(onStage?.dress.Hair);
+    expect(figure.head?.dress.Frame).toBe(onStage?.dress.Frame);
+    expect(figure.dress.Shirt).toBe("sumupWhite");
     expect(figure.dress.Pants).toBe("black");
     // before the trailer's open side, by the closed dishwasher, facing it, a good step away
     const trailer = group("dish-trailer-body-");
@@ -993,13 +999,14 @@ describe("festival people", () => {
 
   it("seats Ute of the clarinets at my register in the staff's clothes, facing the box, her hands where the drawn ones are", () => {
     const { figure, at, sits, arms, parts } = FESTIVAL_CASHIER;
-    expect(figure.file).toBe("uteClarinet");
-    // as on the stage (her hair), but in the staff's white top and black trousers, not the band's uniform
+    // her head as on the stage (her hair), on one of the staff's women in their white shirt and black trousers
+    expect(figure.file).toMatch(/^guestWoman/);
+    expect(figure.head?.file).toBe("uteClarinet");
     const onStage = FESTIVAL_MUSICIANS.find((m) => m.figure.file === "uteClarinet")?.figure;
-    expect(figure.dress.Hair).toBe(onStage?.dress.Hair);
-    expect(figure.dress.Jacket).toBe("sumupWhite");
-    expect(figure.dress.Vest).toBe("sumupWhite");
-    expect(onStage?.dress.Vest).toBe("vestRed");
+    expect(figure.head?.dress.Hair).toBe(onStage?.dress.Hair);
+    expect(figure.dress.Shirt).toBe("sumupWhite");
+    expect(figure.dress.Pants).toBe("black");
+    expect(figure.dress.Jacket).toBeUndefined();
     // the drawn me: what the file's figure stands in for once it is there
     const drawn = FESTIVAL_PARTS.filter((p) => p.name.startsWith("person-"));
     expect(parts.length).toBe(drawn.length);
@@ -1013,7 +1020,8 @@ describe("festival people", () => {
       z: at.z - q.x * Math.sin(turn) + q.z * Math.cos(turn),
     });
     const seat = partBounds(part("chair-seat"));
-    expect(sits.seat).toBeCloseTo(seat.max.y, 5);
+    // (as seen from her place, which is on the wooden floor with the chair)
+    expect(world({ x: 0, y: sits.seat, z: 0 }).y).toBeCloseTo(seat.max.y, 5);
     expect(at.x).toBeCloseTo((seat.min.x + seat.max.x) / 2, 5);
     // the chair's back behind me
     const back = Math.min(...FESTIVAL_PARTS.filter((p) => /^chair-slat-/.test(p.name)).map((p) => partBounds(p).min.z));
@@ -1030,6 +1038,26 @@ describe("festival people", () => {
     // the elbows out at the sides, below the shoulders
     expect(world(arms[0].elbow).x).toBeGreaterThan(world(arms[0].hand).x - 30);
     for (const arm of arms) expect(world(arm.elbow).y).toBeLessThan(world(arm.hand).y + 40);
+  });
+
+  it("stands the people on the wooden floor on its top: the helpers, I at the register, the cooks' reach from there", () => {
+    const rise = floorRise(0, 0);
+    expect(rise).toBeGreaterThan(0);
+    // the figures from the templates where the drawn ones are
+    for (const { at, replaces } of FESTIVAL_FIGURE_REPEATS) {
+      for (const p of at) expect(p.y, replaces[0]).toBeCloseTo(replaces[0].startsWith("helper") ? rise : 0, 5);
+    }
+    expect(FESTIVAL_CASHIER.at.y).toBeCloseTo(rise, 5);
+    // the cooks stand on it; the tongs' target as seen from the cook standing there
+    const { grill } = WORKER_ROUTES;
+    const stop = grill.moves.find((m) => m.kind === "wait");
+    if (stop?.kind !== "wait") throw new Error("the cook never stands");
+    expect(floorRise(stop.at.x, stop.at.z)).toBeCloseTo(rise, 5);
+    const { tongs } = grill;
+    if (!tongs) throw new Error("the cook's tongs reach nowhere");
+    const { axis } = FESTIVAL_GRILL_SAUSAGE;
+    expect(tongs.y + rise).toBeGreaterThan(axis.y);
+    expect(tongs.y + rise - axis.y).toBeLessThan(5);
   });
 
   it("lets the grill's cook turn a sausage with his tongs now and then, behind the grill", () => {

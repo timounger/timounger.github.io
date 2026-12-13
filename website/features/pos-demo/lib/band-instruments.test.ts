@@ -255,7 +255,8 @@ describe("the band's drawn instruments", () => {
   });
 
   it("gives them their looks: a silver flute, a black clarinet with silver keys, a gold saxophone", () => {
-    expect(draw("flute").every((p) => p.material === "chrome")).toBe(true);
+    // (silver all over, but the holes: the one blown over and those of the open keys)
+    for (const p of draw("flute")) expect(p.material, p.name).toBe(p.name.endsWith("hole") ? "black" : "chrome");
     const clarinet = draw("clarinet");
     expect(partOf("clarinet", "body").material).toBe("black");
     expect(clarinet.filter((p) => p.name.startsWith("i-key-")).length).toBeGreaterThanOrEqual(10);
@@ -264,6 +265,82 @@ describe("the band's drawn instruments", () => {
     expect(partOf("saxophone", "mouthpiece").material).toBe("black");
     expect(partOf("saxophone", "key-1").material).toBe("sumupWhite");
     expect(draw("flute").filter((p) => p.name.startsWith("i-key-")).length).toBeGreaterThanOrEqual(10);
+  });
+
+  it("draws the flute after its photo: lip plate with the blow hole, the barrel's rings, cups with arms to their rod, open keys, the foot's keys", () => {
+    const flute = draw("flute");
+    const named = (start: string): BoxPart[] => flute.filter((p) => p.name.startsWith(`i-${start}`));
+    const along = (p: BoxPart): number => modelBounds([p]).min.x;
+    // from the crown: the lip plate with its hole, the barrel between two rings, the keys, the foot joint's ring
+    const body = modelBounds([partOf("flute", "body")]);
+    const plate = modelBounds([partOf("flute", "lip-plate")]);
+    expect(partOf("flute", "blow-hole").material).toBe("black");
+    expect(plate.max.x - plate.min.x).toBeGreaterThan(2.5);
+    expect(body.max.x - plate.max.x).toBeLessThan(12);
+    expect(named("joint-").length).toBe(3);
+    // ten cups on top (five of them open: a hole in their middle), each on an arm to the rod; two trill keys
+    const cups = flute.filter((p) => /^i-key-\d+$/.test(p.name));
+    expect(cups.length).toBe(10);
+    expect(flute.filter((p) => /^i-key-\d+-hole$/.test(p.name)).length).toBe(5);
+    expect(flute.filter((p) => /^i-key-\d+-arm$/.test(p.name)).length).toBe(cups.length);
+    expect(flute.filter((p) => /^i-trill-\d+$/.test(p.name)).length).toBe(2);
+    const rod = modelBounds([partOf("flute", "rod")]);
+    expect(rod.max.x - rod.min.x).toBeGreaterThan(20);
+    expect(named("rod-post-").length).toBeGreaterThanOrEqual(4);
+    for (const cup of cups) {
+      expect(along(cup)).toBeLessThan(along(partOf("flute", "joint-2")));
+      expect(along(cup)).toBeGreaterThan(along(partOf("flute", "joint-foot")));
+    }
+    // the foot: its keys beyond the joint's ring, with touches and a rod of their own
+    const foot = flute.filter((p) => /^i-foot-key-\d+$/.test(p.name));
+    expect(foot.length).toBe(4);
+    for (const cup of foot) expect(along(cup)).toBeLessThan(along(partOf("flute", "joint-foot")) + 1);
+    expect(named("touch-").length).toBe(4);
+    expect(named("foot-rod").length).toBeGreaterThan(1);
+  });
+
+  it("draws the saxophone after its photo: ligature and cork, the octave key, pearls in cups, pad cups, rods, side and palm keys, guarded low keys, a rolled rim", () => {
+    for (const kind of ["saxophone", "baritoneSax"] as const) {
+      const sax = draw(kind);
+      const count = (pattern: RegExp): number => sax.filter((p) => pattern.test(p.name)).length;
+      expect(partOf(kind, "ligature").material).toBe("brass");
+      expect(count(/^i-ligature-screw-\d$/)).toBe(2);
+      expect(partOf(kind, "cork").material).not.toBe("brass");
+      for (const name of [
+        "octave-key",
+        "octave-pad",
+        "octave-ring",
+        "receiver",
+        "receiver-screw",
+        "brace",
+        "bell-rim",
+      ]) {
+        expect(partOf(kind, name).material, name).toBe("brass");
+      }
+      // eight pearls (five of the upper stack, three of the lower), each in a brass cup wider than it
+      expect(count(/^i-key-\d$/)).toBe(8);
+      for (let k = 1; k <= 8; k++) {
+        const [pearl, cup] = [partOf(kind, `key-${k}`), partOf(kind, `cup-${k}`)];
+        if (pearl.kind !== "tube" || cup.kind !== "tube") throw new Error("a key is a ring");
+        expect(pearl.material).toBe("sumupWhite");
+        expect(cup.material).toBe("brass");
+        expect(cup.radius).toBeGreaterThan(pearl.radius);
+      }
+      expect(count(/^i-pad-\d$/)).toBe(4);
+      expect(count(/^i-rod-\d$/)).toBe(3);
+      expect(count(/^i-palm-\d$/)).toBe(3);
+      expect(count(/^i-side-\d$/)).toBe(3);
+      expect(partOf(kind, "thumb-rest").material).toBe("black");
+      expect(count(/^i-(thumb-hook|strap-ring)$/)).toBe(2);
+      // the low keys' big cups, a wire guard over each
+      expect(count(/^i-low-\d$/)).toBe(3);
+      expect(count(/^i-low-\d-guard$/)).toBe(3);
+      // the rim round the bell's lip, a little wider than it
+      const rim = partOf(kind, "bell-rim");
+      if (rim.kind !== "tube") throw new Error("the rim is a ring");
+      expect(rim.radius).toBeGreaterThan(bell(kind).r);
+      expect(rim.radius - bell(kind).r).toBeLessThan(0.5);
+    }
   });
 
   it("starts each at the mouth", () => {

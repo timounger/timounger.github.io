@@ -1766,7 +1766,7 @@ export function BonPrinterApp({
                     type="button"
                     onClick={handlePrintOrOpen}
                     disabled={actionsDisabled || isManager}
-                    className={`col-span-2 flex items-center justify-center text-3xl font-bold ${cellBorder} ${cellBg} hover:bg-[#f5f9ff] dark:hover:bg-slate-800 ${
+                    className={`col-span-2 flex items-center justify-center text-2xl font-bold ${cellBorder} ${cellBg} hover:bg-[#f5f9ff] dark:hover:bg-slate-800 ${
                       actionsDisabled || isManager ? grey : blue
                     }`}
                     title={order.length === 0 || printed ? "Kassenlade öffnen" : "Wertmarken drucken"}

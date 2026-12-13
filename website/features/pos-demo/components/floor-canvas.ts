@@ -1,6 +1,6 @@
 /**
- * Draws the festival tent's floors onto repeating canvases: the wooden boards
- * laid along the food side and the bar, and the gravel everywhere else. Their
+ * Draws the festival tent's floors onto repeating canvases: the wood of the
+ * floor laid along the food side and the bar, and the gravel everywhere else. Their
  * coordinates are centimeters, like the wood grain's (along the boards across
  * the image).
  *
@@ -10,20 +10,17 @@
 import { seededRandom } from "./wood-grain-canvas";
 
 /**
- * The floor boards (canvas pixels for `cm` centimeters, repeating): `rows`
- * boards across the image, each with its own shade (`shade` either way), a
- * dark `seam` between them, and per board `joints` butt joints along it.
+ * The wood of the floor's slats (canvas pixels for `cm` centimeters,
+ * repeating): its `base` color (weathered: a little greyer than the tables'
+ * wood) with fine `streaks` of grain along it (the slats and the air between
+ * them are parts of the scene, not drawn here).
  */
 const PLANKS = {
   size: 512,
   cm: 120,
   seed: 9,
-  base: { r: 156, g: 114, b: 73 },
-  shade: 14,
-  rows: 8,
-  seam: { color: "#4a3320", width: 2 },
-  joints: 1,
-  streaks: { count: 500, color: "#6e4c2c", alpha: 0.12, length: { min: 30, max: 140 } },
+  base: "rgb(150, 123, 96)",
+  streaks: { count: 500, color: "#66513c", alpha: 0.12, length: { min: 30, max: 140 } },
 };
 
 /**
@@ -55,26 +52,17 @@ function squareCanvas(size: number): { canvas: HTMLCanvasElement; context: Canva
 }
 
 /**
- * Draws the floor boards: boards along the image, each a little lighter or
- * darker, seams between them and a butt joint in each, fine streaks of grain.
+ * Draws the wood of the floor's slats: fine streaks of grain along the image.
  *
  * @returns the canvas and the centimeters it stands for
  */
 export function drawPlanks(): { canvas: HTMLCanvasElement; cm: number } {
-  const { size, cm, seed, base, shade, rows, seam, joints, streaks } = PLANKS;
+  const { size, cm, seed, base, streaks } = PLANKS;
   const { canvas, context } = squareCanvas(size);
   if (!context) return { canvas, cm };
   const random = seededRandom(seed);
-  const board = size / rows;
-  for (let row = 0; row < rows; row++) {
-    const top = row * board;
-    const d = (random() * 2 - 1) * shade;
-    context.fillStyle = `rgb(${base.r + d}, ${base.g + d}, ${base.b + d})`;
-    context.fillRect(0, top, size, board);
-    context.fillStyle = seam.color;
-    context.fillRect(0, top, size, seam.width);
-    for (let j = 0; j < joints; j++) context.fillRect(random() * size, top, seam.width, board);
-  }
+  context.fillStyle = base;
+  context.fillRect(0, 0, size, size);
   context.strokeStyle = streaks.color;
   context.globalAlpha = streaks.alpha;
   context.lineWidth = 1;

@@ -14,11 +14,12 @@ import { FESTIVAL_WALK_START } from "../lib/festival-scene";
 import { festivalWalkWorld, WALKER } from "../lib/festival-walk";
 
 /**
- * How the view follows: `look` radians for each pixel the mouse moves, up and
- * down as far as `pitch`; the eyes follow a step up or down at `settle` (a
+ * How the view follows: `look` radians for each pixel the mouse moves
+ * (`touchLook` for each pixel a finger moves: a finger's way across a small
+ * screen is short), up and down as far as `pitch`; the eyes follow a step up or down at `settle` (a
  * second); a frame counts as `frame` seconds at most (after a pause).
  */
-const VIEW = { look: 0.0025, pitch: 1.45, settle: 12, frame: 0.1 };
+const VIEW = { look: 0.0025, touchLook: 0.007, pitch: 1.45, settle: 12, frame: 0.1 };
 
 /** The keys: which way each moves (forward, to the right) or turns (to the left). */
 const KEYS: Record<string, { forward?: number; right?: number; turn?: number }> = {
@@ -172,8 +173,9 @@ export function createWalkControls(
     if (caught()) moved = { x: event.movementX, y: event.movementY };
     else if (last) moved = { x: event.clientX - last.x, y: event.clientY - last.y };
     if (last) looking.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    yaw -= moved.x * VIEW.look;
-    pitch = Math.min(Math.max(pitch - moved.y * VIEW.look, -VIEW.pitch), VIEW.pitch);
+    const look = event.pointerType === "touch" ? VIEW.touchLook : VIEW.look;
+    yaw -= moved.x * look;
+    pitch = Math.min(Math.max(pitch - moved.y * look, -VIEW.pitch), VIEW.pitch);
   };
   /**
    * Shows the stick on a touch screen, or takes it away.

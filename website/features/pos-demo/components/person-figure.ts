@@ -90,18 +90,21 @@ export function rigFigure(
  * @param gltf - the loaded file (shared)
  * @param figure - which and how dressed
  * @param materials - the scene's materials
+ * @param head - the loaded file of the head it wears instead of its own (see `PersonFigure.head`)
  * @returns the copy, its scale, its clips and its bones by name
  */
 function dressed(
   gltf: GLTF,
   figure: PersonFigure,
   materials: Record<BoxMaterial, THREE.Material>,
+  head?: GLTF,
 ): {
   root: THREE.Object3D;
   scale: number;
   clip: (name: string) => THREE.AnimationClip;
   bones: (names: readonly string[]) => THREE.Bone[];
 } {
+  neatCollar(gltf);
   build(gltf, figure.file);
   const root = cloneSkinned(gltf.scene);
   const scale = PERSON.height[figure.file] / PERSON.top[figure.file];
@@ -116,7 +119,7 @@ function dressed(
     // skinned: its bounds do not follow the bones
     o.frustumCulled = false;
   });
-  if (figure.trousersToWaist) trousersToWaist(root, materials[figure.dress.Pants ?? "black"]);
+  if (figure.head && head) putHeadOn(root, head, figure.head.dress, materials);
   return {
     root,
     scale,
@@ -135,63 +138,292 @@ function dressed(
 }
 
 /**
- * Draws a figure's trousers up to its waist: what it wears over them below
- * the waist (a jacket's skirt, the vest's and the shirt's hem) is taken out
- * of those parts and drawn in the trousers' material instead; the sleeves
- * stay as they are.
+ * Puts another file's head on a figure: the figure's own head (all that its
+ * head's bone alone moves: face, hair, glasses) is taken off, the other
+ * file's set in its place, moved by the figure's head bone.
  *
- * @param root - the figure (still in its file's resting pose)
- * @param pants - the trousers' material
+ * @param root - the figure
+ * @param from - the loaded file the head is taken from (shared, left as it is)
+ * @param dress - the scene's material for each of that file's materials (by name)
+ * @param materials - the scene's materials
  */
-function trousersToWaist(root: THREE.Object3D, pants: THREE.Material): void {
-  root.updateMatrixWorld(true);
-  const bone = root.getObjectByName(PERSON.bones.apron.waist);
-  if (!bone) throw new Error(`no ${PERSON.bones.apron.waist}`);
-  const waist = bone.getWorldPosition(new THREE.Vector3()).y;
-  const tops: THREE.SkinnedMesh[] = [];
+function putHeadOn(
+  root: THREE.Object3D,
+  from: GLTF,
+  dress: Readonly<Record<string, BoxMaterial>>,
+  materials: Record<BoxMaterial, THREE.Material>,
+): void {
+  const body = skinnedOf(root);
+  for (const part of body) {
+    const kept = trianglesOf(part).filter((corners) => !isHead(part, corners));
+    part.geometry = part.geometry.clone();
+    part.geometry.setIndex(kept.flat());
+    if (kept.length === 0) part.removeFromParent();
+  }
+  from.scene.updateMatrixWorld(true);
+  const [onto] = body;
+  const neck = headBone(onto);
+  for (const part of skinnedOf(from.scene)) {
+    const taken = trianglesOf(part).filter((corners) => isHead(part, corners));
+    if (taken.length === 0) continue;
+    // from where the other file draws its head to where this figure's is drawn (both before the bones move them)
+    const across = onto.bindMatrixInverse
+      .clone()
+      .multiply(onto.skeleton.boneInverses[neck].clone().invert())
+      .multiply(part.skeleton.boneInverses[headBone(part)])
+      .multiply(part.bindMatrix);
+    const turned = new THREE.Matrix3().getNormalMatrix(across);
+    const points = [...new Set(taken.flat())];
+    const place = new Map(points.map((i, k) => [i, k]));
+    const position = new Float32Array(points.length * ITEM_SIZE.xyz);
+    const normal = new Float32Array(points.length * ITEM_SIZE.xyz);
+    const skinIndex = new Uint16Array(points.length * ITEM_SIZE.four);
+    const skinWeight = new Float32Array(points.length * ITEM_SIZE.four);
+    const p = new THREE.Vector3();
+    points.forEach((i, k) => {
+      p.fromBufferAttribute(part.geometry.getAttribute("position"), i)
+        .applyMatrix4(across)
+        .toArray(position, k * ITEM_SIZE.xyz);
+      p.fromBufferAttribute(part.geometry.getAttribute("normal"), i)
+        .applyMatrix3(turned)
+        .normalize()
+        .toArray(normal, k * ITEM_SIZE.xyz);
+      // the head's bone alone moves it
+      skinIndex[k * ITEM_SIZE.four] = neck;
+      skinWeight[k * ITEM_SIZE.four] = 1;
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(position, ITEM_SIZE.xyz));
+    geometry.setAttribute("normal", new THREE.BufferAttribute(normal, ITEM_SIZE.xyz));
+    geometry.setAttribute("skinIndex", new THREE.BufferAttribute(skinIndex, ITEM_SIZE.four));
+    geometry.setAttribute("skinWeight", new THREE.BufferAttribute(skinWeight, ITEM_SIZE.four));
+    geometry.setIndex(taken.flat().map((i) => place.get(i) ?? 0));
+    const name = ([part.material].flat() as THREE.Material[])[0].name;
+    const worn = new THREE.SkinnedMesh(geometry, materials[dress[name] ?? "black"]);
+    worn.position.copy(onto.position);
+    worn.quaternion.copy(onto.quaternion);
+    worn.scale.copy(onto.scale);
+    worn.castShadow = true;
+    worn.frustumCulled = false;
+    worn.userData.part = name;
+    onto.parent?.add(worn);
+    worn.bind(onto.skeleton, onto.bindMatrix);
+  }
+}
+
+/**
+ * A figure's skinned parts.
+ *
+ * @param root - the figure
+ * @returns the parts
+ */
+function skinnedOf(root: THREE.Object3D): THREE.SkinnedMesh[] {
+  const parts: THREE.SkinnedMesh[] = [];
   root.traverse((o) => {
-    if (o instanceof THREE.SkinnedMesh && PERSON.overTrousers.includes(o.userData.part)) tops.push(o);
+    if (o instanceof THREE.SkinnedMesh) parts.push(o);
   });
-  const p = new THREE.Vector3();
-  for (const top of tops) {
-    const { geometry } = top;
-    const position = geometry.getAttribute("position");
-    const { skinIndex, skinWeight } = geometry.attributes;
-    // mainly moved by an arm
-    const onArm = (i: number): boolean => {
-      let main = 0;
-      for (let j = 1; j < ITEM_SIZE.four; j++) {
-        if (skinWeight.getComponent(i, j) > skinWeight.getComponent(i, main)) main = j;
-      }
-      return PERSON.armBones.test(top.skeleton.bones[skinIndex.getComponent(i, main)].name);
+  return parts;
+}
+
+/**
+ * A part's triangles.
+ *
+ * @param part - the part
+ * @returns each triangle's corners (its points' numbers)
+ */
+function trianglesOf(part: THREE.SkinnedMesh): number[][] {
+  const index = part.geometry.getIndex();
+  const count = index ? index.count : part.geometry.getAttribute("position").count;
+  const corner = (k: number): number => (index ? index.getX(k) : k);
+  return Array.from({ length: count / ITEM_SIZE.xyz }, (_, t) => [
+    corner(t * ITEM_SIZE.xyz),
+    corner(t * ITEM_SIZE.xyz + 1),
+    corner(t * ITEM_SIZE.xyz + 2),
+  ]);
+}
+
+/**
+ * Whether a triangle is the head's: the head's bone moves each of its corners most.
+ *
+ * @param part - the part the triangle is of
+ * @param corners - the triangle's corners
+ * @returns whether it is
+ */
+function isHead(part: THREE.SkinnedMesh, corners: readonly number[]): boolean {
+  return corners.every((i) => PERSON.headBones.test(mainBone(part, i)));
+}
+
+/**
+ * Which of a part's bones the head's is.
+ *
+ * @param part - the part
+ * @returns the bone's number in the part's skeleton
+ */
+function headBone(part: THREE.SkinnedMesh): number {
+  const k = part.skeleton.bones.findIndex((bone) => bone.name === PERSON.bones.head);
+  if (k < 0) throw new Error(`no ${PERSON.bones.head}`);
+  return k;
+}
+
+/**
+ * The bone that moves a point of a part most.
+ *
+ * @param part - the part
+ * @param i - which of its points
+ * @returns the bone's name
+ */
+function mainBone(part: THREE.SkinnedMesh, i: number): string {
+  const { skinIndex, skinWeight } = part.geometry.attributes;
+  let main = 0;
+  for (let j = 1; j < ITEM_SIZE.four; j++) {
+    if (skinWeight.getComponent(i, j) > skinWeight.getComponent(i, main)) main = j;
+  }
+  return part.skeleton.bones[skinIndex.getComponent(i, main)].name;
+}
+
+/** The loaded files whose collar is already neat. */
+const NEAT = new WeakSet<GLTF>();
+
+/**
+ * Makes a uniform's collar neat, once (a file without a vest has none): the
+ * neck's lower rim, which the file lets stand out over the collar in jags,
+ * drawn in under it; the shirt's collar, which the file lets the vest stick
+ * through, brought forward before it (the cords on it with it); the
+ * jacket's collar, which the file lets the neck come through in jags, a
+ * little looser round it, and the jags of its own rim there cut down.
+ *
+ * @param gltf - the loaded file (changed)
+ */
+function neatCollar(gltf: GLTF): void {
+  const parts = new Map(
+    skinnedOf(gltf.scene).map((part) => [([part.material].flat() as THREE.Material[])[0].name, part]),
+  );
+  const { collar } = PERSON;
+  const neck = parts.get(collar.neck);
+  const shirt = parts.get(collar.shirt);
+  if (neck && shirt && parts.has(collar.vest) && !NEAT.has(gltf)) {
+    NEAT.add(gltf);
+    const position = neck.geometry.getAttribute("position");
+    const pointsOfPart = (part: THREE.SkinnedMesh): number[] => [...new Set(trianglesOf(part).flat())];
+    // (the points as the file's scene stands them up: upright along y, facing +z)
+    gltf.scene.updateMatrixWorld(true);
+    const back = neck.matrixWorld.clone().invert();
+    const at = (i: number): THREE.Vector3 =>
+      new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(neck.matrixWorld);
+    const put = (i: number, p: THREE.Vector3): void => {
+      p.applyMatrix4(back);
+      position.setXYZ(i, p.x, p.y, p.z);
     };
-    const below = (i: number): boolean => p.fromBufferAttribute(position, i).applyMatrix4(top.matrixWorld).y < waist;
-    const index = geometry.getIndex();
-    const order = index ? Array.from(index.array) : Array.from({ length: position.count }, (_, i) => i);
-    const upper: number[] = [];
-    const lower: number[] = [];
-    for (let k = 0; k < order.length; k += ITEM_SIZE.xyz) {
-      const corners = order.slice(k, k + ITEM_SIZE.xyz);
-      (corners.some(below) && !corners.some(onArm) ? lower : upper).push(...corners);
+    // the neck's rim: the skin the trunk's bones move
+    const trunk: readonly string[] = PERSON_BUILD.bones.trunk;
+    const rim = pointsOfPart(neck).filter((i) => trunk.includes(mainBone(neck, i)));
+    const middle = rim.reduce((sum, i) => sum.add(at(i)), new THREE.Vector3()).divideScalar(Math.max(rim.length, 1));
+    // (how far a point is from the upright line through the rim's middle)
+    const out = (p: THREE.Vector3): number => Math.hypot(p.x - middle.x, p.z - middle.z);
+    const wide = rim.reduce((sum, i) => sum + out(at(i)), 0) / Math.max(rim.length, 1);
+    const widened = (p: THREE.Vector3, by: number): THREE.Vector3 =>
+      p.set(middle.x + (p.x - middle.x) * by, p.y, middle.z + (p.z - middle.z) * by);
+    for (const i of rim) put(i, widened(at(i), collar.tuck));
+    // the jacket's collar a little looser round the neck (from the rim's height up, more the higher): the neck
+    // does not come through it in jags
+    const jacket = parts.get(collar.jacket);
+    const atNeck = (p: THREE.Vector3): number =>
+      out(p) < collar.reach * wide ? THREE.MathUtils.clamp((p.y - middle.y) / (collar.fade * wide) + 1, 0, 1) : 0;
+    for (const i of jacket ? pointsOfPart(jacket) : []) {
+      const p = at(i);
+      if (atNeck(p) > 0) put(i, widened(p, 1 + (collar.loose - 1) * atNeck(p)));
     }
-    const part = (corners: number[]): THREE.BufferGeometry => {
-      const cut = geometry.clone();
-      cut.setIndex(corners);
-      return cut;
-    };
-    if (lower.length > 0 && top.parent) {
-      const worn = new THREE.SkinnedMesh(part(lower), pants);
-      worn.position.copy(top.position);
-      worn.quaternion.copy(top.quaternion);
-      worn.scale.copy(top.scale);
-      worn.castShadow = true;
-      worn.frustumCulled = false;
-      worn.userData.part = "Pants";
-      top.parent.add(worn);
-      worn.bind(top.skeleton, top.bindMatrix);
-      top.geometry = part(upper);
+    // and its rim there evened out: a point standing up over those beside it along the rim comes down to them
+    const edge = jacket ? openEdges(jacket) : new Map<number, number[]>();
+    const height = new Map([...edge.keys()].filter((i) => atNeck(at(i)) > 0).map((i) => [i, at(i).y]));
+    for (let pass = 0; pass < collar.passes; pass++) {
+      const before = new Map(height);
+      for (const [i, y] of before) {
+        const beside = (edge.get(i) ?? []).map((k) => before.get(k) ?? y);
+        height.set(i, Math.min(y, mean(beside)));
+      }
+    }
+    // (a point the file holds more than once: each of them)
+    const twins = jacket ? twinsOf(jacket) : new Map<number, number[]>();
+    for (const [i, y] of height) {
+      for (const k of twins.get(i) ?? []) put(k, at(k).setY(y));
+    }
+    // the shirt's collar before the vest, what lies on it (the cords, their clasp) with it: as far down as the
+    // collar reaches, less and less below it (the cords' ends at the belly stay where they are)
+    const outline = new THREE.Box3().setFromPoints(pointsOfPart(shirt).map(at));
+    const tall = outline.max.y - outline.min.y;
+    for (const name of [collar.shirt, ...collar.onShirt]) {
+      const part = parts.get(name);
+      for (const i of part ? pointsOfPart(part) : []) {
+        const p = at(i);
+        const share = THREE.MathUtils.clamp((p.y - outline.min.y) / (collar.fade * tall) + 1, 0, 1);
+        put(i, p.setZ(p.z + collar.lift * tall * share));
+      }
+    }
+    position.needsUpdate = true;
+  }
+}
+
+/**
+ * The points of a part the file holds more than once (at the same place, for a seam in its shading).
+ *
+ * @param part - the part
+ * @returns for the first of each such points: all of them (itself too)
+ */
+function twinsOf(part: THREE.SkinnedMesh): Map<number, number[]> {
+  const position = part.geometry.getAttribute("position");
+  const first = new Map<string, number>();
+  const twins = new Map<number, number[]>();
+  for (const i of new Set(trianglesOf(part).flat())) {
+    const place = `${position.getX(i)},${position.getY(i)},${position.getZ(i)}`;
+    const one = first.get(place) ?? i;
+    first.set(place, one);
+    twins.set(one, [...(twins.get(one) ?? []), i]);
+  }
+  return twins;
+}
+
+/**
+ * A part's open edges (its rims: the edges only one triangle has), by their
+ * points (of points the file holds more than once, the first).
+ *
+ * @param part - the part
+ * @returns for each point on a rim: the points beside it along the rim
+ */
+function openEdges(part: THREE.SkinnedMesh): Map<number, number[]> {
+  const one = new Map<number, number>();
+  for (const [first, all] of twinsOf(part)) for (const i of all) one.set(i, first);
+  const count = new Map<string, number>();
+  for (const corners of trianglesOf(part)) {
+    const [a, b, c] = corners.map((i) => one.get(i) ?? i);
+    for (const [from, to] of [
+      [a, b],
+      [b, c],
+      [c, a],
+    ]) {
+      const edge = `${Math.min(from, to)}-${Math.max(from, to)}`;
+      count.set(edge, (count.get(edge) ?? 0) + 1);
     }
   }
+  const beside = new Map<number, number[]>();
+  for (const [edge, times] of count) {
+    const [from, to] = edge.split("-").map(Number);
+    if (times === 1 && from !== to) {
+      beside.set(from, [...(beside.get(from) ?? []), to]);
+      beside.set(to, [...(beside.get(to) ?? []), from]);
+    }
+  }
+  return beside;
+}
+
+/**
+ * The mean of some numbers.
+ *
+ * @param values - the numbers
+ * @returns their mean
+ */
+function mean(values: readonly number[]): number {
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
 /** The loaded files already built as their people (each file is one person's). */
@@ -304,6 +536,7 @@ export interface PlayerRig {
  * @param figure - which and how dressed
  * @param place - where it sits or stands and how it holds what it plays
  * @param materials - the scene's materials
+ * @param head - the loaded file of the head it wears instead of its own (see `PersonFigure.head`)
  * @returns the figure and how far the instrument is to be moved
  */
 export function placeFigure(
@@ -311,8 +544,9 @@ export function placeFigure(
   figure: PersonFigure,
   place: PlayerPlace,
   materials: Record<BoxMaterial, THREE.Material>,
+  head?: GLTF,
 ): PlayerRig {
-  const { root, clip, bones } = dressed(gltf, figure, materials);
+  const { root, clip, bones } = dressed(gltf, figure, materials, head);
   const { sit } = PERSON;
   const mixer = new THREE.AnimationMixer(root);
   const action = mixer.clipAction(clip(place.sits ? PERSON.clips.sit : PERSON.clips.idle));
