@@ -38,4 +38,24 @@ describe("displayStandsInside", () => {
     expect(displayStandsInside(false, true)).toBe(true);
     expect(displayStandsInside(true, true)).toBe(true);
   });
+  it("opens the kitchen printer's paper cover on its own, the cash box's printer staying as it is", () => {
+    const opened = nextOpen({ ...ALL_CLOSED, holder: true }, "kitchenPrinter");
+    expect(opened.kitchenPrinter).toBe(true);
+    expect(opened.printer).toBe(false);
+    expect(nextOpen(opened, "kitchenPrinter").kitchenPrinter).toBe(false);
+  });
+
+  it("takes the kitchen printer's lid off and puts it back on, whatever else is open", () => {
+    const off = nextOpen({ ...ALL_CLOSED, lid: true }, "kitchenLid");
+    expect(off.kitchenLid).toBe(true);
+    expect(off.lid).toBe(true);
+    expect(nextOpen(off, "kitchenLid").kitchenLid).toBe(false);
+  });
+
+  it("takes the card terminal out of its cradle and puts it back, whatever else is open", () => {
+    const out = nextOpen({ ...ALL_CLOSED, drawer: true }, "terminal");
+    expect(out.terminal).toBe(true);
+    expect(out.drawer).toBe(true);
+    expect(nextOpen(out, "terminal").terminal).toBe(false);
+  });
 });

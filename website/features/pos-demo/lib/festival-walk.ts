@@ -7,12 +7,14 @@
  * @module
  */
 import { partBounds, type Bounds, type BoxPart, type Vec3 } from "./box-model";
+import { carBounds, FESTIVAL_CARS } from "./festival-cars";
 import { FESTIVAL_PEOPLE_REPEATS } from "./festival-people";
 import {
   FESTIVAL_FLOOR,
   FESTIVAL_HOME,
   FESTIVAL_OUTSIDE_PARTS,
   FESTIVAL_PARTS,
+  FESTIVAL_PLAY,
   FESTIVAL_REPEATS,
   type Placement,
 } from "./festival-scene";
@@ -126,8 +128,8 @@ function placed(b: Bounds, at: Placement): Bounds {
 /**
  * Everything solid in and round the festival tent, as boxes: the scene's
  * parts, the copies of what is set up many times, the senior citizens' home
- * standing aslant, the people sitting and
- * standing (not those walking about); without what is over a walker's head.
+ * and the wobble bridge standing aslant, the parked cars, the people sitting
+ * and standing (not those walking about); without what is over a walker's head.
  *
  * @returns the boxes
  */
@@ -137,8 +139,12 @@ export function festivalSolids(): Bounds[] {
     const own = repeat.parts.flatMap(solidsOf);
     return repeat.at.flatMap((at) => own.map((b) => placed(b, at)));
   });
-  const home = FESTIVAL_HOME.parts.flatMap(solidsOf).map((b) => placed(b, FESTIVAL_HOME.at));
-  return [...single, ...copies, ...home].filter((b) => b.min.y < FESTIVAL_FLOOR + WALKER.clear);
+  const home = [FESTIVAL_HOME, FESTIVAL_PLAY].flatMap((turned) =>
+    turned.parts.flatMap(solidsOf).map((b) => placed(b, turned.at)),
+  );
+  return [...single, ...copies, ...home, ...FESTIVAL_CARS.map(carBounds)].filter(
+    (b) => b.min.y < FESTIVAL_FLOOR + WALKER.clear,
+  );
 }
 
 /**

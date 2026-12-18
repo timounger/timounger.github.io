@@ -130,6 +130,10 @@
   "lidCloseAction": "Deckel schließen",
   "cableStowAction": "Stromkabel aufräumen",
   "cableTakeOutAction": "Stromkabel herausnehmen",
+  "terminalTakeOutAction": "Kartenterminal herausnehmen",
+  "terminalPutBackAction": "Kartenterminal einsetzen",
+  "kitchenLidOffAction": "Deckel vom Küchendrucker abnehmen",
+  "kitchenLidOnAction": "Deckel auf den Küchendrucker legen",
   "holderStowAction": "Drucker einräumen",
   "holderTakeOutAction": "Drucker herausnehmen"
 }

@@ -13,6 +13,7 @@
 
 import {
   BOX_PARTS,
+  KITCHEN_PRINTER_PARTS,
   MAINS,
   modelBounds,
   partBounds,
@@ -7831,6 +7832,24 @@ export const FESTIVAL_PARTS: readonly BoxPart[] = [
   ...mixingDesk(),
 ];
 
+/**
+ * How far the kitchen printer's box is moved in the tent from where it stands
+ * beside the cash box: onto the chicken's counter, exactly in the middle of
+ * its tables together (over the joint between them), across and from back to
+ * front; its front towards those serving - the receipts come out towards them.
+ */
+export const FESTIVAL_KITCHEN_PRINTER: Vec3 = (() => {
+  const tarp = FESTIVAL_PARTS.find((p) => p.name === "counter-tarp-chicken-top");
+  if (!tarp) throw new Error("no tarp on the chicken's counter");
+  const top = partBounds(tarp);
+  const box = modelBounds(KITCHEN_PRINTER_PARTS.filter((p) => p.printer !== "open"));
+  return {
+    x: (top.min.x + top.max.x) / 2 - (box.min.x + box.max.x) / 2,
+    y: top.max.y - FESTIVAL_BOX_RISE,
+    z: (top.min.z + top.max.z) / 2 - (box.min.z + box.max.z) / 2,
+  };
+})();
+
 /** Parts set up many times alike (the 3D view draws each once and repeats it). */
 export interface FestivalRepeat {
   /** What it is. */
@@ -8106,6 +8125,11 @@ export const FESTIVAL_REPEATS: readonly FestivalRepeat[] = (() => {
  * coupling);
  * on the green strip before the tent's kitchen end, at its corner by the way in to the car park, a tree
  * (`entryTree`: its `trunk` and `crown`, `in` from the street beside the tent, in the middle of the strip);
+ * by the tree (`entryPower`, as in the photo, each `in` from the street beside the tent and `z` off the strip's
+ * middle): right at the tent's corner a car `charger` (a grey post `w` square and `h` high, on it a yellow box
+ * `w` × `h` × `d` with a dark `screen`), about at the middle of the tent's width a grey network `cabinet` (`w`
+ * along the street, `d` × `h`, on a `plinth` this high) and, a little apart behind it, the transformer `house`
+ * (`w` × `d` × `h`, a `cap` this high and `out` over it);
  * before the left entrance a site trailer (`siteTrailer`: `gap` from the
  * wall, dark brown, `l` long along it, `w` wide, its body `h` high with an arched roof
  * `arch` high, clad with upright `board`s (`w` wide, `t` thick, a `gap` between two),
@@ -8115,8 +8139,23 @@ export const FESTIVAL_REPEATS: readonly FestivalRepeat[] = (() => {
  * treads `w` wide, `d` deep and `t` thick, reaching `run` out, on two `stringer`s);
  * no stovepipe);
  * on the right, straight from its wall, plain tarmac along the tent, no road but
- * the way into the car park (`driveway`: `w` wide, coming in from `beyond`
- * the stage's end and ending at the kitchen's, but for the street beside the
+ * the way into the car park (`driveway`: `w` wide, ending at the kitchen's end and, beyond the stage's, at
+ * the car park's far end - `parkEnd`, as in the photo: across the lane and the bays there a paved `strip` this
+ * deep, on it at the lane's end a square stone `trough` (`s` square, `h` high, `in` from the lane's edge
+ * towards the tent, `off` the lane's end, a `shrub` in it) and at the bays' end a plant `bed` (`w` wide, `h`
+ * over the paving, `rocks` and a grass `tuft` in it, each `x` and `z` from its corner), at the car park's end
+ * steel bicycle `racks` (`count` of them `apart`, the first `in` from the lane; each `l` long and `h` high,
+ * of tubes `r` round, a rail at `mid`), beside them a terracotta `pot` (`r` round at its rim, `foot` at its
+ * foot, `h` high, `in` from the strip's end) and a street `lamp` (its pole `r` round and `h` high, `in` from
+ * the strip's end and `off` the bays, an `arm` this long towards the lane, its head `w` × `t` × `d`);
+ * behind the strip the tarmac runs across, a `road` this wide, and turns away
+ * from the tent there: on in the lane's line and width to the ground's far end and `past` it (not up to the senior
+ * citizens' home); along it towards the meadow gravel `bays` (`count` of them, `w` deep, beginning `off` the
+ * bend) and in the meadow's corner a wooden wobble bridge to `play` on (as in the photo: `in` from the bays
+ * and `off` the tarmac, turned by `turn` - aslant to the road -, two `deck`s `w` × `d`, `h` high and `t` thick on `leg`s this thick, `apart`; at each
+ * deck's inner edge two `post`s `s` square and `h` high, a `beam` this high between each pair across the gap,
+ * `up` this far, and hanging from the beams on chains `slats` - `count`, each `w` × `t`, `l` long, `up` over
+ * the ground) -, but for the street beside the
  * tent, which runs on out to the street across; the lane by the car park has
  * no way out there), joined to it the `carPark` (`w` deep, `d` long, its `lines` `every`
  * apart and `l` long from the driveway) with
@@ -8161,8 +8200,9 @@ export const FESTIVAL_REPEATS: readonly FestivalRepeat[] = (() => {
  * with its pavements over the
  * stream, which runs on beyond it, by a `bridge`: a concrete `deck` this thick
  * under the tarmac, reaching `over` the banks' edges at both ends, and along
- * both its edges a steel `railing` (`h` high with a `mid` rail, `r` round, its
- * posts at most `every` apart, `in` from the pavements' outer edges); beyond the
+ * both its edges a blue steel `railing` (as in the photo: `h` high, a top rail and a `low` one this far over
+ * the paving, `r` round, between them upright `bars` - each `r` round, at most `every` apart -, its `post`s
+ * this thick, square, at most `every` apart, `in` from the pavements' outer edges); beyond the
  * bridge, on the stream's far bank across the street from the tent, the fire
  * station (`fireStation`, as in the photo, its front towards the street): a
  * flat-roofed block `w` wide and `d` deep, `fromStream` from the bank's edge,
@@ -8326,6 +8366,18 @@ const OUTSIDE = {
     seam: { w: 1.5, t: 1, in: 10 },
   },
   entryTree: { in: 160, trunk: { r: 14, h: 260 }, crown: { r: 180, h: 420 } },
+  entryPower: {
+    charger: {
+      in: 80,
+      z: -165,
+      post: { w: 14, h: 100 },
+      box: { w: 34, h: 50, d: 20 },
+      screen: { w: 14, h: 22, t: 0.5, up: 18 },
+    },
+    cabinet: { in: 900, z: 0, w: 150, d: 45, h: 120, plinth: 15 },
+    house: { in: 1045, z: 0, w: 250, d: 200, h: 190, cap: { h: 10, out: 6 } },
+  },
+  pad: { l: 750, h: 0.2 },
   beerTrailer: {
     gap: 110,
     l: 760,
@@ -8376,7 +8428,11 @@ const OUTSIDE = {
     steps: 24,
   },
   street: { gap: 650, w: 700, h: 0.5, dash: { l: 300, every: 600, w: 12, h: 0.1 }, walk: 200 },
-  bridge: { deck: 40, over: 150, railing: { h: 100, mid: 50, r: 2.5, every: 150, in: 10 } },
+  bridge: {
+    deck: 40,
+    over: 150,
+    railing: { h: 100, low: 12, r: 2.5, every: 200, in: 10, post: 6, bars: { r: 0.8, every: 12 } },
+  },
   fireStation: {
     w: 1450,
     d: 830,
@@ -8531,7 +8587,38 @@ const OUTSIDE = {
     end: { w: 130, h: 150, up: 90, t: 4 },
     roof: { h: 30, out: 30 },
   },
-  driveway: { w: 2080, h: 0.4, beyond: 3000 },
+  driveway: { w: 2080, h: 0.4 },
+  parkEnd: {
+    strip: 300,
+    road: 600,
+    trough: { s: 110, h: 55, in: 150, off: 70, shrub: { r: 65, h: 130 } },
+    bed: {
+      w: 600,
+      h: 3,
+      rocks: [
+        { x: 120, z: 90, r: 45, h: 50 },
+        { x: 470, z: 210, r: 35, h: 35 },
+      ],
+      tuft: { x: 300, z: 150, r: 40, h: 70 },
+    },
+    racks: { count: 3, apart: 110, in: 60, l: 60, h: 85, r: 2.5, mid: 45 },
+    pot: { r: 62, foot: 40, h: 80, in: 75, rim: 8, soil: 6 },
+    lamp: { r: 6, h: 800, in: 22, off: 25, arm: 90, head: { w: 60, t: 8, d: 24 } },
+    past: 200,
+    bays: { w: 500, count: 5, off: 150 },
+    play: {
+      in: 450,
+      off: 380,
+      turn: 1.22,
+      apart: 330,
+      deck: { w: 150, d: 120, h: 40, t: 6 },
+      leg: 10,
+      post: { s: 12, h: 150 },
+      beam: { h: 12, up: 125 },
+      slats: { count: 7, w: 12, t: 5, l: 90, up: 30 },
+      chain: 0.6,
+    },
+  },
   carPark: { w: 450, from: -270, to: 4000, h: 0.6, lines: { every: 250, l: 430, w: 10, h: 0.1, from: 0 } },
   embankment: { gap: 200, h: 100, slope: 30, reach: 3000 },
   bays: {
@@ -9502,9 +9589,9 @@ function streetBridge(): BoxPart[] {
   const bar = (name: string, x: number, y: number, z: number, length: number, axis: "x" | "y"): BoxPart => ({
     kind: "cylinder",
     name,
-    material: "stainless",
+    material: "railingBlue",
     axis,
-    radius: railing.r,
+    radius: axis === "x" ? railing.r : railing.bars.r,
     length,
     position: { x, y, z },
   });
@@ -9520,16 +9607,26 @@ function streetBridge(): BoxPart[] {
       const name = `outside-bridge-railing-${k + 1}`;
       const fields = Math.ceil((edge.to - edge.from) / railing.every);
       const middle = (edge.from + edge.to) / 2;
+      const bars = Math.ceil((edge.to - edge.from) / railing.bars.every);
       return [
         bar(`${name}-top`, middle, top + railing.h, edge.z, edge.to - edge.from, "x"),
-        bar(`${name}-mid`, middle, top + railing.mid, edge.z, edge.to - edge.from, "x"),
+        bar(`${name}-low`, middle, top + railing.low, edge.z, edge.to - edge.from, "x"),
         ...Array.from({ length: fields + 1 }, (_, i) =>
-          bar(
+          block(
             `${name}-post-${i + 1}`,
-            edge.from + (i * (edge.to - edge.from)) / fields,
-            top + railing.h / 2,
+            "railingBlue",
+            { x: edge.from + (i * (edge.to - edge.from)) / fields, y: top + railing.h / 2, z: edge.z },
+            { w: railing.post, h: railing.h, d: railing.post },
+          ),
+        ),
+        // the upright bars between the two rails
+        ...Array.from({ length: bars - 1 }, (_, i) =>
+          bar(
+            `${name}-bar-${i + 1}`,
+            edge.from + ((i + 1) * (edge.to - edge.from)) / bars,
+            top + (railing.low + railing.h) / 2,
             edge.z,
-            railing.h,
+            railing.h - railing.low,
             "y",
           ),
         ),
@@ -10530,6 +10627,172 @@ export const FESTIVAL_HOME: { parts: readonly BoxPart[]; at: Placement } = (() =
   };
 })();
 
+/**
+ * The wooden wobble bridge in the meadow's corner by the gravel bays (see
+ * `OUTSIDE.parkEnd.play`, as in the photo): two decks on legs, two posts at
+ * each deck's inner edge, a beam from post to post across the gap on each
+ * side, and the slats hanging from the beams on chains. Round the middle
+ * between its decks, the bridge along x (see {@link FESTIVAL_PLAY}).
+ *
+ * @returns its parts
+ */
+function wobbleBridge(): BoxPart[] {
+  const at = { x: 0, z: 0 };
+  const { apart, deck, leg, post: pole, beam, slats, chain } = OUTSIDE.parkEnd.play;
+  const name = (part: string): string => `outside-play-${part}`;
+  const sides = [-1, 1];
+  const edge = (way: number): number => at.x + (way * apart) / 2;
+  const railZ = (side: number): number => at.z + side * (slats.l / 2 + pole.s / 2);
+  return [
+    ...sides.flatMap((way, k): BoxPart[] => [
+      block(
+        name(`deck-${k + 1}`),
+        "playWood",
+        { x: edge(way) + (way * deck.w) / 2, y: GROUND + deck.h - deck.t / 2, z: at.z },
+        { w: deck.w, h: deck.t, d: deck.d },
+      ),
+      // (its legs at the outer corners, the posts carry the inner edge)
+      ...sides.map((side, i) =>
+        block(
+          name(`deck-${k + 1}-leg-${i + 1}`),
+          "playWood",
+          {
+            x: edge(way) + way * (deck.w - leg / 2),
+            y: GROUND + (deck.h - deck.t) / 2,
+            z: at.z + side * (deck.d / 2 - leg / 2),
+          },
+          { w: leg, h: deck.h - deck.t, d: leg },
+        ),
+      ),
+      ...sides.map((side, i) =>
+        block(
+          name(`post-${k + 1}-${i + 1}`),
+          "playWood",
+          { x: edge(way) + (way * pole.s) / 2, y: GROUND + pole.h / 2, z: railZ(side) },
+          { w: pole.s, h: pole.h, d: pole.s },
+        ),
+      ),
+    ]),
+    ...sides.map((side, i) =>
+      block(
+        name(`beam-${i + 1}`),
+        "playWood",
+        { x: at.x, y: GROUND + beam.up + beam.h / 2, z: railZ(side) },
+        { w: apart, h: beam.h, d: pole.s },
+      ),
+    ),
+    ...Array.from({ length: slats.count }, (_, k): BoxPart[] => {
+      const x = at.x - apart / 2 + ((k + 1) * apart) / (slats.count + 1);
+      return [
+        block(
+          name(`slat-${k + 1}`),
+          "playWood",
+          { x, y: GROUND + slats.up + slats.t / 2, z: at.z },
+          { w: slats.w, h: slats.t, d: slats.l },
+        ),
+        ...sides.map((side, i) =>
+          post(
+            name(`chain-${k + 1}-${i + 1}`),
+            "metal",
+            { x, z: at.z + side * (slats.l / 2 - chain) },
+            GROUND + slats.up + slats.t,
+            GROUND + beam.up,
+            chain,
+          ),
+        ),
+      ];
+    }).flat(),
+  ];
+}
+
+/**
+ * The wobble bridge in the meadow's corner by the gravel bays at the car
+ * park's far end (see `OUTSIDE.parkEnd.play`): its parts round its middle,
+ * `at` where that lies and how it is turned, aslant to the road.
+ */
+export const FESTIVAL_PLAY: { parts: readonly BoxPart[]; at: Placement } = (() => {
+  const { bays, parkEnd } = OUTSIDE;
+  const tarmacEnd = TENT.end - TENT.d + bays.blocks[0].from - parkEnd.strip - parkEnd.road;
+  return {
+    parts: wobbleBridge(),
+    at: {
+      x: DRIVEWAY.from + bays.gap + bays.w - parkEnd.bays.w - parkEnd.play.in,
+      y: 0,
+      z: tarmacEnd - parkEnd.play.off,
+      turn: parkEnd.play.turn,
+    },
+  };
+})();
+
+/**
+ * The charger, the network cabinet and the transformer house by the tree at
+ * the way in to the car park (see `OUTSIDE.entryPower`, as in the photo), on
+ * the green strip before the tent's kitchen end: the charger right at the
+ * tent's corner, the other two about at the middle of the tent's width, a
+ * little apart.
+ *
+ * @returns their parts
+ */
+function entryPower(): BoxPart[] {
+  const { street, gravel } = OUTSIDE;
+  const { charger, cabinet, house } = OUTSIDE.entryPower;
+  const middle = TENT.end + (gravel.out + street.gap - street.walk) / 2;
+  const name = (part: string): string => `outside-entry-${part}`;
+  const chargerX = DRIVEWAY.from - charger.in;
+  const boxY = GROUND + charger.post.h + charger.box.h / 2;
+  const cabinetX = DRIVEWAY.from - cabinet.in - cabinet.d / 2;
+  const houseX = DRIVEWAY.from - house.in - house.d / 2;
+  return [
+    block(
+      name("charger-post"),
+      "crateGrey",
+      { x: chargerX, y: GROUND + charger.post.h / 2, z: middle + charger.z },
+      { w: charger.post.w, h: charger.post.h, d: charger.post.w },
+    ),
+    block(
+      name("charger"),
+      "pennantYellow",
+      { x: chargerX, y: boxY, z: middle + charger.z },
+      { w: charger.box.d, h: charger.box.h, d: charger.box.w },
+    ),
+    // (its screen towards the street beside the tent)
+    block(
+      name("charger-screen"),
+      "charcoal",
+      {
+        x: chargerX + charger.box.d / 2 + charger.screen.t / 2,
+        y: GROUND + charger.post.h + charger.screen.up + charger.screen.h / 2,
+        z: middle + charger.z,
+      },
+      { w: charger.screen.t, h: charger.screen.h, d: charger.screen.w },
+    ),
+    block(
+      name("cabinet-plinth"),
+      "concrete",
+      { x: cabinetX, y: GROUND + cabinet.plinth / 2, z: middle + cabinet.z },
+      { w: cabinet.d, h: cabinet.plinth, d: cabinet.w },
+    ),
+    block(
+      name("cabinet"),
+      "crateGrey",
+      { x: cabinetX, y: GROUND + cabinet.plinth + (cabinet.h - cabinet.plinth) / 2, z: middle + cabinet.z },
+      { w: cabinet.d, h: cabinet.h - cabinet.plinth, d: cabinet.w },
+    ),
+    block(
+      name("transformer"),
+      "plaster",
+      { x: houseX, y: GROUND + house.h / 2, z: middle + house.z },
+      { w: house.d, h: house.h, d: house.w },
+    ),
+    block(
+      name("transformer-cap"),
+      "concrete",
+      { x: houseX, y: GROUND + house.h + house.cap.h / 2, z: middle + house.z },
+      { w: house.d + 2 * house.cap.out, h: house.cap.h, d: house.w + 2 * house.cap.out },
+    ),
+  ];
+}
+
 /** What is outside the tent (see {@link OUTSIDE}), all but the turning carousel and the stream. */
 export const FESTIVAL_OUTSIDE_PARTS: readonly BoxPart[] = (() => {
   const { grass, driveway, carPark, street, bays, kerb, embankment, gravel } = OUTSIDE;
@@ -10565,10 +10828,16 @@ export const FESTIVAL_OUTSIDE_PARTS: readonly BoxPart[] = (() => {
   ];
   const grassD = TENT.d + 2 * grass.margin;
   const streetZ = TENT.end + street.gap + street.w / 2;
-  const tentFar = TENT.end - TENT.d;
   // (the tarmac ends at the kitchen's end: the green strip and the pavement run on past it)
   const near = TENT.end;
-  const far = tentFar - driveway.beyond;
+  // the car park's far end: the paved strip across it, behind that the road across
+  const { parkEnd } = OUTSIDE;
+  const stripNear = stageEnd + bays.blocks[0].from;
+  const stripFar = stripNear - parkEnd.strip;
+  const far = stripFar - parkEnd.road;
+  const stripFrom = DRIVEWAY.from + bays.gap;
+  const stripTo = DRIVEWAY.park + carPark.w;
+  const laneFrom = stripFrom + bays.w;
   const parkZ = FESTIVAL_CAROUSEL.axis.z;
   const parkTop = GROUND + carPark.h;
   const carousel = OUTSIDE.carousel.roof.r;
@@ -10714,12 +10983,156 @@ export const FESTIVAL_OUTSIDE_PARTS: readonly BoxPart[] = (() => {
       OUTSIDE.entryTree.trunk,
       OUTSIDE.entryTree.crown,
     ),
+    ...entryPower(),
     block(
       "outside-driveway",
       "asphalt",
       // (its edge at the tent in line with the gravel strip's outer edge, also beyond the tent)
       { x: (DRIVEWAY.from + gravel.out + DRIVEWAY.park) / 2, y: GROUND + driveway.h / 2, z: (near + far) / 2 },
       { w: driveway.w - gravel.out, h: driveway.h, d: near - far },
+    ),
+    // the car park's far end: the paved strip across the bays and the lane
+    block(
+      "outside-park-end",
+      "paving",
+      { x: (stripFrom + stripTo) / 2, y: GROUND + carPark.h / 2, z: (stripNear + stripFar) / 2 },
+      { w: stripTo - stripFrom, h: carPark.h, d: parkEnd.strip },
+    ),
+    // on it, at the lane's end, the square stone trough with its shrub
+    block(
+      "outside-park-end-trough",
+      "concrete",
+      {
+        x: laneFrom + parkEnd.trough.in + parkEnd.trough.s / 2,
+        y: parkTop + parkEnd.trough.h / 2,
+        z: stripNear - parkEnd.trough.off - parkEnd.trough.s / 2,
+      },
+      { w: parkEnd.trough.s, h: parkEnd.trough.h, d: parkEnd.trough.s },
+    ),
+    ellipsoid(
+      "outside-park-end-shrub",
+      "hedge",
+      {
+        x: laneFrom + parkEnd.trough.in + parkEnd.trough.s / 2,
+        y: parkTop + parkEnd.trough.h,
+        z: stripNear - parkEnd.trough.off - parkEnd.trough.s / 2,
+      },
+      parkEnd.trough.shrub.r,
+      parkEnd.trough.shrub.h,
+    ),
+    // and at the bays' end the plant bed: rocks and a tuft of grass in it
+    block(
+      "outside-park-end-bed",
+      "grass",
+      { x: stripFrom + parkEnd.bed.w / 2, y: parkTop + parkEnd.bed.h / 2, z: (stripNear + stripFar) / 2 },
+      { w: parkEnd.bed.w, h: parkEnd.bed.h, d: parkEnd.strip },
+    ),
+    ...parkEnd.bed.rocks.map((rock, k) =>
+      ellipsoid(
+        `outside-park-end-rock-${k + 1}`,
+        "plaster",
+        { x: stripFrom + rock.x, y: parkTop + parkEnd.bed.h, z: stripFar + rock.z },
+        rock.r,
+        rock.h,
+      ),
+    ),
+    ellipsoid(
+      "outside-park-end-tuft",
+      "hedge",
+      { x: stripFrom + parkEnd.bed.tuft.x, y: parkTop + parkEnd.bed.h, z: stripFar + parkEnd.bed.tuft.z },
+      parkEnd.bed.tuft.r,
+      parkEnd.bed.tuft.h,
+    ),
+    // at the car park's end on the strip: the bicycle racks (each two posts, a top and a middle rail), the
+    // terracotta pot with its soil, and the lamp
+    ...Array.from({ length: parkEnd.racks.count }, (_, k): BoxPart[] => {
+      const { racks } = parkEnd;
+      const x = DRIVEWAY.park + racks.in + k * racks.apart;
+      const z = (stripNear + stripFar) / 2;
+      const rail = (which: string, y: number): BoxPart => ({
+        kind: "cylinder",
+        name: `outside-park-end-rack-${k + 1}-${which}`,
+        material: "stainless",
+        axis: "z",
+        radius: racks.r,
+        length: racks.l,
+        position: { x, y, z },
+      });
+      return [
+        ...[-1, 1].map((way, i) =>
+          post(
+            `outside-park-end-rack-${k + 1}-post-${i + 1}`,
+            "stainless",
+            { x, z: z + (way * racks.l) / 2 },
+            parkTop,
+            parkTop + racks.h,
+            racks.r,
+          ),
+        ),
+        rail("top", parkTop + racks.h),
+        rail("mid", parkTop + racks.mid),
+      ];
+    }).flat(),
+    {
+      kind: "lathe",
+      name: "outside-park-end-pot",
+      material: "terracotta",
+      axis: "y",
+      profile: [
+        { r: parkEnd.pot.foot, along: 0 },
+        { r: parkEnd.pot.r - parkEnd.pot.rim / 2, along: parkEnd.pot.h - parkEnd.pot.rim },
+        { r: parkEnd.pot.r, along: parkEnd.pot.h - parkEnd.pot.rim },
+        { r: parkEnd.pot.r, along: parkEnd.pot.h },
+        { r: parkEnd.pot.r - parkEnd.pot.rim, along: parkEnd.pot.h },
+      ],
+      position: { x: stripTo - parkEnd.pot.in, y: parkTop, z: (stripNear + stripFar) / 2 },
+    },
+    post(
+      "outside-park-end-pot-soil",
+      "barkBrown",
+      { x: stripTo - parkEnd.pot.in, z: (stripNear + stripFar) / 2 },
+      parkTop,
+      parkTop + parkEnd.pot.h - parkEnd.pot.soil,
+      parkEnd.pot.r - parkEnd.pot.rim,
+    ),
+    ...[{ x: stripTo - parkEnd.lamp.in, z: stripNear - parkEnd.lamp.off }].flatMap((at, k): BoxPart[] => [
+      post(`outside-lamp-${k + 1}-pole`, "stainless", at, GROUND, GROUND + parkEnd.lamp.h, parkEnd.lamp.r),
+      block(
+        `outside-lamp-${k + 1}-head`,
+        "crateGrey",
+        { x: at.x - parkEnd.lamp.arm / 2, y: GROUND + parkEnd.lamp.h + parkEnd.lamp.head.t / 2, z: at.z },
+        { w: parkEnd.lamp.arm + parkEnd.lamp.head.w, h: parkEnd.lamp.head.t, d: parkEnd.lamp.head.d },
+      ),
+    ]),
+    // behind the strip the road across (the tarmac's end) turns away from the tent: on towards the ground's far
+    // end, past it
+    block(
+      "outside-end-road",
+      "asphalt",
+      // (as wide as the lane: its edges run on straight)
+      { x: (laneFrom + DRIVEWAY.park) / 2, y: GROUND + driveway.h / 2, z: (far + grassFar - parkEnd.past) / 2 },
+      { w: DRIVEWAY.park - laneFrom, h: driveway.h, d: far - grassFar + parkEnd.past },
+    ),
+    // along it, towards the meadow, gravel bays: the cars stand across, a kerb between them and the road
+    block(
+      "outside-end-bays",
+      "gravel",
+      {
+        x: laneFrom - kerb.w - (parkEnd.bays.w - kerb.w) / 2,
+        y: GROUND + carPark.h / 2,
+        z: far - parkEnd.bays.off - (parkEnd.bays.count * carPark.lines.every) / 2,
+      },
+      { w: parkEnd.bays.w - kerb.w, h: carPark.h, d: parkEnd.bays.count * carPark.lines.every },
+    ),
+    block(
+      "outside-end-bays-kerb",
+      "concrete",
+      {
+        x: laneFrom - kerb.w / 2,
+        y: GROUND + (carPark.h + kerb.over) / 2,
+        z: far - parkEnd.bays.off - (parkEnd.bays.count * carPark.lines.every) / 2,
+      },
+      { w: kerb.w, h: carPark.h + kerb.over, d: parkEnd.bays.count * carPark.lines.every },
     ),
     ...blocks.flatMap((b, i): BoxPart[] => [
       block(

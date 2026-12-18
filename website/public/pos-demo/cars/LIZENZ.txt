@@ -1,0 +1,16 @@
+saloon.glb, hatchback.glb, suv.glb, coupe.glb, sports.glb
+
+Quelle: Quaternius, "Realistic Car Pack", November 2018
+(NormalCar1, NormalCar2, SUV, SportsCar, SportsCar2)
+https://quaternius.com
+
+Lizenz: CC0 1.0 Universal (gemeinfrei)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Bearbeitet am 18.12.2026 (Skript scripts/convert-cars.mjs): aus OBJ nach
+glTF (GLB) umgewandelt, Karosserie und Raeder zu einem Netz
+zusammengefasst, Front nach +z gedreht und auf den Ursprung gestellt; zwei
+Teile: "body" (Lack, die Seite faerbt ihn je Auto) und "trim" (Reifen,
+Felgen, Scheiben, Lichter; Farben an den Eckpunkten, Scheinwerfer heller als
+im Paket); gleiche Eckpunkte zusammengefasst und mit Meshopt gepackt
+(EXT_meshopt_compression).

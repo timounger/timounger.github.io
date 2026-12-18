@@ -26,12 +26,13 @@ import { createTentMusic, type TentMusic } from "./tent-music";
 import { createTogglePicker, type ToggleHover, type ToggleMesh } from "./toggle-picker";
 import { VIEW_3D_SIZE } from "./view-3d-size";
 import type { WalkControls } from "./walk-controls";
-import type { FestivalKit } from "./festival-kit";
+import { currentDemoRoute, writeDemoRoute } from "./use-demo-route";
+import type { DrivingCar, FestivalKit } from "./festival-kit";
 import { createTubeGeometry, roundSegments, tubePath } from "./tube-geometry";
 import { View3DLoading } from "./view-3d-loading";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeGeometries, toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 import { type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import type { FigureRig } from "./person-figure";
 import type { InstrumentFile } from "../lib/instrument-model";
@@ -41,9 +42,14 @@ import type { ClipSet, PersonFigure, PersonFile } from "../lib/person-model";
 import { T } from "../i18n/translations";
 import {
   BOX_PARTS,
+  KITCHEN_COVER_HINGE,
+  KITCHEN_PRINTER_PARTS,
   COVER_HINGE,
   COVER_OPEN_ANGLE,
   DRAWER_TRAVEL,
+  TERMINAL_MIDDLE,
+  terminalPose,
+  kitchenLidPose,
   LID_HINGE,
   LID_OPEN_ANGLE,
   holderPose,
@@ -55,6 +61,7 @@ import {
   type BoxMaterial,
   type BoxPart,
   type FlatPart,
+  type ReliefPart,
   type Openable,
   type PrinterState,
   type RoundedPlatePart,
@@ -71,6 +78,7 @@ import { drawGravel, drawPlanks } from "./floor-canvas";
 import { drawGrain, GLAZED_SPRUCE, type Grain, SPRUCE } from "./wood-grain-canvas";
 import { CUSTOMER_DISPLAY_COLUMNS, CUSTOMER_DISPLAY_TOTAL, customerDisplayLines } from "../lib/customer-display";
 import { CARD_TERMINAL_AMOUNT } from "../lib/card-terminal";
+import { meshRelief } from "../lib/relief-mesh";
 import { meshSmooth, POINT_SIZE } from "../lib/smooth-mesh";
 import type { Round } from "../lib/festival-people";
 import { VIEW_DEPTH, nearPlane } from "../lib/view-depth";
@@ -171,6 +179,8 @@ const SCREEN = { on: 0xffffff, off: 0x000000 };
 const CABLE_MOVE_MS = 2400;
 /** Time for the printer's holder to move into the box or out (ms): lift, turn, move over, lower. */
 const HOLDER_MOVE_MS = 2400;
+/** Time the card terminal takes out of its cradle onto the floor, in milliseconds. */
+const TERMINAL_MOVE_MS = 2000;
 /** Printer, drawer and lid start closed; the choice is not stored. */
 /** A device that opens and closes in the view, animated. */
 interface Motion {
@@ -257,7 +267,32 @@ function createFlatGeometry(part: FlatPart): THREE.BufferGeometry {
   });
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(0, -depth / 2, 0);
+  if (part.tilt) geometry.rotateX(part.tilt);
   return geometry;
+}
+
+/** Faces of a solid under a top line that meet flatter than this (radians) run into each other smoothly, sharper ones keep their edge. */
+const RELIEF_CREASE = 0.7;
+
+/**
+ * Builds a solid standing on a flat underside: its outline seen from above
+ * straight up to its top's line, rounded corners and arcs shaded smoothly.
+ *
+ * @param part - the part
+ * @returns the geometry
+ */
+function createReliefGeometry(part: ReliefPart): THREE.BufferGeometry {
+  const corners = meshRelief(part.outline, part.top, part.from);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(corners, POINT_SIZE));
+  // (the surface's place across and along as its texture place, so it has what the other shapes have)
+  const places = new Float32Array((corners.length / POINT_SIZE) * 2);
+  for (let i = 0; i < corners.length / POINT_SIZE; i++) {
+    places[i * 2] = corners[i * POINT_SIZE];
+    places[i * 2 + 1] = corners[i * POINT_SIZE + 2];
+  }
+  geometry.setAttribute("uv", new THREE.BufferAttribute(places, 2));
+  return toCreasedNormals(geometry, RELIEF_CREASE);
 }
 
 /** Fineness of the mesh round a bore in a cross-section (cm): fine enough that its rim looks round. */
@@ -461,6 +496,7 @@ function createShape(part: BoxPart): THREE.BufferGeometry {
     return lathe;
   }
   if (part.kind === "flat") return createFlatGeometry(part);
+  if (part.kind === "relief") return createReliefGeometry(part);
   if (part.kind === "section") return createSectionGeometry(part);
   if (part.kind === "tube") {
     const tube = createTubeGeometry(part);
@@ -1085,6 +1121,16 @@ const BIXOLON_LABEL: Lettering = {
   runs: [{ text: "BIXOLON", font: "bold 30px Arial, sans-serif" }],
 };
 
+/** "Küchendrucker" written in black on the edge of the kitchen printer's lid, the wood showing through. */
+const KITCHEN_LABEL: Lettering = {
+  width: 512,
+  height: 64,
+  plate: "transparent",
+  color: "#1c1c1e",
+  runs: [{ text: "Küchendrucker", font: "bold 52px Arial, sans-serif" }],
+  fit: 0.96,
+};
+
 /**
  * Draws lettering into a texture, the runs centred together on the plate.
  *
@@ -1699,6 +1745,7 @@ interface Textures {
   safescanLabel: THREE.Texture;
   /** "BIXOLON" lettering of the customer display. */
   bixolonLabel: THREE.Texture;
+  kitchenLabel: THREE.Texture;
   /** "EPSON" lettering on the printer's top. */
   epsonLabel: THREE.Texture;
   /** Text of the customer display. */
@@ -1786,6 +1833,8 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     ledWindow: new THREE.MeshStandardMaterial({ color: 0x74787f, roughness: 0.25 }),
     safescanLabel: new THREE.MeshStandardMaterial({ map: textures.safescanLabel, metalness: 0.5, roughness: 0.35 }),
     bixolonLabel: new THREE.MeshStandardMaterial({ map: textures.bixolonLabel, roughness: 0.6 }),
+    // written straight onto the wood: only the letters show
+    kitchenLabel: new THREE.MeshStandardMaterial({ map: textures.kitchenLabel, roughness: 0.8, transparent: true }),
     epsonLabel: new THREE.MeshStandardMaterial({ map: textures.epsonLabel, roughness: 0.6 }),
     // the SumUp Solo and its cradle: glossy white plastic; its screen lit, unlit by the room
     sumupWhite: new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 0.35 }),
@@ -1811,6 +1860,9 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     boxIdSign: new THREE.MeshStandardMaterial({ map: textures.boxIdSign, roughness: 0.4 }),
     // Clear laminate around the card: the wood shows through, a little glossy
     laminate: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.15, transparent: true, opacity: 0.35 }),
+    // the kitchen printer's feet: grey felt glued onto a brown plastic cap
+    feltGrey: new THREE.MeshStandardMaterial({ color: 0x8c8d88, roughness: 1 }),
+    capBrown: new THREE.MeshStandardMaterial({ color: 0x4a3328, roughness: 0.5 }),
     // White felt with its pattern pressed in (seen from below); the pattern also shapes the light
     felt: new THREE.MeshStandardMaterial({
       map: textures.felt,
@@ -1927,6 +1979,12 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     washTilesPier: new THREE.MeshStandardMaterial({ map: textures.washTilesPier, roughness: 0.35 }),
     washTilesLintel: new THREE.MeshStandardMaterial({ map: textures.washTilesLintel, roughness: 0.35 }),
     washFloor: new THREE.MeshStandardMaterial({ color: 0x8a4f3f, roughness: 0.8 }),
+    // the wobble bridge's weathered brown wood
+    playWood: new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.9 }),
+    // the big plant pot at the car park's end
+    terracotta: new THREE.MeshStandardMaterial({ color: 0xc98a6b, roughness: 0.9 }),
+    // the bridge's railing: blue lacquered steel
+    railingBlue: new THREE.MeshStandardMaterial({ color: 0x3f6594, metalness: 0.2, roughness: 0.6 }),
     signFuelPrices: new THREE.MeshStandardMaterial({ map: textures.fuelPrices, roughness: 0.6 }),
     shirtRed: new THREE.MeshStandardMaterial({ color: 0xb5473a, roughness: 0.85 }),
     shirtGreen: new THREE.MeshStandardMaterial({ color: 0x5c8a45, roughness: 0.85 }),
@@ -2310,10 +2368,10 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
   const containerRef = useRef<HTMLDivElement>(null);
   const resetRef = useRef<() => void>(() => undefined);
   // Whether the box stands in the festival tent (on a table, a person working it)
-  const [festival, setFestival] = useState(false);
+  const [festival, setFestival] = useState(() => currentDemoRoute() !== "box");
   const showFestivalRef = useRef<(on: boolean) => void>(() => undefined);
   // Whether the visitor walks through the tent as a person (only in the tent)
-  const [walk, setWalk] = useState(false);
+  const [walk, setWalk] = useState(() => currentDemoRoute() === "walk");
   // on a phone or a tablet the view is turned and the walk steered by touch: the hints say how
   const [touch] = useState(() => typeof window !== "undefined" && window.matchMedia(TOUCH_FIRST).matches);
   const walkRef = useRef<(on: boolean) => void>(() => undefined);
@@ -2406,6 +2464,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const gravel = repeatingTexture(drawGravel());
     const safescanLabel = createLetteringTexture(SAFESCAN_LABEL);
     const bixolonLabel = createLetteringTexture(BIXOLON_LABEL);
+    const kitchenLabel = createLetteringTexture(KITCHEN_LABEL);
     const epsonLabel = createLetteringTexture(EPSON_LABEL);
     const customerDisplay = createCustomerDisplayTexture();
     const felt = createFeltTexture();
@@ -2438,6 +2497,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       glazedSpruce,
       safescanLabel,
       bixolonLabel,
+      kitchenLabel,
       epsonLabel,
       customerDisplay,
       cashSign,
@@ -2465,6 +2525,13 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const swingMeshes: THREE.Mesh[] = [];
     // The drawer's inner front with the till tray, which slides out
     const slideMeshes: THREE.Mesh[] = [];
+    // The card terminal, which is taken out of its cradle
+    const terminalMeshes: THREE.Mesh[] = [];
+    // The kitchen printer's own printer: its two sets of parts and its swinging cover
+    const kitchenPrinterMeshes: { mesh: THREE.Mesh; state: PrinterState }[] = [];
+    const kitchenSwingMeshes: THREE.Mesh[] = [];
+    // The kitchen printer's loose lid, which is taken off
+    const kitchenLidMeshes: THREE.Mesh[] = [];
     // The lid (and its hinge leaves), which swings open; parts shown only with the lid open
     const lidMeshes: THREE.Mesh[] = [];
     const lidOpenMeshes: THREE.Mesh[] = [];
@@ -2483,12 +2550,16 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const holderMeshes: THREE.Mesh[] = [];
     const holderStateMeshes: { mesh: THREE.Mesh; state: NonNullable<BoxPart["holder"]> }[] = [];
 
-    for (const part of BOX_PARTS) {
+    // (the kitchen printer beside the box is drawn with it, as a group: in the tent it stands on the chicken's counter)
+    const kitchenGroup = new THREE.Group();
+    scene.add(kitchenGroup);
+    const kitchenNames = new Set(KITCHEN_PRINTER_PARTS.map((part) => part.name));
+    for (const part of [...BOX_PARTS, ...KITCHEN_PRINTER_PARTS]) {
       const geometry = createGeometry(part);
       geometries.push(geometry);
       const shared = materials[part.material];
       // A clickable part gets a material of its own, so only it lights up under the pointer
-      const toggleMaterial = part.toggles && shared instanceof THREE.MeshStandardMaterial ? shared.clone() : null;
+      const toggleMaterial = part.toggles ? shared.clone() : null;
       let mesh: THREE.Mesh;
       if (toggleMaterial && part.toggles) {
         const clickable = new THREE.Mesh(geometry, toggleMaterial);
@@ -2509,9 +2580,12 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       }
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      if (part.printer) printerMeshes.push({ mesh, state: part.printer });
-      if (part.swingsWithCover) swingMeshes.push(mesh);
+      const inKitchen = kitchenNames.has(part.name);
+      if (part.printer) (inKitchen ? kitchenPrinterMeshes : printerMeshes).push({ mesh, state: part.printer });
+      if (part.swingsWithCover) (inKitchen ? kitchenSwingMeshes : swingMeshes).push(mesh);
       if (part.slidesWithDrawer) slideMeshes.push(mesh);
+      if (part.movesWithTerminal) terminalMeshes.push(mesh);
+      if (part.movesWithKitchenLid) kitchenLidMeshes.push(mesh);
       if (part.swingsWithLid) lidMeshes.push(mesh);
       if (part.lid) lidOpenMeshes.push(mesh);
       if (part.cable) {
@@ -2525,7 +2599,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         chainMeshes.push({ mesh, built: poseMatrix(OPEN_CHAIN[part.chainLink]).invert() });
       }
       meshes.push(mesh);
-      scene.add(mesh);
+      (inKitchen ? kitchenGroup : scene).add(mesh);
     }
 
     // The printer with its holder moves as one when it is stowed in the box (the cover with it)
@@ -2545,6 +2619,29 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const drawerSlide = new THREE.Group();
     scene.add(drawerSlide);
     for (const mesh of slideMeshes) drawerSlide.add(mesh);
+    // The kitchen printer's opened cover hangs on a hinge of its own
+    const kitchenCoverPivot = new THREE.Group();
+    kitchenCoverPivot.position.set(0, KITCHEN_COVER_HINGE.y, KITCHEN_COVER_HINGE.z);
+    kitchenGroup.add(kitchenCoverPivot);
+    for (const mesh of kitchenSwingMeshes) {
+      mesh.position.y -= KITCHEN_COVER_HINGE.y;
+      mesh.position.z -= KITCHEN_COVER_HINGE.z;
+      kitchenCoverPivot.add(mesh);
+    }
+    // The kitchen printer's lid is lifted off and laid beside its box
+    const kitchenLidGroup = new THREE.Group();
+    kitchenGroup.add(kitchenLidGroup);
+    for (const mesh of kitchenLidMeshes) kitchenLidGroup.add(mesh);
+    // The card terminal moves as one, turned about its middle
+    const terminalGroup = new THREE.Group();
+    terminalGroup.position.set(TERMINAL_MIDDLE.x, TERMINAL_MIDDLE.y, TERMINAL_MIDDLE.z);
+    scene.add(terminalGroup);
+    for (const mesh of terminalMeshes) {
+      mesh.position.x -= TERMINAL_MIDDLE.x;
+      mesh.position.y -= TERMINAL_MIDDLE.y;
+      mesh.position.z -= TERMINAL_MIDDLE.z;
+      terminalGroup.add(mesh);
+    }
 
     // The lid hangs on its hinge at the back top edge
     const lidPivot = new THREE.Group();
@@ -2647,7 +2744,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       return made;
     };
     let unmounted = false;
-    // what the figures made for themselves (a badge's texture and material), given back with the view
+    // what the figures made for themselves (a badge's texture and material) and the cars' materials, given back
+    // with the view
     const figureOwned: { dispose(): void }[] = [];
     /**
      * Takes a loaded file over: its geometries disposed with the view's (at once if that is gone), its own
@@ -2668,6 +2766,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     // the sausage the grill's cook turns and the basket the fryer's cook shakes; the carousel outside
     let turnedSausage: THREE.Group | null = null;
     let carousel: THREE.Group | null = null;
+    // the cars driving along the street, each drawn round the origin and moved to where it is
+    const traffic: { car: DrivingCar; drawn: THREE.Group }[] = [];
     let shakenBasket: THREE.Group | null = null;
     // seconds the people have been at it (only while the tent is shown)
     let festivalSeconds = 0;
@@ -2767,6 +2867,39 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           showDisplay();
         },
       },
+      terminal: {
+        open: startAt("terminal"),
+        target: startAt("terminal"),
+        durationMs: TERMINAL_MOVE_MS,
+        // Pushed up out of its cradle, lifted off and laid flat before it (and back in)
+        show: () => {
+          const { tilt, middle } = terminalPose(motions.terminal.open);
+          terminalGroup.rotation.x = tilt;
+          terminalGroup.position.set(middle.x, middle.y, middle.z);
+        },
+      },
+      kitchenPrinter: {
+        open: startAt("kitchenPrinter"),
+        target: startAt("kitchenPrinter"),
+        durationMs: COVER_SWING_MS,
+        // As the cash box's printer: shut, the seamless housing; otherwise the housing and the swinging cover
+        show: () => {
+          const shown: PrinterState = motions.kitchenPrinter.open === 0 ? "closed" : "open";
+          for (const { mesh, state } of kitchenPrinterMeshes) mesh.visible = state === shown;
+          kitchenCoverPivot.rotation.x =
+            -COVER_OPEN_ANGLE * (1 - THREE.MathUtils.smoothstep(motions.kitchenPrinter.open, 0, 1));
+        },
+      },
+      kitchenLid: {
+        open: startAt("kitchenLid"),
+        target: startAt("kitchenLid"),
+        durationMs: TERMINAL_MOVE_MS,
+        // Lifted straight up, moved to the right and laid on the floor beside the box (and back on)
+        show: () => {
+          const offset = kitchenLidPose(motions.kitchenLid.open);
+          kitchenLidGroup.position.set(offset.x, offset.y, offset.z);
+        },
+      },
     };
     moveToRef.current = (device, isOpen) => {
       motions[device].target = isOpen ? 1 : 0;
@@ -2800,7 +2933,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     scene.add(sky);
 
     // The box alone, or in the festival tent (built the first time it is shown)
-    const boxFraming = createFraming(BOX_PARTS, CAMERA.direction, Infinity);
+    const boxFraming = createFraming([...BOX_PARTS, ...KITCHEN_PRINTER_PARTS], CAMERA.direction, Infinity);
     // the tent's kit (its parts, its people, their files' loader): loaded when the tent is first shown, and with
     // it the tent's framing
     let kit: FestivalKit | null = null;
@@ -2829,6 +2962,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         FESTIVAL_PARTS,
         FESTIVAL_PEOPLE_REPEATS,
         FESTIVAL_PITCH,
+        FESTIVAL_PLAY,
         FESTIVAL_POWER_PARTS,
         FESTIVAL_REPEATS,
         FESTIVAL_RIVER,
@@ -3112,8 +3246,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         group.add(new THREE.Mesh(geometry, materials[material]));
       }
       // the stream behind the site trailer, aslant to the tent, and the football pitch along it; the senior
-      // citizens' home with its road, aslant the other way
-      for (const aslant of [FESTIVAL_RIVER, FESTIVAL_PITCH, FESTIVAL_HOME]) {
+      // citizens' home with its road, aslant the other way; the wobble bridge at the car park's far end
+      for (const aslant of [FESTIVAL_RIVER, FESTIVAL_PITCH, FESTIVAL_HOME, FESTIVAL_PLAY]) {
         const turned = new THREE.Group();
         for (const { material, geometry } of mergeByLook(aslant.parts, new Set())) {
           geometries.push(geometry);
@@ -3122,6 +3256,27 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         turned.position.set(aslant.at.x, aslant.at.y, aslant.at.z);
         turned.rotation.y = aslant.at.turn ?? 0;
         group.add(turned);
+      }
+      // the parked cars: each model's file loaded after the people's, all its cars drawn from it
+      const carMaterials = tent.createCarMaterials();
+      figureOwned.push(carMaterials.body, carMaterials.trim);
+      for (const model of Object.keys(tent.CAR_FILES) as (keyof typeof tent.CAR_FILES)[]) {
+        const cars = tent.FESTIVAL_CARS.filter((car) => car.model === model);
+        models
+          .load(tent.CAR_FILES[model])
+          .then(owned)
+          .then((gltf) => {
+            if (unmounted) return;
+            group.add(tent.parkedCars(gltf, cars, carMaterials));
+            // and those driving along the street
+            for (const car of tent.FESTIVAL_TRAFFIC.filter((driving) => driving.model === model)) {
+              const drawn = tent.parkedCars(gltf, [{ model, paint: car.paint, at: origin }], carMaterials);
+              drawn.visible = false;
+              traffic.push({ car, drawn });
+              group.add(drawn);
+            }
+          })
+          .catch((error: unknown) => console.error(`festival: car ${model} not loaded`, error));
       }
       carousel = pivoted(FESTIVAL_CAROUSEL.parts, FESTIVAL_CAROUSEL.axis);
       group.add(carousel);
@@ -3273,6 +3428,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       festivalOn = on;
       if (festival) festival.visible = on;
       sky.visible = on;
+      // the kitchen printer: beside the cash box, or in the tent on the chicken's counter
+      const kitchenAt = on && kit ? kit.FESTIVAL_KITCHEN_PRINTER : { x: 0, y: 0, z: 0 };
+      kitchenGroup.position.set(kitchenAt.x, kitchenAt.y, kitchenAt.z);
       motions.cable.show();
       // the tent has its own floor; the box's shadow falls on the table
       floor.visible = !on;
@@ -3410,6 +3568,15 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         }
         if (turnedSausage) turnedSausage.rotation.z = sausageTurn(WORKER_ROUTES.grill, festivalSeconds);
         if (shakenBasket) shakenBasket.position.y = basketLift(WORKER_ROUTES.fryer, festivalSeconds);
+        // the traffic on the street: each car where it is by now, away while it is not on the street
+        for (const { car, drawn } of traffic) {
+          const at = kit.drivingAt(car, festivalSeconds);
+          drawn.visible = at !== null;
+          if (at) {
+            drawn.position.set(at.x, at.y, at.z);
+            drawn.rotation.y = at.turn ?? 0;
+          }
+        }
       }
       if (walking) {
         // on foot: the camera at the walker's eyes
@@ -3465,6 +3632,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       glazedSpruce.dispose();
       safescanLabel.dispose();
       bixolonLabel.dispose();
+      kitchenLabel.dispose();
       epsonLabel.dispose();
       customerDisplay.dispose();
       cashSign.dispose();
@@ -3507,6 +3675,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
   const walkHint = touch ? t.walkTouchHint : t.walkHint;
   const viewHint = walk && walkable ? walkHint : turnHint;
   useEffect(() => walkRef.current(walk && walkable), [walk, walkable]);
+  // each of the three views has its own address: reloading the page shows the same one again
+  useEffect(() => writeDemoRoute(festival ? (walk ? "walk" : "tent") : "box"), [festival, walk]);
 
   // Play the tent's music or stop it (nothing is loaded from YouTube before the first click on its button)
   const playing = music && walkable;
@@ -3542,8 +3712,12 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     lid: open.lid ? t.lidCloseAction : t.lidOpenAction,
     cable: open.cable ? t.cableTakeOutAction : t.cableStowAction,
     holder: open.holder ? t.holderTakeOutAction : t.holderStowAction,
+    terminal: open.terminal ? t.terminalPutBackAction : t.terminalTakeOutAction,
+    kitchenLid: open.kitchenLid ? t.kitchenLidOnAction : t.kitchenLidOffAction,
+    kitchenPrinter: open.kitchenPrinter ? t.printerCloseAction : t.printerOpenAction,
   };
-  // A button for keyboard and screen readers (the power cable's and the holder's only while the lid is open)
+  // A button for keyboard and screen readers (the power cable's and the holder's only while the lid is open);
+  // the card terminal, the kitchen printer's lid and its paper cover have none: only a click on them moves them
   const devices = [
     { device: "printer", icon: Printer, action: actions.printer },
     { device: "drawer", icon: Archive, action: actions.drawer },

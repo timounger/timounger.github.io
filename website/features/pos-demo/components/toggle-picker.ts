@@ -17,8 +17,8 @@ const HIGHLIGHT = { color: 0x3b82f6, intensity: 0.45 };
 
 /** A clickable part and the device it opens or closes. */
 export interface ToggleMesh {
-  /** The mesh; it has a material of its own, so only it lights up. */
-  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  /** The mesh; it has a material of its own, so only it lights up (one that can glow: a lit picture does not). */
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
   /** The device it opens or closes. */
   device: Openable;
   /** True if it only reacts while its device is open (it closes it). */
@@ -113,8 +113,11 @@ export function createTogglePicker(options: TogglePickerOptions): { dispose: () 
     lit = device;
     for (const toggle of toggles) {
       const on = device !== null && toggle.device === device && active(toggle);
-      toggle.mesh.material.emissive.setHex(on ? HIGHLIGHT.color : 0);
-      toggle.mesh.material.emissiveIntensity = on ? HIGHLIGHT.intensity : 0;
+      const { material } = toggle.mesh;
+      if (material instanceof THREE.MeshStandardMaterial) {
+        material.emissive.setHex(on ? HIGHLIGHT.color : 0);
+        material.emissiveIntensity = on ? HIGHLIGHT.intensity : 0;
+      }
     }
     canvas.style.cursor = device ? "pointer" : "";
   };

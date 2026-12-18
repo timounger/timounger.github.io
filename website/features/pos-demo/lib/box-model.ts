@@ -35,6 +35,8 @@ export type BoxMaterial =
   | "nfcMark"
   | "safescanLabel"
   | "felt"
+  | "feltGrey"
+  | "capBrown"
   | "stainless"
   | "steelSheet"
   | "ledOrange"
@@ -58,6 +60,7 @@ export type BoxMaterial =
   | "sheet"
   | "customerDisplay"
   | "bixolonLabel"
+  | "kitchenLabel"
   | "cashSign"
   | "rentalSign"
   | "acsLogo"
@@ -137,6 +140,9 @@ export type BoxMaterial =
   | "washTilesPier"
   | "washTilesLintel"
   | "washFloor"
+  | "railingBlue"
+  | "terracotta"
+  | "playWood"
   | "signFuelPrices"
   | "shirtRed"
   | "shirtGreen"
@@ -318,6 +324,30 @@ export interface FlatPart {
   rounding?: number;
   /** Holes all the way through, outlines relative to `position`. */
   holes?: { x: number; z: number }[][];
+  /** Rotation around the x axis through `position` in radians (its top towards the front), like a cuboid's. */
+  tilt?: number;
+}
+
+/**
+ * A solid standing on a flat underside: its outline seen from above (x/z)
+ * stands straight up to a top that follows a line in the side view (the card
+ * terminal's cradle). Only its upright edges are rounded, by the outline.
+ */
+export interface ReliefPart {
+  /** Marks the part as a solid under a top line. */
+  kind: "relief";
+  /** Unique name (used by tests and for debugging). */
+  name: string;
+  /** Surface look. */
+  material: BoxMaterial;
+  /** Outline seen from above (convex), relative to `position`. */
+  outline: { x: number; z: number }[];
+  /** The top's line in the side view, relative to `position`: one height at each place from back to front. */
+  top: SidePoint[];
+  /** Height of the flat underside, relative to `position`. */
+  from: number;
+  /** Offset of the outline and the top's line. */
+  position: Vec3;
 }
 
 /** A cross-section across the box (x/y outline) drawn out from back to front along z (a board's rounded edge). */
@@ -373,7 +403,7 @@ export type PrinterState = "closed" | "open";
  * The devices that open and close in the 3D view; the power cable and the
  * printer's holder count as open while they are stowed in the box.
  */
-export type Openable = "printer" | "drawer" | "lid" | "cable" | "holder";
+export type Openable = "printer" | "drawer" | "lid" | "cable" | "holder" | "terminal" | "kitchenLid" | "kitchenPrinter";
 
 /** One part of the box. */
 export type BoxPart = (
@@ -386,6 +416,7 @@ export type BoxPart = (
   | FlatPart
   | SectionPart
   | SmoothPart
+  | ReliefPart
 ) & {
   /** Shown only while the printer is in this state; always shown when missing. */
   printer?: PrinterState;
@@ -412,6 +443,10 @@ export type BoxPart = (
    * from some steps away, which the 3D view then draws with fewer faces.
    */
   off?: number;
+  /** The kitchen printer's loose lid: the 3D view moves it by {@link kitchenLidPose} when it is taken off. */
+  movesWithKitchenLid?: boolean;
+  /** Part of the card terminal: the 3D view moves it by {@link terminalPose} when it is taken out of its cradle. */
+  movesWithTerminal?: boolean;
   /** Part of the sliding drawer: the 3D view moves it out by {@link DRAWER_TRAVEL} when the drawer opens. */
   slidesWithDrawer?: boolean;
   /** Shown only while the lid is open (or opening); always when missing. */
@@ -1875,124 +1910,504 @@ const MONITOR_SCREEN_OUT = MONITOR.d / 2 + SCREEN_PROUD - FACE_DEPTH / 2;
 const DRAWER_TOP = WALL_BOTTOM + DRAWER.h;
 /**
  * The SumUp Solo card terminal in its white charging cradle, on the floor left
- * of the box (cm). The cradle (`cradle`) has a low front lip (`front` high,
- * its corners rounded: `bottom`, `nose`); behind it, `ledge` back from the
- * front, a trough `dip` deep from where the cradle slopes up to its rounded
- * back (`top`), parallel to the device lying on it. The SumUp logo is printed
- * on its front (`logo`, `up` its centre's height). The device (`device`, its
- * corners rounded) lies on that slope, its back sunk `sink` into the cradle,
- * tilted back by `lean` (so it lies rather flat); the touch screen on its
- * front (`screen`, `up` above the device's middle). `gap` from the box's
- * side, `z` from back to front.
+ * of the box (cm), as in the photos and measured on the real one: two things
+ * of their own (the device can be taken out). Everything of the cradle that
+ * rises does so at the device's angle (`lean` from upright: 25 degrees up).
+ * The cradle (`cradle`: `w` wide, `d` deep) has a front `lip`: its top rising
+ * from the rounded `nose` of the front, `d` deep, the SumUp logo printed on it
+ * (`logo`); behind it a pocket, square to the bed, down to the foot of the
+ * bed, which rises to the `back` (this high; its upper edge is sharp, not
+ * rounded - only seen from above the back's corners are round). The front's
+ * height follows from that: the lip's top lies the device's thickness and
+ * `cover` over the bed. A USB-C `plug` stands
+ * at its foot. Either side a wall `wall` thick beside the device: its top
+ * rises on from the lip's to the `peak` (this far from the front), comes down
+ * to the `notch` (likewise) on the bed's line and rises with that to the
+ * back - the device's sides are free from there. Along their rising front
+ * part the walls are wider at the top (`rail`: `w` instead of the wall's
+ * thickness) and reach over the device's face there, `clear` above it; the
+ * lip's and the walls' top stands only `cover` over the device's face: so
+ * the device is guided and only slides out up its own slope. Where the lip
+ * meets the walls the opening is rounded like the device's lower corners:
+ * the rails run into the lip in a fillet that covers the device's corners
+ * there. It is cast in
+ * one piece: its body as wide as all of it, standing on a completely flat
+ * underside with sharp edges; only its upright edges are rounded, as much as
+ * the device's corners (in `cornerSteps` steps). Of the walls only what
+ * stands over the body is drawn, `bury` deep into it, so they meet without a
+ * seam. Underneath (as in the photo) one plate with rounded corners (`base`:
+ * `in` from the edges, its corners `r`, `t` proud) and on it two black rubber
+ * strips to stand on (`feet`: `w` long, `d` wide, `h` thick - next to
+ * nothing, it lies flat -, `in` from the front and from the back). The device (`device`, its
+ * corners rounded) lies on the bed, its lower end in the pocket; the touch
+ * screen in the middle of its face (`screen`), the power `button` on its
+ * right side (`s` square, `t` proud, `up` from the device's middle) and the
+ * USB-C `port` in its lower end; in its upper end the `slot` for a card
+ * (`w` long, `h` wide, `t` deep in the picture). The cradle's white `cable`
+ * (1 m long, `r` its radius, lying `lift` over the floor) comes out of a
+ * half-round white `outlet` at the foot of its back (as in the photo from
+ * behind: `r` its radius, `t` proud), runs straight back and into its `coil`
+ * lying on the floor behind the cradle (`gap` behind it, `r` its radius,
+ * `turns` turns on top of each other, a point every `stepDegrees`); the top
+ * turn's end runs `tail` on to the side down to the floor and
+ * ends in a USB-C plug lying there: a white `housing` and its metal `tip`. A click takes it out
+ * (`taken`): pushed `slide` up its slope until its lower end is past the
+ * walls' rails, lifted `lift` off the bed, then laid flat on the floor `gap`
+ * before it, on its way in an arc `arc` high (`steps`: the share of the way's
+ * time by which each of the three is done). `gap` from the box's side, `z` from back to
+ * front.
  */
 const SUMUP = {
   gap: 4,
   z: 9,
   cradle: {
-    w: 10,
-    d: 8.5,
-    front: 2.6,
-    ledge: 1.7,
-    dip: 0.7,
-    radius: { bottom: 0.4, nose: 1, top: 0.8 },
+    w: 9.1,
+    d: 9.5,
+    wall: 0.3,
+    lip: { d: 1 },
+    peak: 3.4,
+    notch: 6,
+    back: 4.2,
+    nose: 0.3,
+    cover: 0.1,
     arcSteps: 4,
-    rounding: 0.5,
-    logo: { w: 3.2, h: 0.8, up: 1.1 },
+    cornerSteps: 8,
+    rail: { w: 0.5, clear: 0.01 },
+    logo: { w: 2.6, h: 0.6 },
+    bury: 0.3,
+    feet: { w: 7, d: 0.75, h: 0.04, in: 0.8 },
+    base: { in: 0.35, r: 0.8, t: 0.02 },
+    plug: { w: 0.85, h: 0.6, d: 0.25 },
+    cable: {
+      r: 0.15,
+      lift: 0.01,
+      outlet: { r: 0.45, t: 0.03, steps: 12 },
+      coil: { gap: 0.8, r: 2.7, turns: 5.25, stepDegrees: 20 },
+      tail: 4.5,
+      housing: { w: 1.1, h: 0.6, d: 2 },
+      tip: { w: 0.83, h: 0.25, d: 0.65 },
+    },
   },
-  device: { w: 7.5, h: 8.2, d: 1.8, corner: 1, sink: 1 },
-  lean: 1,
-  screen: { w: 6.5, h: 6.4, up: 0.45, print: 0.02 },
+  device: { w: 8.2, h: 8.2, d: 1.7, corner: 1.1 },
+  lean: 1.1345,
+  screen: { w: 6.5, h: 6.5, print: 0.02 },
+  button: { s: 0.9, t: 0.06, up: 1.6 },
+  port: { w: 0.9, h: 0.3, t: 0.04 },
+  slot: { w: 5.6, h: 0.14, t: 0.04 },
+  taken: { slide: 3.2, lift: 3, gap: 1.2, arc: 2, steps: [{ until: 0.3 }, { until: 0.5 }, { until: 1 }] },
 };
 
-/** Up the SumUp device's face (and the cradle's slope): z towards the viewer. */
+/** Up the SumUp device's face (and the cradle's bed): z towards the viewer. */
 const SUMUP_UP = { y: Math.cos(SUMUP.lean), z: -Math.sin(SUMUP.lean) };
 /** Out of the SumUp device's screen. */
 const SUMUP_OUT = { y: Math.sin(SUMUP.lean), z: Math.cos(SUMUP.lean) };
-/** Foot of the cradle's slope behind the front lip, where the device's lower back edge rests. */
-const SUMUP_TROUGH = { z: SUMUP.cradle.d / 2 - SUMUP.cradle.ledge, y: SUMUP.cradle.front - SUMUP.cradle.dip };
+/** How deep the pocket is, square to the bed: the device's thickness and what the lip's top stands over its face. */
+const SUMUP_POCKET = SUMUP.device.d + SUMUP.cradle.cover;
+/** The back's upper edge, not rounded: the bed's line ends there, at the back's height. */
+const SUMUP_BACK = { z: -SUMUP.cradle.d / 2, y: SUMUP.cradle.back };
+/**
+ * The middle of the lip's rounded nose: the lip's top touches it and lies the
+ * pocket's depth over the bed's line, so the front's height follows from that.
+ */
+const SUMUP_NOSE = {
+  z: SUMUP.cradle.d / 2 - SUMUP.cradle.nose,
+  y:
+    (SUMUP_BACK.y * SUMUP_OUT.y +
+      SUMUP_BACK.z * SUMUP_OUT.z +
+      SUMUP_POCKET -
+      SUMUP.cradle.nose -
+      (SUMUP.cradle.d / 2 - SUMUP.cradle.nose) * SUMUP_OUT.z) /
+    SUMUP_OUT.y,
+};
 
 /**
- * Side outline of the SumUp cradle around z = 0: the rounded front lip, the
- * trough behind it, the slope up along the device, the rounded back.
+ * A point of one of the cradle's two rising lines, where it is this far from
+ * the front: the lip's top (running on as the walls' tops up to the peak) or
+ * the bed (running up to the back).
  *
- * @returns the outline points
+ * @param line - which line
+ * @param fromFront - how far from the cradle's front
+ * @returns the point (z round the cradle's middle)
  */
-function sumupCradleOutline(): SidePoint[] {
-  const { d, front, radius, arcSteps } = SUMUP.cradle;
+function sumupRising(line: "lip" | "bed", fromFront: number): SidePoint {
+  // (the lip's line touches the nose's rounding where that looks out of the device's screen, the bed's ends in the back's edge)
+  const nose = SUMUP.cradle.nose;
+  const touch =
+    line === "lip" ? { z: SUMUP_NOSE.z + nose * SUMUP_OUT.z, y: SUMUP_NOSE.y + nose * SUMUP_OUT.y } : SUMUP_BACK;
+  const z = SUMUP.cradle.d / 2 - fromFront;
+  return { z, y: touch.y + ((z - touch.z) / SUMUP_UP.z) * SUMUP_UP.y };
+}
+
+/** The lip's inner edge, where the opening for the device begins. */
+const SUMUP_LIP = sumupRising("lip", SUMUP.cradle.lip.d);
+/** Foot of the cradle's bed at the pocket's bottom, where the device's lower back edge rests. */
+const SUMUP_FOOT = {
+  z: SUMUP_LIP.z - SUMUP_OUT.z * SUMUP_POCKET,
+  y: SUMUP_LIP.y - SUMUP_OUT.y * SUMUP_POCKET,
+};
+
+/**
+ * The line the top of the SumUp cradle's body follows in the side view, around
+ * z = 0 from the front to the back: the lip's rounded nose and its rising top,
+ * the pocket behind it, the bed up along the device to the back's sharp edge.
+ *
+ * @returns the line's points
+ */
+function sumupCradleTop(): SidePoint[] {
+  const { nose, arcSteps } = SUMUP.cradle;
   const { lean } = SUMUP;
-  // the back's rounding meets the slope where its normal is the device's
-  const backZ = -d / 2 + radius.top;
-  const touchZ = backZ + radius.top * SUMUP_OUT.z;
-  const along = (SUMUP_TROUGH.z - touchZ) / -SUMUP_UP.z;
-  const backY = SUMUP_TROUGH.y + along * SUMUP_UP.y - radius.top * SUMUP_OUT.y;
-  const corners = [
-    { z: d / 2 - radius.bottom, y: radius.bottom, r: radius.bottom, from: -Math.PI / 2, to: 0 },
-    { z: d / 2 - radius.nose, y: front - radius.nose, r: radius.nose, from: 0, to: Math.PI / 2 },
-    { z: backZ, y: backY, r: radius.top, from: lean, to: Math.PI },
-    { z: -d / 2 + radius.bottom, y: radius.bottom, r: radius.bottom, from: Math.PI, to: Math.PI + Math.PI / 2 },
-  ];
-  const arcs = corners.map((c) =>
-    Array.from({ length: arcSteps + 1 }, (_, i) => {
-      const angle = c.from + (i / arcSteps) * (c.to - c.from);
-      return { z: c.z + c.r * Math.cos(angle), y: c.y + c.r * Math.sin(angle) };
-    }),
-  );
-  return [...arcs[0], ...arcs[1], SUMUP_TROUGH, ...arcs[2], ...arcs[3]];
+  const arc = Array.from({ length: arcSteps + 1 }, (_, i) => {
+    const angle = (i / arcSteps) * lean;
+    return { z: SUMUP_NOSE.z + nose * Math.cos(angle), y: SUMUP_NOSE.y + nose * Math.sin(angle) };
+  });
+  return [...arc, SUMUP_LIP, SUMUP_FOOT, SUMUP_BACK];
 }
 
 /**
- * The SumUp Solo in its cradle.
+ * Side outline of what stands over the cradle's body of a side wall: from the
+ * lip's inner edge on up in the lip's line to the peak, down to the notch on
+ * the bed's line (from there to the back the wall is no higher than the bed),
+ * and under the pocket and the bed a little into the body.
  *
- * @returns the cradle, its logo, the device and its screen
+ * @returns the outline points
  */
-function sumupSolo(): BoxPart[] {
-  const { gap, z, cradle, device, lean, screen } = SUMUP;
-  const x = -BOX_WIDTH / 2 - gap - cradle.w / 2;
-  const tilt = -lean;
-  // the device's lower back edge in the trough, its back sunk into the slope
-  const lift = device.d / 2 - device.sink;
-  const centre = {
-    y: SUMUP_TROUGH.y + SUMUP_UP.y * (device.h / 2) + SUMUP_OUT.y * lift,
-    z: z + SUMUP_TROUGH.z + SUMUP_UP.z * (device.h / 2) + SUMUP_OUT.z * lift,
+function sumupWallOutline(): SidePoint[] {
+  const { peak, notch, bury } = SUMUP.cradle;
+  const buried = (p: SidePoint): SidePoint => ({ z: p.z - SUMUP_OUT.z * bury, y: p.y - SUMUP_OUT.y * bury });
+  const low = sumupRising("bed", notch);
+  return [buried(SUMUP_LIP), SUMUP_LIP, sumupRising("lip", peak), low, buried(low), buried(SUMUP_FOOT)];
+}
+
+/** How thick the walls' rails over the device's face are: from just above the face up to the walls' top line. */
+const SUMUP_RAIL = SUMUP.cradle.cover - SUMUP.cradle.rail.clear;
+
+/**
+ * Outline of the fillet between a wall's rail and the lip, seen square onto
+ * the device's face (x across from the rail's inner edge, z down the face from
+ * the fillet's upper end): the opening's lower corner, rounded like the
+ * device's.
+ *
+ * @param side - -1 for the left wall, 1 for the right
+ * @returns the outline points
+ */
+function sumupFilletOutline(side: number): { x: number; z: number }[] {
+  const r = SUMUP.device.corner;
+  const steps = SUMUP.cradle.cornerSteps;
+  const arc = Array.from({ length: steps + 1 }, (_, i) => {
+    const angle = ((i / steps) * Math.PI) / 2;
+    return { x: -side * r * (1 - Math.cos(angle)), z: r * Math.sin(angle) };
+  });
+  return [{ x: 0, z: r }, ...arc];
+}
+
+/**
+ * Side outline of the rail a side wall carries along its rising front part:
+ * under the wall's top from the lip's inner edge to the peak, down to just
+ * above the device's face, its end cut in the line the wall comes down in.
+ *
+ * @returns the outline points
+ */
+function sumupRailOutline(): SidePoint[] {
+  const { peak, notch } = SUMUP.cradle;
+  const thick = SUMUP_RAIL;
+  const [high, low] = [sumupRising("lip", peak), sumupRising("bed", notch)];
+  // (how far down the wall's falling line the rail's underside is reached)
+  const along = thick / ((high.z - low.z) * SUMUP_OUT.z + (high.y - low.y) * SUMUP_OUT.y);
+  return [
+    SUMUP_LIP,
+    high,
+    { z: high.z + (low.z - high.z) * along, y: high.y + (low.y - high.y) * along },
+    { z: SUMUP_LIP.z - SUMUP_OUT.z * thick, y: SUMUP_LIP.y - SUMUP_OUT.y * thick },
+  ];
+}
+
+/**
+ * The cradle's cable: the half-round outlet at the foot of its back it comes
+ * out of, the white cable (1 m) coiled up on the floor behind the cradle and
+ * the USB-C plug at its end, lying beside the coil.
+ *
+ * @param x - the cradle's middle across
+ * @returns the parts
+ */
+function sumupCable(x: number): BoxPart[] {
+  const { outlet, coil, tail, housing, tip, r, lift } = SUMUP.cradle.cable;
+  const back = SUMUP.z - SUMUP.cradle.d / 2;
+  // the coil's middle, from the outlet: the cable runs straight back and into the coil's right side
+  const middle = { x: -coil.r, z: -(coil.gap + coil.r) };
+  const step = (coil.stepDegrees / DEGREES_PER_HALF_TURN) * Math.PI;
+  const steps = Math.round((coil.turns * 2 * Math.PI) / step);
+  // round the coil, each turn the cable's thickness higher; it ends at the coil's back, heading to the side
+  const turns = Array.from({ length: steps + 1 }, (_, i) => {
+    const angle = (i / steps) * coil.turns * 2 * Math.PI;
+    return {
+      x: middle.x + coil.r * Math.cos(angle),
+      y: (angle / Math.PI) * r,
+      z: middle.z - coil.r * Math.sin(angle),
+    };
+  });
+  const top = turns[turns.length - 1];
+  const end = { x: top.x - tail, y: 0, z: top.z };
+  const points = [{ x: 0, y: 0, z: 0 }, ...turns, { x: top.x - tail / 2, y: top.y / 2, z: top.z }, end];
+  return [
+    // (where the cable comes out: half-round, white like the cradle)
+    {
+      kind: "section",
+      name: "sumup-cradle-outlet",
+      material: "sumupWhite",
+      thickness: outlet.t,
+      outline: Array.from({ length: outlet.steps + 1 }, (_, i) => {
+        const angle = (i / outlet.steps) * Math.PI;
+        return { x: outlet.r * Math.cos(angle), y: outlet.r * Math.sin(angle) };
+      }),
+      position: { x, y: 0, z: back - outlet.t / 2 },
+    },
+    {
+      kind: "tube",
+      name: "sumup-cable",
+      material: "sumupWhite",
+      radius: r,
+      points,
+      position: { x, y: r + lift, z: back },
+    },
+    // (the plug lying across, in the cable's line)
+    {
+      name: "sumup-cable-plug",
+      material: "sumupWhite",
+      size: { w: housing.d, h: housing.h, d: housing.w },
+      position: { x: x + end.x - housing.d / 2, y: housing.h / 2, z: back + end.z },
+    },
+    {
+      name: "sumup-cable-plug-tip",
+      material: "metal",
+      size: { w: tip.d, h: tip.h, d: tip.w },
+      position: { x: x + end.x - housing.d - tip.d / 2, y: housing.h / 2, z: back + end.z },
+    },
+  ];
+}
+
+/**
+ * The SumUp Solo's charging cradle: the bed between its two side walls, the
+ * logo on its front lip and the plug the device sits on.
+ *
+ * @param x - its middle across
+ * @returns the cradle's parts
+ */
+function sumupCradle(x: number): BoxPart[] {
+  const { z, cradle, lean, screen } = SUMUP;
+  const { plug, feet, base, rail } = cradle;
+  // where the lip's top begins behind its rounded nose
+  const lipFrom = {
+    z: SUMUP_NOSE.z + cradle.nose * SUMUP_OUT.z,
+    y: SUMUP_NOSE.y + cradle.nose * SUMUP_OUT.y,
   };
-  const out = device.d / 2 + screen.print / 2;
   return [
     {
-      kind: "profile",
+      kind: "relief",
       name: "sumup-cradle",
       material: "sumupWhite",
-      thickness: cradle.w,
-      outline: sumupCradleOutline(),
-      rounding: cradle.rounding,
+      // (its upright edges rounded like the device's corners, its underside flat on the rubber strips)
+      outline: roundedRectangle(cradle.w, cradle.d, SUMUP.device.corner, cradle.cornerSteps),
+      top: sumupCradleTop(),
+      from: feet.h,
       position: { x, y: 0, z },
     },
+    ...[-1, 1].map((side, k): BoxPart => ({
+      kind: "profile",
+      name: `sumup-cradle-wall-${k + 1}`,
+      material: "sumupWhite",
+      thickness: cradle.wall,
+      // (no rounded edges: its outer face runs on from the body's side without a seam)
+      outline: sumupWallOutline(),
+      position: { x: x + side * (cradle.w / 2 - cradle.wall / 2), y: 0, z },
+    })),
+    // (the walls' wider tops over the device's face, inside of the walls themselves)
+    ...[-1, 1].map((side, k): BoxPart => ({
+      kind: "profile",
+      name: `sumup-cradle-rail-${k + 1}`,
+      material: "sumupWhite",
+      thickness: rail.w - cradle.wall,
+      outline: sumupRailOutline(),
+      position: { x: x + side * (cradle.w / 2 - (cradle.wall + rail.w) / 2), y: 0, z },
+    })),
+    // (and where the rails meet the lip the opening's corners, rounded like the device's and lying over them)
+    ...[-1, 1].map((side, k): BoxPart => {
+      const up = SUMUP.device.corner;
+      const out = SUMUP.device.d + rail.clear + SUMUP_RAIL / 2;
+      return {
+        kind: "flat",
+        name: `sumup-cradle-corner-${k + 1}`,
+        material: "sumupWhite",
+        thickness: SUMUP_RAIL,
+        outline: sumupFilletOutline(side),
+        position: {
+          x: x + side * (cradle.w / 2 - rail.w),
+          y: SUMUP_FOOT.y + SUMUP_UP.y * up + SUMUP_OUT.y * out,
+          z: z + SUMUP_FOOT.z + SUMUP_UP.z * up + SUMUP_OUT.z * out,
+        },
+        tilt: Math.PI / 2 - lean,
+      };
+    }),
+    // (lying on the lip's rising top, in its middle between the rounded nose and the pocket)
     {
       name: "sumup-logo",
       material: "sumupLogo",
       size: { w: cradle.logo.w, h: cradle.logo.h, d: screen.print },
-      position: { x, y: cradle.logo.up, z: z + cradle.d / 2 + screen.print / 2 },
+      position: {
+        x,
+        y: (lipFrom.y + SUMUP_LIP.y) / 2 + (SUMUP_OUT.y * screen.print) / 2,
+        z: z + (lipFrom.z + SUMUP_LIP.z) / 2 + (SUMUP_OUT.z * screen.print) / 2,
+      },
+      tilt: -lean,
     },
+    {
+      name: "sumup-cradle-plug",
+      material: "metal",
+      size: { w: plug.w, h: plug.h, d: plug.d },
+      position: {
+        x,
+        y: SUMUP_FOOT.y + SUMUP_UP.y * (plug.h / 2) + SUMUP_OUT.y * (SUMUP.device.d / 2),
+        z: z + SUMUP_FOOT.z + SUMUP_UP.z * (plug.h / 2) + SUMUP_OUT.z * (SUMUP.device.d / 2),
+      },
+      tilt: -lean,
+    },
+    // underneath: the plate with its rounded corners and on it the two rubber strips it stands on (their ends round)
+    ...[cradle.d / 2 - feet.in - feet.d / 2, -cradle.d / 2 + feet.in + feet.d / 2].map((at, k): BoxPart => ({
+      kind: "flat",
+      name: `sumup-cradle-foot-${k + 1}`,
+      material: "rubber",
+      thickness: feet.h,
+      outline: roundedRectangle(feet.w, feet.d, feet.d / 2, cradle.arcSteps),
+      position: { x, y: feet.h / 2, z: z + at },
+    })),
+    {
+      kind: "flat",
+      name: "sumup-cradle-base",
+      material: "sumupWhite",
+      thickness: base.t,
+      outline: roundedRectangle(cradle.w - 2 * base.in, cradle.d - 2 * base.in, base.r, cradle.arcSteps),
+      position: { x, y: feet.h - base.t / 2, z },
+    },
+    ...sumupCable(x),
+  ];
+}
+
+/**
+ * The SumUp Solo itself, lying on the cradle's bed: its body, the touch
+ * screen, the power button on its right side, the port in its lower end and
+ * the card's slot in its upper one.
+ *
+ * @param x - its middle across
+ * @returns the device's parts: each moves with it when it is taken out, and a click on it does that
+ */
+function sumupDevice(x: number): BoxPart[] {
+  const { z, device, lean, screen, button, port, slot } = SUMUP;
+  const tilt = -lean;
+  // a place on the device: `up` its face from the lower end, `out` from its back
+  const at = (up: number, out: number): { y: number; z: number } => ({
+    y: SUMUP_FOOT.y + SUMUP_UP.y * up + SUMUP_OUT.y * out,
+    z: z + SUMUP_FOOT.z + SUMUP_UP.z * up + SUMUP_OUT.z * out,
+  });
+  return [
     {
       kind: "roundedPlate",
       name: "sumup-device",
       material: "sumupWhite",
       size: { w: device.w, h: device.h, d: device.d },
       radius: device.corner,
-      position: { x, ...centre },
+      position: { x, ...at(device.h / 2, device.d / 2) },
       tilt,
     },
     {
       name: "sumup-screen",
       material: "sumupScreen",
       size: { w: screen.w, h: screen.h, d: screen.print },
-      position: {
-        x,
-        y: centre.y + SUMUP_OUT.y * out + SUMUP_UP.y * screen.up,
-        z: centre.z + SUMUP_OUT.z * out + SUMUP_UP.z * screen.up,
-      },
+      position: { x, ...at(device.h / 2, device.d + screen.print / 2) },
+      tilt,
+    },
+    {
+      name: "sumup-device-button",
+      material: "sumupWhite",
+      size: { w: button.t, h: button.s, d: button.s },
+      position: { x: x + device.w / 2 + button.t / 2, ...at(device.h / 2 + button.up, device.d / 2) },
+      tilt,
+    },
+    {
+      name: "sumup-device-port",
+      material: "black",
+      size: { w: port.w, h: port.t, d: port.h },
+      position: { x, ...at(-port.t / 2, device.d / 2) },
+      tilt,
+    },
+    // (the card's slot along its upper end, as in the photo from behind)
+    {
+      name: "sumup-device-slot",
+      material: "black",
+      size: { w: slot.w, h: slot.t, d: slot.h },
+      position: { x, ...at(device.h + slot.t / 2, device.d / 2) },
       tilt,
     },
   ];
+}
+
+/**
+ * The SumUp Solo in its cradle.
+ *
+ * @returns the cradle's parts (`sumup-cradle...`, `sumup-logo`) and the device's (`sumup-device...`, `sumup-screen`)
+ */
+function sumupSolo(): BoxPart[] {
+  const x = -BOX_WIDTH / 2 - SUMUP.gap - SUMUP.cradle.w / 2;
+  return [
+    ...sumupCradle(x),
+    ...sumupDevice(x).map((part): BoxPart => ({ ...part, movesWithTerminal: true, toggles: { device: "terminal" } })),
+  ];
+}
+
+/** The middle of the SumUp device as it lies in its cradle: the 3D view turns it about this when it is taken out. */
+export const TERMINAL_MIDDLE: Vec3 = {
+  x: -BOX_WIDTH / 2 - SUMUP.gap - SUMUP.cradle.w / 2,
+  y: SUMUP_FOOT.y + (SUMUP_UP.y * SUMUP.device.h) / 2 + (SUMUP_OUT.y * SUMUP.device.d) / 2,
+  z: SUMUP.z + SUMUP_FOOT.z + (SUMUP_UP.z * SUMUP.device.h) / 2 + (SUMUP_OUT.z * SUMUP.device.d) / 2,
+};
+
+/**
+ * Where the SumUp device is on its way out of its cradle, as the 3D view's
+ * group (round {@link TERMINAL_MIDDLE}) places it: the cradle guides it, so it
+ * is first pushed up its own slope until it is out, then lifted off the bed,
+ * then carried in an arc before the cradle and laid flat on the floor, its
+ * screen up. Each step starts and ends gently.
+ *
+ * @param progress - 0 in the cradle, 1 lying before it
+ * @returns how far it is tilted on (radians, about the axis across) and where its middle is
+ */
+export function terminalPose(progress: number): { tilt: number; middle: Vec3 } {
+  const { device, cradle, taken, lean } = SUMUP;
+  const [slid, out, over] = taken.steps.map(({ until }, n) => {
+    const since = n > 0 ? taken.steps[n - 1].until : 0;
+    const s = Math.min(1, Math.max(0, (progress - since) / (until - since)));
+    return s * s * (HOLDER_MOVE.ease - 2 * s);
+  });
+  const lifted = {
+    y: TERMINAL_MIDDLE.y + SUMUP_UP.y * taken.slide + SUMUP_OUT.y * taken.lift,
+    z: TERMINAL_MIDDLE.z + SUMUP_UP.z * taken.slide + SUMUP_OUT.z * taken.lift,
+  };
+  const rest = { y: device.d / 2, z: SUMUP.z + cradle.d / 2 + taken.gap + device.h / 2 };
+  return {
+    tilt: -(Math.PI / 2 - lean) * over,
+    middle: {
+      x: TERMINAL_MIDDLE.x,
+      y:
+        TERMINAL_MIDDLE.y +
+        SUMUP_UP.y * taken.slide * slid +
+        SUMUP_OUT.y * taken.lift * out +
+        (rest.y - lifted.y) * over +
+        taken.arc * Math.sin(Math.PI * over),
+      z:
+        TERMINAL_MIDDLE.z +
+        SUMUP_UP.z * taken.slide * slid +
+        SUMUP_OUT.z * taken.lift * out +
+        (rest.z - lifted.z) * over,
+    },
+  };
 }
 
 /**
@@ -5098,8 +5513,504 @@ const PARTS: BoxPart[] = [
   ...DISPLAY_ON_LID.map(displayInside),
 ];
 
+/**
+ * The kitchen printer: the same receipt printer in a wooden box of its own
+ * (same wood, same white glaze), standing on the floor right of the cash box
+ * (cm, from the photos of the real one and as measured on it). The
+ * box (`w` wide, `d` deep, its walls `h` high) stands on four `glider`s
+ * (brown caps, grey `felt` on them with a `hole` for the cross-head `screw`,
+ * their middles `in` from the box's edges both ways); its side walls run
+ * from back to front, the back wall, the floor and a cross wall stand between
+ * them, the cross wall `rear` before the back wall (the bay for the power
+ * strip). The printer stands upright in the front left bay, open to the
+ * front, in the middle between the left wall and the divider, its wall
+ * bracket on the cross wall; right of the divider a front panel (`panel`
+ * wide) closes the bay for the spare rolls and cables (`inset` behind the
+ * front). A loose lid lies on
+ * top, exactly as large as the box (its edges rounded by `rounding`), in two
+ * pieces (photo from above): its back right `corner` is cut off slantwise,
+ * `across` along the back edge and `along` the right one, the saw's `cut`
+ * between the two; a click on either takes both off together: lifted `lift` straight up, moved to
+ * the right and laid on the floor `aside` beside the box (`steps`: the share
+ * of the way's time by which each of the three is done). Under it (`inside`,
+ * as in the photo with the lid off): in the bay behind the front panel a white
+ * power `strip` on the floor (`beside` from the divider), two black power
+ * `supply` units plugged into it (`gap` apart), on them a spare paper `roll`
+ * standing on its end, and the blue data `lead` coiled before the strip; in
+ * the rear bay the white network `device` (the router, nearly as high as the
+ * bay) with its antenna lying on it along its back edge. The black `mains` cable runs from the
+ * strip along the right wall through a `notch` at the cross wall's foot
+ * (`fromWall` from the right wall) into the rear bay, `through` behind the
+ * cross wall up beside the router (bending over `rise`) and lies coiled on
+ * top of it, over the antenna; its mains `plug` (the same as the cash box's)
+ * lies on the router beside the coil, `in` from the router's left end and
+ * from the back wall. `gap` from the cash box's power cable, `z` its middle from back to
+ * front. Screws as in the photos: `screws` gives their places on the left
+ * wall and the back wall (`edge` from an edge, `rows` heights as shares of
+ * the walls' height).
+ */
+const KITCHEN_PRINTER = {
+  gap: 15,
+  z: 0,
+  w: 28,
+  d: 26,
+  h: 24,
+  panel: 8,
+  rear: 7.5,
+  inset: 0.2,
+  lid: {
+    rounding: 0.3,
+    corner: { across: 11, along: 9.5, cut: 0.15 },
+    label: { w: 9, h: 1.1, print: 0.02 },
+    lift: 5,
+    aside: 2,
+    steps: [{ until: 0.25 }, { until: 0.65 }, { until: 1 }],
+  },
+  inside: {
+    strip: { w: 5, h: 4, d: 12, beside: 0.2 },
+    supply: { w: 4.5, h: 5.5, d: 5, gap: 0.6 },
+    roll: { radius: 3.9, h: 5.8, core: 0.6, proud: 0.05 },
+    lead: { radius: 0.25, rx: 2.8, rz: 1.6, turns: 2, stepDegrees: 30, fromFront: 0.4 },
+    device: { w: 20, h: 18, d: 5, antenna: { radius: 0.35, length: 9 } },
+    mains: { radius: 0.3, rx: 5.5, rz: 2.2, turns: 2.5, stepDegrees: 20, rise: 2, through: 1 },
+    plug: { in: 0.3 },
+    notch: { w: 1.6, h: 1.4, fromWall: 1.1 },
+  },
+  glider: {
+    radius: 1.25,
+    h: 0.5,
+    in: 4,
+    felt: { radius: 1.1, h: 0.3, hole: 0.2, steps: 12 },
+    screw: { h: 0.1, slot: { l: 0.26, w: 0.05, print: 0.01 } },
+  },
+  screws: { edge: 2.5, rows: [{ share: 0.25 }, { share: 0.75 }] },
+};
+
+/**
+ * A cable coiled up in an oval, each turn its thickness higher.
+ *
+ * @param coil - the oval
+ * @param coil.radius - the cable's radius
+ * @param coil.rx - the oval's half size across
+ * @param coil.rz - its half size from back to front
+ * @param coil.turns - how many turns
+ * @param coil.stepDegrees - a point every so many degrees
+ * @returns the cable's points round the oval's middle, from its underside up
+ */
+function ovalCoil(coil: { radius: number; rx: number; rz: number; turns: number; stepDegrees: number }): Vec3[] {
+  const steps = Math.round((coil.turns * 2 * DEGREES_PER_HALF_TURN) / coil.stepDegrees);
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const angle = (i / steps) * coil.turns * 2 * Math.PI;
+    return { x: coil.rx * Math.cos(angle), y: (angle / Math.PI) * coil.radius, z: coil.rz * Math.sin(angle) };
+  });
+}
+
+/**
+ * What lies in the kitchen printer's box under its lid: the power strip with
+ * the two power supplies, the spare roll on them and the data lead in the bay
+ * behind the front panel; the router in the rear bay, the mains cable through
+ * the cross wall's notch and coiled on it.
+ *
+ * @param bayMin - the front right bay's lower left back corner
+ * @param bayMax - its upper right front corner
+ * @param rearMin - the rear bay's lower left back corner
+ * @param rearMax - its upper right front corner
+ * @param way - where across the mains cable runs through the cross wall's notch
+ * @returns the parts
+ */
+function kitchenInside(bayMin: Vec3, bayMax: Vec3, rearMin: Vec3, rearMax: Vec3, way: number): BoxPart[] {
+  const { strip, supply, roll, lead, device, mains, plug } = KITCHEN_PRINTER.inside;
+  const bayX = (bayMin.x + bayMax.x) / 2;
+  const stripAt = { x: bayMin.x + strip.beside + strip.w / 2, y: bayMin.y + strip.h / 2, z: bayMin.z + strip.d / 2 };
+  const supplyTop = bayMin.y + strip.h + supply.h;
+  const rollAt = { x: bayX, y: supplyTop + roll.h / 2, z: bayMin.z + roll.radius };
+  const rearMiddle = { x: (rearMin.x + rearMax.x) / 2, z: (rearMin.z + rearMax.z) / 2 };
+  const deviceTop = rearMin.y + device.h;
+  // on the router: the plug lying at its left end, the coil on the rest of it, the antenna under the coil
+  const lying = modelBounds(powerPlug({ x: 0, y: 0, z: 0 }));
+  const plugAt = {
+    x: rearMiddle.x - device.w / 2 + plug.in - lying.min.x,
+    y: deviceTop - lying.min.y,
+    z: rearMin.z + plug.in - lying.min.z,
+  };
+  // (where the cable leaves the plug's strain relief, as on the cash box's plug)
+  const plugEnd = {
+    x: plugAt.x + PLUG_CABLE_END.x - POWER_CABLE.plug.x,
+    y: plugAt.y,
+    z: plugAt.z + PLUG_CABLE_END.z - POWER_CABLE.plug.front,
+  };
+  const coilAt = {
+    x: rearMiddle.x + device.w / 2 - mains.rx - mains.radius,
+    y: deviceTop + 2 * device.antenna.radius + mains.radius,
+    z: rearMiddle.z,
+  };
+  const coil = ovalCoil(mains).map((p) => ({ x: coilAt.x + p.x, y: coilAt.y + p.y, z: coilAt.z + p.z }));
+  const coilEnd = coil[coil.length - 1];
+  const low = bayMin.y + mains.radius;
+  return [
+    {
+      name: "kitchen-power-strip",
+      material: "sumupWhite",
+      size: { w: strip.w, h: strip.h, d: strip.d },
+      position: stripAt,
+    },
+    ...[0, 1].map((k): BoxPart => ({
+      name: `kitchen-power-supply-${k + 1}`,
+      material: "black",
+      size: { w: supply.w, h: supply.h, d: supply.d },
+      position: {
+        x: stripAt.x,
+        y: bayMin.y + strip.h + supply.h / 2,
+        z: stripAt.z + (k - 1 / 2) * (supply.d + supply.gap),
+      },
+    })),
+    {
+      kind: "cylinder",
+      axis: "y",
+      name: "kitchen-spare-roll",
+      material: "paper",
+      radius: roll.radius,
+      length: roll.h,
+      position: rollAt,
+    },
+    {
+      kind: "cylinder",
+      axis: "y",
+      name: "kitchen-spare-roll-core",
+      material: "black",
+      radius: roll.core,
+      length: roll.h + roll.proud,
+      position: rollAt,
+    },
+    {
+      kind: "tube",
+      name: "kitchen-data-lead",
+      material: "usbBlue",
+      radius: lead.radius,
+      points: ovalCoil(lead),
+      position: { x: bayX, y: supplyTop + lead.radius, z: bayMax.z - lead.fromFront - lead.rz - lead.radius },
+    },
+    {
+      name: "kitchen-network-device",
+      material: "sumupWhite",
+      size: { w: device.w, h: device.h, d: device.d },
+      position: { x: rearMiddle.x, y: rearMin.y + device.h / 2, z: rearMiddle.z },
+    },
+    {
+      kind: "cylinder",
+      axis: "x",
+      name: "kitchen-network-antenna",
+      material: "sumupWhite",
+      radius: device.antenna.radius,
+      length: device.antenna.length,
+      position: {
+        x: coilAt.x,
+        y: deviceTop + device.antenna.radius,
+        z: rearMiddle.z - device.d / 2 + device.antenna.radius,
+      },
+    },
+    // the mains cable: from the strip's end along the floor through the notch, up beside the router, coiled on it,
+    // its end in the plug lying beside the coil
+    {
+      kind: "tube",
+      name: "kitchen-mains-cable",
+      material: "black",
+      radius: mains.radius,
+      points: [
+        { x: stripAt.x + strip.w / 2, y: low, z: bayMin.z + mains.through },
+        { x: way, y: low, z: bayMin.z + mains.through },
+        { x: way, y: low, z: rearMax.z - mains.through },
+        { x: way, y: low + mains.rise, z: rearMiddle.z },
+        { x: way, y: coilAt.y - mains.rise, z: rearMiddle.z },
+        ...coil,
+        { x: (coilEnd.x + plugEnd.x) / 2, y: (coilEnd.y + plugEnd.y) / 2, z: plugEnd.z },
+        plugEnd,
+      ],
+      position: { x: 0, y: 0, z: 0 },
+    },
+    ...powerPlug(plugAt).map((part): BoxPart => ({
+      ...part,
+      name: part.name.replace(/^power-plug/, "kitchen-mains-plug"),
+    })),
+  ];
+}
+
+/**
+ * One of the feet under the kitchen printer's box (photo from below): a brown
+ * plastic cap screwed to the floor board, grey felt glued onto it, a hole in
+ * the felt's middle through which the cross-head screw is seen.
+ *
+ * @param name - the cap's name (the felt's halves get "-felt-1|2", the screw "-screw", its slots "-screw-slot-1|2")
+ * @param at - the foot's middle on the ground
+ * @returns the foot's parts
+ */
+function kitchenGlider(name: string, at: Vec3): BoxPart[] {
+  const { radius, h, felt, screw } = KITCHEN_PRINTER.glider;
+  const { slot } = screw;
+  /**
+   * Half of the felt's ring, seen from above.
+   *
+   * @param side - -1 its back half, 1 its front one
+   * @returns its outline: the outer arc, then the hole's back
+   */
+  const half = (side: number): { x: number; z: number }[] => {
+    const arc = (r: number): { x: number; z: number }[] =>
+      Array.from({ length: felt.steps + 1 }, (_, i) => {
+        const angle = (i / felt.steps) * Math.PI;
+        return { x: at.x + r * Math.cos(angle), z: at.z + side * r * Math.sin(angle) };
+      });
+    return [...arc(felt.radius), ...arc(felt.hole).reverse()];
+  };
+  const head = felt.h - screw.h;
+  return [
+    {
+      kind: "cylinder",
+      axis: "y",
+      name,
+      material: "capBrown",
+      radius,
+      length: h - felt.h,
+      position: { x: at.x, y: at.y + (h + felt.h) / 2, z: at.z },
+    },
+    ...[-1, 1].map((side, i): BoxPart => ({
+      kind: "flat",
+      name: `${name}-felt-${i + 1}`,
+      material: "feltGrey",
+      thickness: felt.h,
+      outline: half(side),
+      position: { x: 0, y: at.y + felt.h / 2, z: 0 },
+    })),
+    // the screw's head deep in the hole, its cross slot seen from below
+    {
+      kind: "cylinder",
+      axis: "y",
+      name: `${name}-screw`,
+      material: "stainless",
+      radius: felt.hole,
+      length: screw.h,
+      position: { x: at.x, y: at.y + head + screw.h / 2, z: at.z },
+    },
+    ...[
+      { w: slot.l, d: slot.w },
+      { w: slot.w, d: slot.l },
+    ].map(({ w, d }, i): BoxPart => ({
+      name: `${name}-screw-slot-${i + 1}`,
+      material: "black",
+      size: { w, h: slot.print, d },
+      position: { x: at.x, y: at.y + head - slot.print / 2, z: at.z },
+    })),
+  ];
+}
+
+/**
+ * The kitchen printer's box with its printer.
+ *
+ * @param printer - the cash box's printer as it hangs there, closed and with its cover open: copied into the kitchen printer's box
+ * @returns the parts, all named "kitchen-..."
+ */
+function kitchenPrinter(printer: readonly BoxPart[]): BoxPart[] {
+  const { gap, w, d, h, panel, rear, inset, lid, glider, screws, inside } = KITCHEN_PRINTER;
+  const taken = modelBounds(printer.filter((part) => part.printer !== "open"));
+  const others = modelBounds(PARTS);
+  // the box's left, back and underside
+  const left = others.max.x + gap;
+  const back = KITCHEN_PRINTER.z - d / 2;
+  const low = glider.h;
+  const [front, right, top] = [back + d, left + w, low + h];
+  // the cross wall before the rear bay, the divider left of the front panel
+  const cross = back + BOARD + rear;
+  const divider = right - BOARD - panel - BOARD;
+  // how much shorter the lid's cut-off corner is along the back and the left edge for the saw's cut
+  const diagonal = Math.hypot(lid.corner.across, lid.corner.along);
+  const slant = {
+    x: (lid.corner.cut * diagonal) / lid.corner.along,
+    z: (lid.corner.cut * diagonal) / lid.corner.across,
+  };
+  // where the mains cable runs from the front right bay into the rear bay: along the right wall
+  const way = right - BOARD - inside.notch.fromWall;
+  // (the printer in the middle between the left wall and the divider)
+  const beside = (divider - left - BOARD - (taken.max.x - taken.min.x)) / 2;
+  const board = (name: string, min: Vec3, max: Vec3, grain?: "x" | "y" | "z"): BoxPart => ({
+    name: `kitchen-${name}`,
+    material: "wood",
+    size: { w: max.x - min.x, h: max.y - min.y, d: max.z - min.z },
+    position: { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 },
+    ...(grain ? { grain } : {}),
+  });
+  // the printer, moved from the cash box's holder into the bay: on the floor, its bracket on the cross wall
+  const move = {
+    x: left + BOARD + beside - taken.min.x,
+    y: low + BOARD - taken.min.y,
+    z: cross + BOARD - taken.min.z,
+  };
+  const moved = printer.map((part): BoxPart => {
+    // (its paper cover opens like the cash box's, by a click on its lever, on its own)
+    const copy = { ...part, name: `kitchen-${part.name}` };
+    delete copy.toggles;
+    return {
+      ...copy,
+      ...(part.toggles ? { toggles: { ...part.toggles, device: "kitchenPrinter" as const } } : {}),
+      position: { x: part.position.x + move.x, y: part.position.y + move.y, z: part.position.z + move.z },
+    };
+  });
+  const heights = screws.rows.map((row) => low + row.share * h);
+  const screwBack = (name: string, x: number, y: number): BoxPart[] => {
+    const centre = { x, y, z: back - SCREW.proud + SCREW.h / 2 };
+    return [
+      {
+        kind: "cylinder",
+        name: `kitchen-screw-${name}`,
+        material: "stainless",
+        radius: SCREW.radius,
+        length: SCREW.h,
+        position: centre,
+      },
+      torxFacing(`kitchen-screw-${name}`, centre, { head: SCREW.radius, h: SCREW.h }, "z", -1),
+    ];
+  };
+  return [
+    board("side-left", { x: left, y: low, z: back }, { x: left + BOARD, y: top, z: front }),
+    board("side-right", { x: right - BOARD, y: low, z: back }, { x: right, y: top, z: front }),
+    board("back", { x: left + BOARD, y: low, z: back }, { x: right - BOARD, y: top, z: back + BOARD }),
+    // (the floor's and the lid's grain runs from back to front)
+    board("floor", { x: left + BOARD, y: low, z: back + BOARD }, { x: right - BOARD, y: low + BOARD, z: front }, "z"),
+    // the cross wall, a notch at its foot for the mains cable from the power strip into the rear bay
+    {
+      kind: "section",
+      name: "kitchen-cross",
+      material: "wood",
+      grain: "y",
+      thickness: BOARD,
+      outline: [
+        { x: left + BOARD, y: low + BOARD },
+        { x: way - inside.notch.w / 2, y: low + BOARD },
+        { x: way - inside.notch.w / 2, y: low + BOARD + inside.notch.h },
+        { x: way + inside.notch.w / 2, y: low + BOARD + inside.notch.h },
+        { x: way + inside.notch.w / 2, y: low + BOARD },
+        { x: right - BOARD, y: low + BOARD },
+        { x: right - BOARD, y: top },
+        { x: left + BOARD, y: top },
+      ],
+      position: { x: 0, y: 0, z: cross + BOARD / 2 },
+    },
+    board("divider", { x: divider, y: low + BOARD, z: cross + BOARD }, { x: divider + BOARD, y: top, z: front }),
+    board(
+      "front",
+      { x: divider + BOARD, y: low + BOARD, z: front - inset - BOARD },
+      { x: right - BOARD, y: top, z: front - inset },
+    ),
+    // the loose lid in its two pieces, their edges rounded
+    ...[
+      {
+        name: "kitchen-lid",
+        outline: [
+          { x: right - lid.corner.across, z: back },
+          { x: left, z: back },
+          { x: left, z: front },
+          { x: right, z: front },
+          { x: right, z: back + lid.corner.along },
+        ],
+      },
+      {
+        name: "kitchen-lid-corner",
+        outline: [
+          { x: right, z: back },
+          { x: right - lid.corner.across + slant.x, z: back },
+          { x: right, z: back + lid.corner.along - slant.z },
+        ],
+      },
+    ].map(({ name, outline }): BoxPart => ({
+      kind: "flat",
+      name,
+      material: "wood",
+      grain: "z",
+      thickness: BOARD,
+      outline,
+      rounding: lid.rounding,
+      position: { x: 0, y: top + BOARD / 2, z: 0 },
+      toggles: { device: "kitchenLid" },
+      movesWithKitchenLid: true,
+    })),
+    // "Küchendrucker" written on the lid's front edge
+    {
+      name: "kitchen-lid-label",
+      material: "kitchenLabel",
+      size: { w: lid.label.w, h: lid.label.h, d: lid.label.print },
+      position: { x: (left + right) / 2, y: top + BOARD / 2, z: front + lid.label.print / 2 },
+      toggles: { device: "kitchenLid" },
+      movesWithKitchenLid: true,
+    },
+    ...kitchenInside(
+      { x: divider + BOARD, y: low + BOARD, z: cross + BOARD },
+      { x: right - BOARD, y: top, z: front - inset - BOARD },
+      { x: left + BOARD, y: low + BOARD, z: back + BOARD },
+      { x: right - BOARD, y: top, z: cross },
+      way,
+    ),
+    ...[left + glider.in, right - glider.in].flatMap((x, i) =>
+      [back + glider.in, front - glider.in].flatMap((z, k) =>
+        kitchenGlider(`kitchen-glider-${i * 2 + k + 1}`, { x, y: 0, z }),
+      ),
+    ),
+    ...moved,
+    // screws: through the left wall into the back wall, the cross wall and the floor; through the back wall
+    // into the floor and the divider's side of the cross wall
+    ...[back + BOARD / 2, cross + BOARD / 2].flatMap((z, i) =>
+      heights.flatMap((y, k) => screwAcross(`kitchen-screw-left-${i * 2 + k + 1}`, { x: left, y, z }, -1)),
+    ),
+    ...[back + screws.edge, (back + front) / 2, front - screws.edge].flatMap((z, i) =>
+      screwAcross(`kitchen-screw-left-floor-${i + 1}`, { x: left, y: low + BOARD / 2, z }, -1),
+    ),
+    ...[back + screws.edge, front - screws.edge].flatMap((z, i) =>
+      screwAcross(`kitchen-screw-right-floor-${i + 1}`, { x: right, y: low + BOARD / 2, z }, 1),
+    ),
+    ...[left + BOARD + screws.edge, right - BOARD - screws.edge].flatMap((x, i) => [
+      ...screwBack(`back-floor-${i + 1}`, x, low + BOARD / 2),
+      ...heights.flatMap((y, k) => screwBack(`back-${i * 2 + k + 1}`, x, y)),
+    ]),
+  ];
+}
+
+/** The cash box's printer as it hangs on its holder, closed: its housing, controls, paper and wall bracket. */
+const PRINTER_ONLY = PARTS.filter((part) => /^printer-/.test(part.name) && !HOLDER_HANDLE.test(part.name));
+
 /** All parts of the box, the printer holder's marked to move with it. */
 export const BOX_PARTS: readonly BoxPart[] = PARTS.map(onHolder);
+
+/**
+ * The kitchen printer in its wooden box, standing right of the cash box: a
+ * thing of its own; its lid comes off and its printer's paper cover opens.
+ */
+export const KITCHEN_PRINTER_PARTS: readonly BoxPart[] = kitchenPrinter(PRINTER_ONLY);
+
+/** The hinge of the kitchen printer's paper cover (side view): the cash printer's {@link COVER_HINGE}, moved with it. */
+export const KITCHEN_COVER_HINGE: SidePoint = (() => {
+  const [first] = PRINTER_ONLY;
+  const copy = KITCHEN_PRINTER_PARTS.find((part) => part.name === `kitchen-${first.name}`);
+  if (!copy) throw new Error("no printer in the kitchen printer's box");
+  return {
+    z: COVER_HINGE.z + copy.position.z - first.position.z,
+    y: COVER_HINGE.y + copy.position.y - first.position.y,
+  };
+})();
+
+/**
+ * How far the kitchen printer's loose lid is moved on its way off the box: it
+ * has no hinges, so it is lifted straight up, moved to the right and laid on
+ * the floor beside the box. Each step starts and ends gently.
+ *
+ * @param progress - 0 on the box, 1 lying beside it
+ * @returns its offset from where it lies on the box
+ */
+export function kitchenLidPose(progress: number): Vec3 {
+  const { w, h, lid, glider } = KITCHEN_PRINTER;
+  const [up, over, down] = lid.steps.map(({ until }, n) => {
+    const since = n > 0 ? lid.steps[n - 1].until : 0;
+    const s = Math.min(1, Math.max(0, (progress - since) / (until - since)));
+    return s * s * (HOLDER_MOVE.ease - 2 * s);
+  });
+  return { x: (w + lid.aside) * over, y: lid.lift * up - (lid.lift + glider.h + h) * down, z: 0 };
+}
 
 /**
  * How the printer's holder moves in and out of the box: lifted until its
@@ -5370,6 +6281,37 @@ export function partBounds(part: BoxPart): Bounds {
     return {
       min: { x: Math.min(...xs), y: Math.min(...ys), z: z - part.thickness / 2 },
       max: { x: Math.max(...xs), y: Math.max(...ys), z: z + part.thickness / 2 },
+    };
+  }
+  if (part.kind === "relief") {
+    const xs = part.outline.map((p) => p.x + x);
+    const zs = part.outline.map((p) => p.z + z);
+    return {
+      min: { x: Math.min(...xs), y: y + part.from, z: Math.min(...zs) },
+      max: { x: Math.max(...xs), y: y + Math.max(...part.top.map((p) => p.y)), z: Math.max(...zs) },
+    };
+  }
+  if (part.kind === "flat" && part.tilt) {
+    // (turned about the axis across through its place: each corner of its outline, at its top and its underside)
+    const [cos, sin] = [Math.cos(part.tilt), Math.sin(part.tilt)];
+    const corners = part.outline.flatMap((p) =>
+      [-part.thickness / 2, part.thickness / 2].map((h) => ({
+        x: x + p.x,
+        y: y + h * cos - p.z * sin,
+        z: z + h * sin + p.z * cos,
+      })),
+    );
+    return {
+      min: {
+        x: Math.min(...corners.map((c) => c.x)),
+        y: Math.min(...corners.map((c) => c.y)),
+        z: Math.min(...corners.map((c) => c.z)),
+      },
+      max: {
+        x: Math.max(...corners.map((c) => c.x)),
+        y: Math.max(...corners.map((c) => c.y)),
+        z: Math.max(...corners.map((c) => c.z)),
+      },
     };
   }
   if (part.kind === "flat") {

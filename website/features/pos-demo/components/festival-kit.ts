@@ -16,10 +16,12 @@ export {
   FESTIVAL_GRILL_SAUSAGE,
   FESTIVAL_GROUND,
   FESTIVAL_HOME,
+  FESTIVAL_KITCHEN_PRINTER,
   FESTIVAL_OUTSIDE_PARTS,
   FESTIVAL_PAN,
   FESTIVAL_PARTS,
   FESTIVAL_PITCH,
+  FESTIVAL_PLAY,
   FESTIVAL_POWER_PARTS,
   FESTIVAL_REPEATS,
   FESTIVAL_RIVER,
@@ -44,9 +46,11 @@ export {
   WALK,
   WORKER_ROUTES,
 } from "../lib/festival-people";
+export { CAR_FILES, drivingAt, FESTIVAL_CARS, FESTIVAL_TRAFFIC, type DrivingCar } from "../lib/festival-cars";
 export { INSTRUMENT_FILES, INSTRUMENT_MODEL } from "../lib/instrument-model";
 export { armPose, CLIP_FILES, PERSON_FILES } from "../lib/person-model";
 export { createModelQueue, withSharedClips } from "./model-loader";
+export { createCarMaterials, parkedCars } from "./parked-cars";
 export { bakeFigure, placeFigure, poseFigure, rigFigure } from "./person-figure";
 export { createWalkControls } from "./walk-controls";
 

@@ -8,17 +8,18 @@
 "use client";
 
 import { Box, Monitor } from "lucide-react";
-import { createContext, useContext, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { T } from "../i18n/translations";
 import { DEFAULT_LANG, type Lang } from "../types";
 import { SegmentedSwitch } from "./segmented-switch";
+import { useDemoRoute, writeDemoRoute } from "./use-demo-route";
 
 /** Which view of the demo is shown: the usable register or the rotatable 3D box. */
 type DemoView = "app" | "3d";
 
 /** State shared between the view switch in the header and the demo. */
 interface DemoViewState {
-  /** The view currently shown. Always starts at the register, nothing is stored. */
+  /** The view currently shown: the one the page's URL stands for (its fragment), the register without one. */
   view: DemoView;
   /** Shows another view. */
   setView: (view: DemoView) => void;
@@ -38,9 +39,12 @@ interface DemoViewProviderProps {
 
 /** Provides the shared view state to the demo page. */
 export function DemoViewProvider({ children }: DemoViewProviderProps): ReactElement {
-  const [view, setView] = useState<DemoView>("app");
+  // the view stands in the page's URL, so reloading the page shows it again (the 3D view writes there too
+  // whether the tent is shown and walked through)
+  const view: DemoView = useDemoRoute() === "app" ? "app" : "3d";
+  const setView = useCallback((next: DemoView) => writeDemoRoute(next === "app" ? "app" : "box"), []);
   const [lang, setLang] = useState<Lang>(DEFAULT_LANG);
-  const value = useMemo(() => ({ view, setView, lang, setLang }), [view, lang]);
+  const value = useMemo(() => ({ view, setView, lang, setLang }), [view, setView, lang]);
   return <DemoViewContext.Provider value={value}>{children}</DemoViewContext.Provider>;
 }
 

@@ -130,6 +130,10 @@
   "lidCloseAction": "Close lid",
   "cableStowAction": "Stow power cable",
   "cableTakeOutAction": "Take out power cable",
+  "terminalTakeOutAction": "Take out card terminal",
+  "terminalPutBackAction": "Put back card terminal",
+  "kitchenLidOffAction": "Take the lid off the kitchen printer",
+  "kitchenLidOnAction": "Put the lid back on the kitchen printer",
   "holderStowAction": "Stow printer",
   "holderTakeOutAction": "Take out printer"
 }

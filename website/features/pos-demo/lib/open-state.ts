@@ -6,13 +6,16 @@
  */
 import { type Openable } from "./box-model";
 
-/** All devices closed (the power cable out, the printer's holder on the box): how the view starts. */
+/** All devices closed (the power cable out, the printer's holder on the box, the card terminal in its cradle, the kitchen printer's lid on its box, its paper cover shut): how the view starts. */
 export const ALL_CLOSED: Record<Openable, boolean> = {
   printer: false,
   drawer: false,
   lid: false,
   cable: false,
   holder: false,
+  terminal: false,
+  kitchenLid: false,
+  kitchenPrinter: false,
 };
 
 /**
