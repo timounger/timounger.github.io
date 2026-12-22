@@ -127,3 +127,9 @@
 .dark .rdp-disabled {
   color: theme("colors.slate.600");
 }
+
+/* The demo page was built for the register: with another view in its URL, what depends on the view stays
+   hidden until the browser shows that view (see features/pos-demo/lib/demo-route.ts) */
+.demo-route-pending [data-demo-route] {
+  visibility: hidden;
+}

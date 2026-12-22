@@ -8,8 +8,18 @@
 "use client";
 
 import { Box, Monitor } from "lucide-react";
-import { createContext, useCallback, useContext, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { T } from "../i18n/translations";
+import { DEMO_ROUTE_PENDING_CLASS } from "../lib/demo-route";
 import { DEFAULT_LANG, type Lang } from "../types";
 import { SegmentedSwitch } from "./segmented-switch";
 import { useDemoRoute, writeDemoRoute } from "./use-demo-route";
@@ -44,6 +54,9 @@ export function DemoViewProvider({ children }: DemoViewProviderProps): ReactElem
   const view: DemoView = useDemoRoute() === "app" ? "app" : "3d";
   const setView = useCallback((next: DemoView) => writeDemoRoute(next === "app" ? "app" : "box"), []);
   const [lang, setLang] = useState<Lang>(DEFAULT_LANG);
+  // the page was built for the register; with another view in the URL it stayed hidden until now, where
+  // the browser shows that view
+  useEffect(() => document.documentElement.classList.remove(DEMO_ROUTE_PENDING_CLASS), []);
   const value = useMemo(() => ({ view, setView, lang, setLang }), [view, setView, lang]);
   return <DemoViewContext.Provider value={value}>{children}</DemoViewContext.Provider>;
 }

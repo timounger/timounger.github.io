@@ -16,6 +16,8 @@ import {
   PackageOpen,
   Printer,
   RotateCcw,
+  Square,
+  Squircle,
   Tent,
   type LucideIcon,
 } from "lucide-react";
@@ -43,6 +45,7 @@ import { T } from "../i18n/translations";
 import {
   BOX_PARTS,
   KITCHEN_COVER_HINGE,
+  DEBUG_PC_PARTS,
   KITCHEN_PRINTER_PARTS,
   COVER_HINGE,
   COVER_OPEN_ANGLE,
@@ -169,10 +172,10 @@ const LEVER_GREY = 0x6e6f73;
 /**
  * The standby symbol on the mini PC's power button (canvas pixels): a ring
  * open on one side and a bar out through the gap. `facing` is where the gap
- * points (canvas angle): to the image's left, which lies towards the box's left
- * wall, across the row of the PC's ports (photo of the PC's front).
+ * points (canvas angle): to the image's top; the model turns the picture so
+ * that this points to the PC's lid (photo of the PC's front).
  */
-const POWER_SYMBOL = { size: 128, radius: 38, line: 13, gap: 0.6, bar: 46, facing: Math.PI };
+const POWER_SYMBOL = { size: 128, radius: 38, line: 13, gap: 0.6, bar: 46, facing: -Math.PI / 2 };
 /** Screens with a picture (the texture as it is) and black ones, without power (nothing of the picture shows). */
 const SCREEN = { on: 0xffffff, off: 0x000000 };
 /** Time for the power cable to move into the box or out (ms): pull forward, lift, move over, lower. */
@@ -193,6 +196,13 @@ interface Motion {
   /** Shows the device at its current opening. */
   show: () => void;
 }
+/**
+ * Tools for examining the model (a switch for the boards' sharp edges): only
+ * on the developer's machine - with `next dev`, or in a build made with
+ * NEXT_PUBLIC_DEBUG=1 - never on the published site.
+ */
+const DEBUG_TOOLS = process.env.NODE_ENV === "development" || process.env.NEXT_PUBLIC_DEBUG === "1";
+
 /** Gap between the mouse pointer and the tooltip above it, in pixels. */
 const TOOLTIP_GAP_PX = 12;
 
@@ -245,29 +255,368 @@ function createRoundedPlateGeometry(plate: RoundedPlatePart): THREE.BufferGeomet
 const ROUNDING_SEGMENTS = 3;
 
 /**
+ * A wooden board's rounding: finer than the other parts' (`segments` steps
+ * round an edge and round a corner), and shaded as one round surface - faces
+ * meeting flatter than `crease` (radians) run into each other smoothly, real
+ * corners keep their edge. A hole narrower than `tightHole` (cm, a sunk
+ * screw's) is kept straight (see {@link createFlatGeometry}; `match`: how
+ * exactly a point must lie on a hole point's way to count as moved along it).
+ */
+const BOARD_ROUNDING = { segments: 6, crease: 0.5, tightHole: 1.5, match: 1e-4 };
+
+/**
+ * Shades the sides of an extrusion (its rounded edges, its rim and its
+ * rounded corners) as one round surface; its two faces stay flat.
+ *
+ * @param geometry - the extrusion, as built
+ * @returns the same geometry
+ */
+function withSmoothSides(geometry: THREE.ExtrudeGeometry): THREE.ExtrudeGeometry {
+  // (an extrusion's corners come in two groups: first those of its faces, then those of its sides)
+  const [, sides] = geometry.groups;
+  if (sides) {
+    const position = geometry.getAttribute("position");
+    const normal = geometry.getAttribute("normal");
+    const from = sides.start * POINT_SIZE;
+    const side = new THREE.BufferGeometry();
+    side.setAttribute(
+      "position",
+      new THREE.BufferAttribute(
+        Float32Array.from(position.array.slice(from, from + sides.count * POINT_SIZE)),
+        POINT_SIZE,
+      ),
+    );
+    const smooth = toCreasedNormals(side, BOARD_ROUNDING.crease).getAttribute("normal");
+    for (let i = 0; i < sides.count; i++) {
+      normal.setXYZ(sides.start + i, smooth.getX(i), smooth.getY(i), smooth.getZ(i));
+    }
+    side.dispose();
+  }
+  return geometry;
+}
+
+/** A point of an outline and the way a rounding moves it: `reach` along `out` (out of the outline's inside). */
+interface HoleMove {
+  q: THREE.Vector2;
+  out: THREE.Vector2;
+  reach: number;
+}
+
+/**
+ * The way the rounding of a board's edges moves the points of an outline (the
+ * board's own or a hole's): along the bisector of the point's two edges.
+ *
+ * @param ring - the outline
+ * @param radius - the rounding's radius
+ * @returns the points with their ways
+ */
+function ringMoves(ring: THREE.Vector2[], radius: number): HoleMove[] {
+  const turn = THREE.ShapeUtils.isClockWise(ring) ? 1 : -1;
+  const normal = (a: THREE.Vector2, b: THREE.Vector2): THREE.Vector2 =>
+    new THREE.Vector2(turn * (a.y - b.y), turn * (b.x - a.x)).normalize();
+  return ring.map((q, i) => {
+    const before = ring[(i + ring.length - 1) % ring.length];
+    const after = ring[(i + 1) % ring.length];
+    const out = normal(before, q).add(normal(q, after)).normalize();
+    // (a sharper corner moves further: by the radius measured square to its edges)
+    return { q, out, reach: radius / Math.max(out.dot(normal(q, after)), BOARD_ROUNDING.match) };
+  });
+}
+
+/**
+ * The way the rounding of a board's edges moves the points of a narrow hole
+ * (see {@link BOARD_ROUNDING}): out of the hole.
+ *
+ * @param hole - the hole's outline
+ * @param radius - the rounding's radius
+ * @returns the points with their ways; none for a hole that is not narrow (or too narrow to be drawn tighter)
+ */
+function narrowHoleMoves(hole: THREE.Vector2[], radius: number): HoleMove[] {
+  const box = new THREE.Box2().setFromPoints(hole);
+  const across = Math.min(box.max.x - box.min.x, box.max.y - box.min.y);
+  const narrow = radius > 0 && across < BOARD_ROUNDING.tightHole && across > 2 * radius;
+  return narrow ? ringMoves(hole, radius) : [];
+}
+
+/**
+ * Lays the two faces of a rounded extrusion with holes out anew. The
+ * extrusion lays them out round its outline as the rounding draws it in, and
+ * that outline folds up where a corner is rounded as tightly as the edges -
+ * then a face can run across a hole. Here they are laid out round the outline
+ * as drawn (`rings`) and set onto the points the rounding moves it to
+ * (`laid`), taken from the extrusion's own so the faces keep meeting its sides.
+ *
+ * @param geometry - the extrusion, as built (its shape in x / y)
+ * @param rings - the outline and the holes, as drawn
+ * @param laid - where each of their points lies in the faces
+ * @returns the same geometry
+ */
+function withFacesLaidOut(
+  geometry: THREE.ExtrudeGeometry,
+  rings: THREE.Vector2[][],
+  laid: THREE.Vector2[][],
+): THREE.ExtrudeGeometry {
+  const { match } = BOARD_ROUNDING;
+  const [faces, sides] = geometry.groups;
+  const triangles = THREE.ShapeUtils.triangulateShape(rings[0], rings.slice(1));
+  if (faces && sides) {
+    const position = geometry.getAttribute("position");
+    geometry.computeBoundingBox();
+    const box = geometry.boundingBox ?? new THREE.Box3();
+    const own: THREE.Vector2[] = [];
+    for (let i = 0; i < position.count; i++) {
+      if (position.getZ(i) - box.min.z < match) own.push(new THREE.Vector2(position.getX(i), position.getY(i)));
+    }
+    const nearest = (to: THREE.Vector2): THREE.Vector2 =>
+      own.reduce((best, p) => (p.distanceToSquared(to) < best.distanceToSquared(to) ? p : best), own[0]);
+    const points = laid.flat().map(nearest);
+    // the lower face, then the upper one: each triangle turned so that it faces outwards
+    const corners = [-1, 1].flatMap((side) =>
+      triangles.flatMap((triangle) => {
+        const [a, b, c] = triangle.map((k) => points[k]);
+        const outwards = side * ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) > 0;
+        return (outwards ? [a, b, c] : [a, c, b]).map((p) => ({ p, side }));
+      }),
+    );
+    const z = (side: number): number => (side < 0 ? box.min.z : box.max.z);
+    const laidOut = {
+      position: corners.flatMap(({ p, side }) => [p.x, p.y, z(side)]),
+      normal: corners.flatMap(({ side }) => [0, 0, side]),
+      uv: corners.flatMap(({ p }) => [p.x, p.y]),
+    };
+    // (the faces come first in the extrusion, the sides follow them unchanged)
+    for (const [name, values] of Object.entries(laidOut)) {
+      const old = geometry.getAttribute(name);
+      const kept = Array.from(old.array).slice(sides.start * old.itemSize, (sides.start + sides.count) * old.itemSize);
+      geometry.setAttribute(name, new THREE.Float32BufferAttribute([...values, ...kept], old.itemSize));
+    }
+    geometry.clearGroups();
+    geometry.addGroup(0, corners.length, faces.materialIndex);
+    geometry.addGroup(corners.length, sides.count, sides.materialIndex);
+  }
+  return geometry;
+}
+
+/**
+ * An outline without the points that lie on the one before them (as where a
+ * straight side runs into a rounded corner).
+ *
+ * @param ring - the outline
+ * @returns its distinct points
+ */
+function distinctPoints(ring: THREE.Vector2[]): THREE.Vector2[] {
+  return ring.filter((p, i) => p.distanceTo(ring[(i + ring.length - 1) % ring.length]) > BOARD_ROUNDING.match);
+}
+
+/**
+ * Puts an extrusion's narrow holes straight after its edges were rounded:
+ * every point of a hole drawn tighter (see {@link createFlatGeometry}) goes
+ * onto the hole's own outline.
+ *
+ * @param geometry - the extrusion, as built (its shape in x / y)
+ * @param moves - the holes' points with their ways
+ * @returns the same geometry
+ */
+function withStraightHoles(geometry: THREE.ExtrudeGeometry, moves: HoleMove[]): THREE.ExtrudeGeometry {
+  const { match } = BOARD_ROUNDING;
+  const position = geometry.getAttribute("position");
+  for (let i = 0; i < position.count && moves.length; i++) {
+    const dx = position.getX(i);
+    const dy = position.getY(i);
+    const from = moves.find(({ q, out, reach }) => {
+      const along = (dx - q.x) * out.x + (dy - q.y) * out.y;
+      const off = Math.abs((dx - q.x) * out.y - (dy - q.y) * out.x);
+      return off < match && along <= match && along >= -reach - match;
+    });
+    if (from) position.setXY(i, from.q.x, from.q.y);
+  }
+  if (moves.length) geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** Number of quarter turns in a full turn. */
+const QUARTER_TURNS = 4;
+
+/**
+ * Turns the picture on a cuboid's faces by quarter turns, anticlockwise as
+ * one looks at a face.
+ *
+ * @param geometry - the cuboid
+ * @param turns - how many quarter turns
+ * @returns the same geometry
+ */
+function withPictureTurned(geometry: THREE.BufferGeometry, turns: number): THREE.BufferGeometry {
+  const uv = geometry.getAttribute("uv");
+  const half = 1 / 2;
+  const quarters = ((turns % QUARTER_TURNS) + QUARTER_TURNS) % QUARTER_TURNS;
+  for (let i = 0; i < uv.count; i++) {
+    let x = uv.getX(i) - half;
+    let y = uv.getY(i) - half;
+    // (a spot of the face shows what lay a quarter turn clockwise of it)
+    for (let k = 0; k < quarters; k++) [x, y] = [y, -x];
+    uv.setXY(i, x + half, y + half);
+  }
+  return geometry;
+}
+
+/**
  * Builds a flat-lying part: its outline seen from above, extruded upwards and
- * centred on its middle height, the top and bottom edges rounded.
+ * centred on its middle height, the top and bottom edges rounded. The
+ * rounding widens every hole towards the faces and lays the faces out anew
+ * around the widened holes; a narrow hole (a sunk screw's) would reach past
+ * the board's edge and be closed over, so it is drawn tighter by as much, comes
+ * out at its own size in the faces and is put straight below them.
  *
  * @param part - the flat part
  * @returns the geometry
  */
 function createFlatGeometry(part: FlatPart): THREE.BufferGeometry {
   // Drawn as x / -z, so the quarter turn below stands the extrusion up along y and maps back onto +z
-  const shape = new THREE.Shape(part.outline.map((p) => new THREE.Vector2(p.x, -p.z)));
-  for (const hole of part.holes ?? []) shape.holes.push(new THREE.Path(hole.map((p) => new THREE.Vector2(p.x, -p.z))));
+  const shape = cornerRoundedShape(
+    part.outline.map((p) => new THREE.Vector2(p.x, -p.z)),
+    part.corner,
+  );
+  const holes = (part.holes ?? []).map((hole) => hole.map((p) => new THREE.Vector2(p.x, -p.z)));
   const radius = part.rounding ?? 0;
+  const moves = holes.map((hole) => narrowHoleMoves(hole, radius));
+  holes.forEach((hole, i) => {
+    const tighter = moves[i].map(({ q, out, reach }) => q.clone().addScaledVector(out, -reach));
+    shape.holes.push(new THREE.Path(tighter.length ? tighter : hole));
+  });
   const depth = part.thickness - 2 * radius;
+  // (a board, its corners rounded too: rounded finer and shaded round)
+  const board = radius > 0 && part.corner !== undefined;
   const geometry = new THREE.ExtrudeGeometry(shape, {
     depth,
     bevelEnabled: radius > 0,
     bevelThickness: radius,
     bevelSize: radius,
     bevelOffset: -radius,
-    bevelSegments: ROUNDING_SEGMENTS,
+    bevelSegments: board ? BOARD_ROUNDING.segments : ROUNDING_SEGMENTS,
+    curveSegments: BOARD_ROUNDING.segments,
   });
+  withStraightHoles(geometry, moves.flat());
+  if (radius > 0 && holes.length) {
+    const outline = distinctPoints(shape.getPoints(BOARD_ROUNDING.segments));
+    // (the rounding draws the outline in and widens the holes - but for the narrow ones, kept straight)
+    const drawnIn = ringMoves(outline, radius).map(({ q, out, reach }) => q.clone().addScaledVector(out, -reach));
+    const widened = holes.map((hole, i) =>
+      moves[i].length
+        ? hole
+        : ringMoves(hole, radius).map(({ q, out, reach }) => q.clone().addScaledVector(out, reach)),
+    );
+    withFacesLaidOut(geometry, [outline, ...holes], [drawnIn, ...widened]);
+  }
+  if (board) withSmoothSides(geometry);
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(0, -depth / 2, 0);
   if (part.tilt) geometry.rotateX(part.tilt);
+  return geometry;
+}
+
+/**
+ * An outline as a shape, its outer corners rounded (inner ones, as in a
+ * notch, stay sharp); a corner between short sides is rounded less, by half
+ * the shorter side at most.
+ *
+ * @param points - the outline's corners
+ * @param radius - the corners' radius (0 or none: all stay sharp)
+ * @returns the shape
+ */
+function cornerRoundedShape(points: THREE.Vector2[], radius = 0): THREE.Shape {
+  const shape = new THREE.Shape();
+  const turn = THREE.ShapeUtils.isClockWise(points) ? -1 : 1;
+  points.forEach((corner, i) => {
+    const before = points[(i + points.length - 1) % points.length];
+    const after = points[(i + 1) % points.length];
+    const back = before.clone().sub(corner);
+    const on = after.clone().sub(corner);
+    const reach = Math.min(radius, back.length() / 2, on.length() / 2);
+    // (which way the outline turns here: outwards at an outer corner)
+    const outer = turn * (-back.x * on.y + back.y * on.x) > 0;
+    if (radius > 0 && outer && reach > 0) {
+      const from = corner.clone().addScaledVector(back.normalize(), reach);
+      const to = corner.clone().addScaledVector(on.normalize(), reach);
+      if (i === 0) shape.moveTo(from.x, from.y);
+      else shape.lineTo(from.x, from.y);
+      shape.quadraticCurveTo(corner.x, corner.y, to.x, to.y);
+    } else if (i === 0) {
+      shape.moveTo(corner.x, corner.y);
+    } else {
+      shape.lineTo(corner.x, corner.y);
+    }
+  });
+  shape.closePath();
+  return shape;
+}
+
+/**
+ * Draws a board's shape out along z round its middle, the edges of both faces
+ * rounded (finely, shaded round): the bevel adds its radius on both faces and grows the outline by
+ * it, so the extrusion is shortened and the bevel starts inset - the outer
+ * size stays exact.
+ *
+ * @param shape - the outline (in x/y)
+ * @param thickness - how thick the part is in all
+ * @param radius - the rounding's radius
+ * @returns the geometry, its middle at z = 0
+ */
+function roundedExtrusion(shape: THREE.Shape, thickness: number, radius: number): THREE.BufferGeometry {
+  const depth = thickness - 2 * radius;
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: radius,
+    bevelSize: radius,
+    bevelOffset: -radius,
+    bevelSegments: BOARD_ROUNDING.segments,
+    curveSegments: BOARD_ROUNDING.segments,
+  });
+  withSmoothSides(geometry);
+  geometry.translate(0, 0, -depth / 2);
+  return geometry;
+}
+
+/**
+ * A board as a cuboid with the edges round its two largest faces rounded,
+ * and those faces' corners.
+ *
+ * @param size - its size
+ * @param size.w - its width (x)
+ * @param size.h - its height (y)
+ * @param size.d - its depth (z)
+ * @param radius - the rounding's radius
+ * @param corner - the corners' radius
+ * @returns the geometry, centred
+ */
+function createBoardGeometry(
+  size: { w: number; h: number; d: number },
+  radius: number,
+  corner?: number,
+): THREE.BufferGeometry {
+  const rectangle = (a: number, b: number): THREE.Shape =>
+    cornerRoundedShape(
+      [
+        new THREE.Vector2(-a / 2, -b / 2),
+        new THREE.Vector2(a / 2, -b / 2),
+        new THREE.Vector2(a / 2, b / 2),
+        new THREE.Vector2(-a / 2, b / 2),
+      ],
+      corner,
+    );
+  const thin = Math.min(size.w, size.h, size.d);
+  let geometry: THREE.BufferGeometry;
+  if (thin === size.d) {
+    geometry = roundedExtrusion(rectangle(size.w, size.h), size.d, radius);
+  } else if (thin === size.w) {
+    // drawn in z/y, the quarter turn lays the extrusion along x
+    geometry = roundedExtrusion(rectangle(size.d, size.h), size.w, radius);
+    geometry.rotateY(Math.PI / 2);
+  } else {
+    // drawn in x/z, the quarter turn stands the extrusion up along y
+    geometry = roundedExtrusion(rectangle(size.w, size.d), size.h, radius);
+    geometry.rotateX(Math.PI / 2);
+  }
   return geometry;
 }
 
@@ -317,6 +666,14 @@ function createSectionGeometry(part: SectionPart): THREE.BufferGeometry {
   };
   const half = part.thickness / 2;
   const bores = [...(part.bores ?? [])].sort((a, b) => a.z - b.z);
+  if (!bores.length && part.rounding) {
+    const shape = cornerRoundedShape(
+      part.outline.map((p) => new THREE.Vector2(p.x, p.y)),
+      part.corner,
+    );
+    for (const hole of part.holes ?? []) shape.holes.push(new THREE.Path(hole.map((p) => new THREE.Vector2(p.x, p.y))));
+    return roundedExtrusion(shape, part.thickness, part.rounding);
+  }
   if (!bores.length) return extruded(-half, half);
   const pieces: THREE.BufferGeometry[] = [];
   let from = -half;
@@ -388,9 +745,10 @@ function boredStretch(
  *
  * @param geometry - the part's geometry
  * @param axis - the axis along the grain
+ * @param at - where the part is, if its grain is laid out from the box's origin (several parts of one board)
  * @returns the same geometry
  */
-function withGrain(geometry: THREE.BufferGeometry, axis: Axis): THREE.BufferGeometry {
+function withGrain(geometry: THREE.BufferGeometry, axis: Axis, at?: Vec3): THREE.BufferGeometry {
   if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
   const position = geometry.getAttribute("position");
   const normal = geometry.getAttribute("normal");
@@ -406,6 +764,7 @@ function withGrain(geometry: THREE.BufferGeometry, axis: Axis): THREE.BufferGeom
       continue;
     }
     p.fromBufferAttribute(position, i);
+    if (at) p.set(p.x + at.x, p.y + at.y, p.z + at.z);
     across.crossVectors(n, along).normalize();
     uv.setXY(i, p.dot(along), p.dot(across));
   }
@@ -423,6 +782,9 @@ function withGrain(geometry: THREE.BufferGeometry, axis: Axis): THREE.BufferGeom
  */
 function createGeometry(part: BoxPart): THREE.BufferGeometry {
   const geometry = createShape(part);
+  if ((part.kind === undefined || part.kind === "cuboid") && part.pictureTurns) {
+    withPictureTurned(geometry, part.pictureTurns);
+  }
   // Wood shows its grain, along the way it runs; the tent's floors (boards, gravel) theirs in centimeters too
   const wood =
     part.material === "wood" ||
@@ -431,7 +793,7 @@ function createGeometry(part: BoxPart): THREE.BufferGeometry {
     part.material === "tableWood" ||
     part.material === "floorBoards" ||
     part.material === "gravel";
-  const grained = wood ? withGrain(geometry, grainAxis(part)) : geometry;
+  const grained = wood ? withGrain(geometry, grainAxis(part), part.sharesGrain ? part.position : undefined) : geometry;
   return part.material === "varnished" ? withVarnish(grained) : grained;
 }
 
@@ -510,24 +872,32 @@ function createShape(part: BoxPart): THREE.BufferGeometry {
     }
     return tube;
   }
-  if (part.kind !== "profile") return new THREE.BoxGeometry(part.size.w, part.size.h, part.size.d);
+  if (part.kind !== "profile") {
+    return part.rounding
+      ? createBoardGeometry(part.size, part.rounding, part.corner)
+      : new THREE.BoxGeometry(part.size.w, part.size.h, part.size.d);
+  }
   // The shape is drawn in the extrusion's x/y plane: x = -z so that the
   // quarter turn below maps it back onto +z (front) and extrudes along x.
   const toShapePoint = (p: { z: number; y: number }): THREE.Vector2 => new THREE.Vector2(-p.z, p.y);
-  const shape = new THREE.Shape(part.outline.map(toShapePoint));
+  const shape = cornerRoundedShape(part.outline.map(toShapePoint), part.corner);
   for (const hole of part.holes ?? []) shape.holes.push(new THREE.Path(hole.map(toShapePoint)));
   // The bevel adds its radius on both faces and grows the outline by it, so the
   // extrusion is shortened and the bevel starts inset: the outer size stays exact.
   const radius = part.rounding ?? 0;
   const depth = part.thickness - 2 * radius;
+  // (a board, its corners rounded too: rounded finer and shaded round)
+  const board = radius > 0 && part.corner !== undefined;
   const geometry = new THREE.ExtrudeGeometry(shape, {
     depth,
     bevelEnabled: radius > 0,
     bevelThickness: radius,
     bevelSize: radius,
     bevelOffset: -radius,
-    bevelSegments: ROUNDING_SEGMENTS,
+    bevelSegments: board ? BOARD_ROUNDING.segments : ROUNDING_SEGMENTS,
+    curveSegments: BOARD_ROUNDING.segments,
   });
+  if (board) withSmoothSides(geometry);
   geometry.rotateY(Math.PI / 2);
   geometry.translate(-depth / 2, 0, 0);
   return geometry;
@@ -2370,6 +2740,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
   // Whether the box stands in the festival tent (on a table, a person working it)
   const [festival, setFestival] = useState(() => currentDemoRoute() !== "box");
   const showFestivalRef = useRef<(on: boolean) => void>(() => undefined);
+  // Debug: the boards drawn with sharp edges and corners, to see whether they meet exactly
+  const sharpRef = useRef<(on: boolean) => void>(() => undefined);
+  const [sharp, setSharp] = useState(false);
   // Whether the visitor walks through the tent as a person (only in the tent)
   const [walk, setWalk] = useState(() => currentDemoRoute() === "walk");
   // on a phone or a tablet the view is turned and the walk steered by touch: the hints say how
@@ -2516,6 +2889,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       gravel,
     });
     const geometries: THREE.BufferGeometry[] = [];
+    // Debug: the boards with rounded edges, each with its sharp-edged shape too
+    const boardMeshes: { mesh: THREE.Mesh; rounded: THREE.BufferGeometry; sharp: THREE.BufferGeometry }[] = [];
     // Parts of the open and of the closed printer are both built; only one set is visible
     const printerMeshes: { mesh: THREE.Mesh; state: PrinterState }[] = [];
     // Lever and the drawer's front (and the opened cover and drawer) open or close their device when clicked
@@ -2554,7 +2929,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const kitchenGroup = new THREE.Group();
     scene.add(kitchenGroup);
     const kitchenNames = new Set(KITCHEN_PRINTER_PARTS.map((part) => part.name));
-    for (const part of [...BOX_PARTS, ...KITCHEN_PRINTER_PARTS]) {
+    // (the debug tools also lay the mini PC out beside the kitchen printer, to be looked at from all sides)
+    for (const part of [...BOX_PARTS, ...KITCHEN_PRINTER_PARTS, ...(DEBUG_TOOLS ? DEBUG_PC_PARTS : [])]) {
       const geometry = createGeometry(part);
       geometries.push(geometry);
       const shared = materials[part.material];
@@ -2597,6 +2973,11 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       if (part.chainLink !== undefined) {
         mesh.matrixAutoUpdate = false;
         chainMeshes.push({ mesh, built: poseMatrix(OPEN_CHAIN[part.chainLink]).invert() });
+      }
+      if (DEBUG_TOOLS && "corner" in part && part.corner !== undefined) {
+        const plain = createGeometry({ ...part, rounding: undefined, corner: undefined });
+        geometries.push(plain);
+        boardMeshes.push({ mesh, rounded: geometry, sharp: plain });
       }
       meshes.push(mesh);
       (inKitchen ? kitchenGroup : scene).add(mesh);
@@ -3441,6 +3822,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       touched = false;
       placeCamera();
     };
+    sharpRef.current = (on) => {
+      for (const board of boardMeshes) board.mesh.geometry = on ? board.sharp : board.rounded;
+    };
     showFestivalRef.current = (on) => {
       festivalWanted = on;
       if (festival || !on) {
@@ -3659,10 +4043,14 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       resetRef.current = () => undefined;
       moveToRef.current = () => undefined;
       showFestivalRef.current = () => undefined;
+      sharpRef.current = () => undefined;
       walkRef.current = () => undefined;
       festivalBuiltRef.current = false;
     };
   }, [unsupported]);
+
+  // Debug: sharp or rounded boards
+  useEffect(() => sharpRef.current(sharp), [sharp]);
 
   // Show or hide the festival tent
   useEffect(() => showFestivalRef.current(festival), [festival]);
@@ -3772,6 +4160,18 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         >
           <RotateCcw size={18} />
         </button>
+        {DEBUG_TOOLS && (
+          <button
+            type="button"
+            onClick={() => setSharp((on) => !on)}
+            aria-pressed={sharp}
+            title={sharp ? t.debugRoundedAction : t.debugSharpAction}
+            aria-label={sharp ? t.debugRoundedAction : t.debugSharpAction}
+            className="rounded-lg bg-amber-200/90 p-2 text-slate-800 shadow-sm backdrop-blur transition hover:bg-amber-200"
+          >
+            {sharp ? <Square size={18} /> : <Squircle size={18} />}
+          </button>
+        )}
       </div>
       {/* The surroundings, apart from the devices' buttons at the top: bottom right, the hint leaves room for it */}
       <div className="absolute bottom-3 right-3 flex gap-2">

@@ -8,6 +8,7 @@ import ThemeToggle from "@/components/theme/theme-toggle";
 import { DemoViewProvider, DemoViewSwitch, PosDemo } from "@/features/pos-demo";
 import { loadArticleText } from "@/features/pos-demo/data/load-articles";
 import { loadUsers } from "@/features/pos-demo/data/load-users";
+import { DEMO_ROUTE_ATTRIBUTE, demoRoutePendingScript } from "@/features/pos-demo/lib/demo-route";
 import { X } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -36,13 +37,17 @@ export default function DemoPage(): ReactElement {
   return (
     <DemoViewProvider>
       <div className="fixed inset-0 z-30 flex flex-col bg-slate-100 dark:bg-slate-950">
+        {/* Before the first picture: with another view in the URL, the register built into the page stays hidden */}
+        <script dangerouslySetInnerHTML={{ __html: demoRoutePendingScript() }} />
         <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-2 dark:border-slate-800 dark:bg-slate-900">
           {/* Narrow screens: short title and icon-only buttons, so the bar fits in one line */}
           <span className="font-semibold text-slate-900 dark:text-white">
             BonPrinter<span className="hidden sm:inline"> Live-Demo</span>
           </span>
           {/* Own item between title and actions: justify-between gives it equal space to both */}
-          <DemoViewSwitch />
+          <div {...{ [DEMO_ROUTE_ATTRIBUTE]: "" }}>
+            <DemoViewSwitch />
+          </div>
           <div className="flex items-center gap-1 sm:gap-2">
             <Link href="/#booking" className="btn-primary whitespace-nowrap px-3 py-1.5 text-sm sm:px-4">
               Jetzt mieten
@@ -60,7 +65,7 @@ export default function DemoPage(): ReactElement {
           </div>
         </header>
         <div className="flex-1 overflow-y-auto overflow-x-clip">
-          <div className="mx-auto max-w-[1000px] px-4 py-6">
+          <div className="mx-auto max-w-[1000px] px-4 py-6" {...{ [DEMO_ROUTE_ATTRIBUTE]: "" }}>
             <PosDemo articleText={articleText} users={users} />
           </div>
         </div>

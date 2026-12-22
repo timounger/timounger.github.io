@@ -134,6 +134,8 @@
   "terminalPutBackAction": "Put back card terminal",
   "kitchenLidOffAction": "Take the lid off the kitchen printer",
   "kitchenLidOnAction": "Put the lid back on the kitchen printer",
+  "debugSharpAction": "Debug: switch the boards' rounding off",
+  "debugRoundedAction": "Debug: switch the boards' rounding on",
   "holderStowAction": "Stow printer",
   "holderTakeOutAction": "Take out printer"
 }

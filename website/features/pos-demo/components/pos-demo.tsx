@@ -22,6 +22,12 @@ const Device3D = dynamic(() => import("./device-3d"), {
   loading: () => <View3DPlaceholder />,
 });
 
+/**
+ * Size (px) of the register's area below its menu bar on the framed demo's monitor, where its window is
+ * maximized: known beforehand, so the register is drawn at its size from the first picture on.
+ */
+const MONITOR_FILL_AREA = { w: 1280, h: 582 };
+
 /** Props for the {@link PosDemo} component. */
 export interface PosDemoProps {
   /** Raw article config text (articles.ini), loaded by the page at build time. */
@@ -81,7 +87,13 @@ export default function PosDemo({ articleText, users }: PosDemoProps): ReactElem
           bonPrice={lastBon?.price ?? 0}
         >
           {/* maximized on the monitor's desktop, like on the real box */}
-          <BonPrinterApp articleText={articleText} users={users} onContext={handleContext} fillMode />
+          <BonPrinterApp
+            articleText={articleText}
+            users={users}
+            onContext={handleContext}
+            fillMode
+            fillArea={MONITOR_FILL_AREA}
+          />
         </DeviceFrame>
 
         {/* Description below the window - depends on login status and language */}

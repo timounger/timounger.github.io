@@ -134,6 +134,8 @@
   "terminalPutBackAction": "Kartenterminal einsetzen",
   "kitchenLidOffAction": "Deckel vom Küchendrucker abnehmen",
   "kitchenLidOnAction": "Deckel auf den Küchendrucker legen",
+  "debugSharpAction": "Debug: Rundungen der Bretter ausschalten",
+  "debugRoundedAction": "Debug: Rundungen der Bretter einschalten",
   "holderStowAction": "Drucker einräumen",
   "holderTakeOutAction": "Drucker herausnehmen"
 }

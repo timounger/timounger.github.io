@@ -17,6 +17,27 @@ export const DEMO_FRAGMENTS: Record<DemoRoute, string> = {
 };
 
 /**
+ * Class on the page's root element while the page's first picture - built
+ * for the register - may not show yet, because the URL stands for another
+ * view: what depends on the view stays hidden (see `globals.css`) until the
+ * browser shows that view.
+ */
+export const DEMO_ROUTE_PENDING_CLASS = "demo-route-pending";
+
+/** Marks an element that depends on the view (hidden while {@link DEMO_ROUTE_PENDING_CLASS} is set). */
+export const DEMO_ROUTE_ATTRIBUTE = "data-demo-route";
+
+/**
+ * A script for the page, run before its first picture: sets
+ * {@link DEMO_ROUTE_PENDING_CLASS} when the URL has a fragment.
+ *
+ * @returns the script's text
+ */
+export function demoRoutePendingScript(): string {
+  return `if(location.hash.length>1)document.documentElement.classList.add(${JSON.stringify(DEMO_ROUTE_PENDING_CLASS)})`;
+}
+
+/**
  * Reads the view an address stands for.
  *
  * @param hash - the URL's fragment, with or without its leading `#`

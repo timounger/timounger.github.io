@@ -35,8 +35,8 @@ describe("grainAxis", () => {
       expect(grainAxis(part(name)), name).toBe("x");
     }
     expect(grainAxis(part("inner-divider"))).toBe("y");
-    // the strip on top of the board towards the monitor is the same upright board
-    expect(grainAxis(part("inner-front-top-1"))).toBe("y");
+    // the board towards the monitor stands upright
+    expect(grainAxis(part("inner-front"))).toBe("y");
   });
 });
 

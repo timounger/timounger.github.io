@@ -103,6 +103,12 @@ export interface PosContext {
   header2: string;
 }
 
+/**
+ * Size (px) of the app's body below its menu bar as it is laid out, before fill mode stretches it
+ * (measured; only used for the first picture, see `fillArea`).
+ */
+const BODY_PX = { w: 740, h: 408 };
+
 /** Props for the {@link BonPrinterApp} component. */
 export interface BonPrinterAppProps {
   /** Raw article config text (articles.ini format); parsed and editable in-app. */
@@ -126,6 +132,9 @@ export interface BonPrinterAppProps {
    * (desktop style) and only the body stretches (desktop build, and maximized on
    * the framed demo's monitor). */
   fillMode?: boolean;
+  /** In fill mode: the size (px) of the area below the menu bar where it is known beforehand (the framed
+   * demo's monitor), so the body is drawn stretched to it from the first picture on, not only once measured. */
+  fillArea?: { w: number; h: number };
 }
 
 /**
@@ -143,6 +152,7 @@ export function BonPrinterApp({
   hideToasts,
   enablePrinter,
   fillMode,
+  fillArea,
 }: BonPrinterAppProps): ReactElement {
   // Article config as editable text; the grid is derived from it. In the desktop
   // build it is loaded from / saved to the Windows registry (see the effect
@@ -172,7 +182,9 @@ export function BonPrinterApp({
   // constant menu bar, so the menu bar stays at its natural size (desktop style).
   const bodyContainerRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const [bodyScale, setBodyScale] = useState({ x: 1, y: 1 });
+  const [bodyScale, setBodyScale] = useState(() =>
+    fillArea ? { x: fillArea.w / BODY_PX.w, y: fillArea.h / BODY_PX.h } : { x: 1, y: 1 },
+  );
   useEffect(() => {
     if (!fillMode) return undefined;
     const container = bodyContainerRef.current;
