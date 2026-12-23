@@ -7,7 +7,7 @@
 
 import { format } from "date-fns";
 import { de } from "date-fns/locale";
-import { Calendar, CheckCircle2 } from "lucide-react";
+import { Calendar, Check, CheckCircle2 } from "lucide-react";
 import { useState, type ReactElement } from "react";
 import { DayPicker, type DateRange } from "react-day-picker";
 import "react-day-picker/dist/style.css";
@@ -83,8 +83,11 @@ export default function BookingForm(): ReactElement {
 
   if (status.kind === "submitted") {
     return (
-      <div className="rounded-2xl border border-green-200 bg-green-50 p-8 text-center dark:border-green-800 dark:bg-green-950/40">
-        <CheckCircle2 className="mx-auto text-green-600 dark:text-green-400" size={48} />
+      <div className="anim-rise rounded-2xl border border-green-200 bg-green-50 p-8 text-center dark:border-green-800 dark:bg-green-950/40">
+        <CheckCircle2
+          className="anim-pop mx-auto text-green-600 [animation-delay:150ms] dark:text-green-400"
+          size={48}
+        />
         <h3 className="mt-4 text-xl font-semibold text-slate-900 dark:text-white">Mail-Programm geöffnet</h3>
         <p className="mt-2 text-slate-700 dark:text-slate-300">
           Bitte senden Sie die vorausgefüllte E-Mail in Ihrem Mail-Programm ab.
@@ -103,9 +106,18 @@ export default function BookingForm(): ReactElement {
     );
   }
 
-  // Shared Tailwind class string for the form input fields.
+  // Shared Tailwind class string for the form input fields: a soft blue ring while typing in one.
   const inputClass =
-    "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500";
+    "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition duration-200 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500";
+
+  // Tick at a text field's right end, shown once the field (the `peer` before it) is filled in and valid.
+  const filledTick = (
+    <Check
+      size={16}
+      aria-hidden
+      className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 scale-50 text-green-600 opacity-0 transition duration-200 peer-[:not(:placeholder-shown):valid]:scale-100 peer-[:not(:placeholder-shown):valid]:opacity-100 dark:text-green-400"
+    />
+  );
 
   return (
     <div className="grid gap-8 rounded-3xl border-2 border-slate-400 bg-white p-6 shadow-xl sm:p-8 lg:grid-cols-2 dark:border-slate-800 dark:bg-slate-900">
@@ -137,44 +149,59 @@ export default function BookingForm(): ReactElement {
         <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Anfrage-Daten</h3>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <input
-            required
-            type="text"
-            placeholder="Ihr Name *"
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-            className={inputClass}
-          />
-          <input
-            type="tel"
-            placeholder="Telefon"
-            value={form.telefon}
-            onChange={(e) => setForm({ ...form, telefon: e.target.value })}
-            className={inputClass}
-          />
-          <input
-            required
-            type="text"
-            placeholder="Verein *"
-            value={form.verein}
-            onChange={(e) => setForm({ ...form, verein: e.target.value })}
-            className={inputClass}
-          />
-          <input
-            required
-            type="text"
-            placeholder="Ort *"
-            value={form.ort}
-            onChange={(e) => setForm({ ...form, ort: e.target.value })}
-            className={inputClass}
-          />
-          <input
-            type="text"
-            placeholder="Event / Festname"
-            value={form.event}
-            onChange={(e) => setForm({ ...form, event: e.target.value })}
-            className={`${inputClass} sm:col-span-2`}
-          />
+          <div className="relative">
+            <input
+              required
+              type="text"
+              placeholder="Ihr Name *"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              className={`${inputClass} peer pr-9`}
+            />
+            {filledTick}
+          </div>
+          <div className="relative">
+            <input
+              type="tel"
+              placeholder="Telefon"
+              value={form.telefon}
+              onChange={(e) => setForm({ ...form, telefon: e.target.value })}
+              className={`${inputClass} peer pr-9`}
+            />
+            {filledTick}
+          </div>
+          <div className="relative">
+            <input
+              required
+              type="text"
+              placeholder="Verein *"
+              value={form.verein}
+              onChange={(e) => setForm({ ...form, verein: e.target.value })}
+              className={`${inputClass} peer pr-9`}
+            />
+            {filledTick}
+          </div>
+          <div className="relative">
+            <input
+              required
+              type="text"
+              placeholder="Ort *"
+              value={form.ort}
+              onChange={(e) => setForm({ ...form, ort: e.target.value })}
+              className={`${inputClass} peer pr-9`}
+            />
+            {filledTick}
+          </div>
+          <div className="relative sm:col-span-2">
+            <input
+              type="text"
+              placeholder="Event / Festname"
+              value={form.event}
+              onChange={(e) => setForm({ ...form, event: e.target.value })}
+              className={`${inputClass} peer pr-9`}
+            />
+            {filledTick}
+          </div>
         </div>
         <label className="block">
           <span className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">

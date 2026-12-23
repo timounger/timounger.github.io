@@ -6,6 +6,11 @@
   html {
     scroll-behavior: smooth;
   }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
   body {
     @apply antialiased;
   }
@@ -43,7 +48,38 @@
   }
 }
 
+/* Entrances: the hero's parts rising in one after the other, a page fading in, the sent form's tick popping up */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.12);
+  }
+}
+
 @layer utilities {
+  .anim-rise {
+    animation: rise-in 0.6s ease-out backwards;
+  }
+  .anim-page {
+    animation: page-in 0.3s ease-out;
+  }
+  .anim-pop {
+    animation: pop-in 0.5s ease-out backwards;
+  }
   .anim-float-a {
     animation: float-a 19s ease-in-out infinite;
   }
@@ -58,17 +94,106 @@
 @media (prefers-reduced-motion: reduce) {
   .anim-float-a,
   .anim-float-b,
-  .anim-float-c {
+  .anim-float-c,
+  .anim-rise,
+  .anim-page,
+  .anim-pop {
+    animation: none;
+  }
+  .btn-primary::after {
+    display: none;
+  }
+  .faq-item::details-content {
+    transition: none;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
     animation: none;
   }
 }
 
+/* Shine: a bright streak runs once across the main button when the pointer comes over it */
+.btn-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.35) 50%, transparent 65%);
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+.btn-primary:hover::after {
+  transform: translateX(120%);
+  transition: transform 0.7s ease-out;
+}
+.btn-primary:disabled::after {
+  display: none;
+}
+
+/* Glow (components/util/tilt-card.tsx): a soft light on the card's edge follows the mouse pointer */
+.glow-card {
+  position: relative;
+}
+.glow-card::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  padding: 2px;
+  border-radius: inherit;
+  background: radial-gradient(
+    18rem circle at var(--glow-x, 50%) var(--glow-y, 50%),
+    theme("colors.brand.500"),
+    transparent 70%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .glow-card:hover::before {
+    opacity: 1;
+  }
+}
+
+/* FAQ: the answers glide open where the browser can animate to a content's own height */
+@supports (interpolate-size: allow-keywords) {
+  .faq-item {
+    interpolate-size: allow-keywords;
+  }
+  .faq-item::details-content {
+    block-size: 0;
+    overflow: hidden;
+    transition:
+      block-size 0.3s ease,
+      content-visibility 0.3s allow-discrete;
+  }
+  .faq-item[open]::details-content {
+    block-size: auto;
+  }
+}
+
+/* Scroll reveal (components/util/reveal.tsx): hidden below the window until scrolled into view */
+.reveal {
+  transition:
+    opacity 0.6s ease-out,
+    transform 0.6s ease-out;
+}
+.reveal-pending {
+  opacity: 0;
+  transform: translateY(1.5rem);
+}
+
 @layer components {
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-brand-600 px-5 py-3 font-medium text-white shadow-sm transition hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:focus:ring-offset-slate-950;
+    @apply relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-lg bg-brand-600 px-5 py-3 font-medium text-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-brand-700 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 active:translate-y-0 active:scale-[0.97] motion-reduce:transform-none dark:focus:ring-offset-slate-950;
   }
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-3 font-medium text-slate-900 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800 dark:focus:ring-offset-slate-950;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-3 font-medium text-slate-900 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-slate-50 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 active:translate-y-0 active:scale-[0.97] motion-reduce:transform-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800 dark:focus:ring-offset-slate-950;
   }
   .container-page {
     @apply mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8;

@@ -7,6 +7,7 @@
 
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
+import Reveal from "@/components/util/reveal";
 import { type ReactElement, type ReactNode } from "react";
 
 /** A single FAQ entry: plain-text answer (for JSON-LD) and optional rich render. */
@@ -58,20 +59,20 @@ export default function Faq(): ReactElement {
   return (
     <section id="faq" className="py-20">
       <div className="container-page max-w-3xl">
-        <div className="mx-auto max-w-2xl text-center">
+        <Reveal className="mx-auto max-w-2xl text-center">
           <h2 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl dark:text-white">
             Häufige Fragen
           </h2>
           <p className="mt-4 text-lg text-slate-600 dark:text-slate-300">
             Antworten auf die häufigsten Fragen rund um die Miete der BonPrinter Box.
           </p>
-        </div>
+        </Reveal>
 
-        <div className="mt-10 space-y-3">
+        <Reveal className="mt-10 space-y-3">
           {faqs.map(({ question, answer, render }) => (
             <details
               key={question}
-              className="group rounded-2xl border-2 border-slate-400 bg-white px-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:shadow-none"
+              className="faq-item group rounded-2xl border-2 border-slate-400 bg-white px-5 shadow-sm transition-colors duration-200 hover:border-brand-500 dark:border-slate-800 dark:bg-slate-900 dark:shadow-none dark:hover:border-brand-400"
             >
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 font-semibold text-slate-900 dark:text-white">
                 {question}
@@ -84,7 +85,7 @@ export default function Faq(): ReactElement {
               <p className="pb-4 text-slate-600 dark:text-slate-300">{render ?? answer}</p>
             </details>
           ))}
-        </div>
+        </Reveal>
       </div>
 
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }} />

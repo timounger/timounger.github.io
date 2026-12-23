@@ -6,6 +6,7 @@
 
 import { type ReactElement } from "react";
 import BookingForm from "./booking-form";
+import Reveal from "@/components/util/reveal";
 
 /**
  * Booking section with a heading, introductory text and the embedded booking
@@ -18,7 +19,7 @@ export default function BookingSection(): ReactElement {
       className="bg-gradient-to-b from-white/40 to-brand-50/60 py-20 dark:from-slate-950/40 dark:to-slate-900/60"
     >
       <div className="container-page">
-        <div className="mx-auto max-w-2xl text-center">
+        <Reveal className="mx-auto max-w-2xl text-center">
           <h2 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl dark:text-white">
             Jetzt anfragen
           </h2>
@@ -26,11 +27,11 @@ export default function BookingSection(): ReactElement {
             Wählen Sie Ihren Wunschzeitraum und schicken Sie mir eine kurze Nachricht. Ich prüfe die Verfügbarkeit und
             melde mich zeitnah bei Ihnen.
           </p>
-        </div>
+        </Reveal>
 
-        <div className="mx-auto mt-12 max-w-5xl">
+        <Reveal className="mx-auto mt-12 max-w-5xl">
           <BookingForm />
-        </div>
+        </Reveal>
       </div>
     </section>
   );

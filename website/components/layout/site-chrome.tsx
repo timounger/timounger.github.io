@@ -11,10 +11,11 @@ import Header from "./header";
 import Footer from "./footer";
 import AnimatedBackground from "./animated-background";
 import WhatsappFab from "./whatsapp-fab";
+import BackToTop from "./back-to-top";
 
 /**
  * Wraps page content with the shared site chrome (animated background, header,
- * footer and WhatsApp button). On full-screen routes such as /demo the chrome
+ * footer, back-to-top and WhatsApp button). On full-screen routes such as /demo the chrome
  * is omitted and only the page content is rendered.
  */
 export default function SiteChrome({ children }: { children: React.ReactNode }): ReactElement {
@@ -30,9 +31,13 @@ export default function SiteChrome({ children }: { children: React.ReactNode }):
       <AnimatedBackground />
       <div className="relative z-10 flex min-h-screen flex-col">
         <Header />
-        <main className="flex-1">{children}</main>
+        {/* (a new page fades in: the key starts the animation anew) */}
+        <main key={pathname} className="anim-page flex-1">
+          {children}
+        </main>
         <Footer />
       </div>
+      <BackToTop />
       <WhatsappFab />
     </>
   );
