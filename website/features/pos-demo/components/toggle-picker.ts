@@ -23,10 +23,10 @@ export interface ToggleMesh {
   device: Openable;
   /** True if it only reacts while its device is open (it closes it). */
   whenOpen: boolean;
-  /** Another device that must be open (or opening) for it to react, or null. */
-  needs: Openable | null;
-  /** Another device that must not be open for it to react, or null. */
-  blockedBy: Openable | null;
+  /** The other devices that must all be open (or opening) for it to react. */
+  needs: readonly Openable[];
+  /** The other devices none of which may be open for it to react. */
+  blockedBy: readonly Openable[];
 }
 
 /** Where the pointer is over a clickable part, and of which device. */
@@ -75,13 +75,13 @@ export function createTogglePicker(options: TogglePickerOptions): { dispose: () 
    * Tells whether a part reacts to clicks right now.
    *
    * @param toggle - the clickable part
-   * @returns true if it is shown, its device is in the state it reacts in, the device it needs is open and the one that blocks it not
+   * @returns true if it is shown, its device is in the state it reacts in, the devices it needs are open and none of those that block it
    */
   const active = (toggle: ToggleMesh): boolean =>
     toggle.mesh.visible &&
     (!toggle.whenOpen || isOpen(toggle.device)) &&
-    (toggle.needs === null || isOpen(toggle.needs)) &&
-    (toggle.blockedBy === null || !isOpen(toggle.blockedBy));
+    toggle.needs.every(isOpen) &&
+    !toggle.blockedBy.some(isOpen);
 
   /**
    * Finds the device whose clickable part is the first visible part under the pointer.

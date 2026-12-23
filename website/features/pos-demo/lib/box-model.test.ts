@@ -24,10 +24,14 @@ import {
   partsFor,
   powerCableAt,
   SCREEN_ASPECT,
+  DEBUG_DISPLAY_PARTS,
   DEBUG_PC_PARTS,
+  DEBUG_ROUTER_PARTS,
   KITCHEN_COVER_HINGE,
   KITCHEN_PRINTER_PARTS,
   kitchenLidPose,
+  kitchenCornerPose,
+  kitchenCableAt,
   TERMINAL_MIDDLE,
   terminalPose,
   type Bounds,
@@ -648,11 +652,12 @@ describe("BOX_PARTS", () => {
     expect(back.max.y).toBeCloseTo(side.max.y);
   });
 
-  it("sets the drawer front 10 mm and the middle board 20 mm behind the front of the side walls", () => {
+  it("stands the drawer's back against the back wall, its front 17 mm and the middle board 20 mm behind the side walls' front", () => {
     const wallFront = partBounds(part("side-left")).max.z;
     const drawerFront = partBounds(part("drawer-front")).max.z;
-    expect(wallFront - drawerFront).toBeCloseTo(1);
-    expect(drawerFront - partBounds(part("middle-board")).max.z).toBeCloseTo(1);
+    expect(partBounds(part("drawer")).min.z).toBeCloseTo(partBounds(part("back-wall")).max.z, 9);
+    expect(wallFront - drawerFront).toBeCloseTo(1.7);
+    expect(wallFront - partBounds(part("middle-board")).max.z).toBeCloseTo(2);
   });
 
   it("builds the drawer to the Safescan LD-4141: 41 x 41.5 cm, 10.3 cm high as measured in the box", () => {
@@ -1214,7 +1219,7 @@ describe("BOX_PARTS", () => {
       expect(holes[i].position.x).toBeCloseTo(peg.position.x, 9);
       expect(holes[i].position.z).toBeCloseTo(peg.position.z, 9);
       expect(partBounds(holes[i]).max.y).toBeCloseTo(box.max.y, 9);
-      expect(holes[i].movesWithKitchenLid).toBe(true);
+      expect(holes[i].movesWithKitchenLid ?? holes[i].movesWithKitchenCorner).toBe(true);
     });
   });
 
@@ -1230,9 +1235,17 @@ describe("BOX_PARTS", () => {
       expect(p.name.startsWith("kitchen-")).toBe(true);
       expect(BOX_PARTS.some((b) => b.name === p.name)).toBe(false);
       const original = BOX_PARTS.find((b) => `kitchen-${b.name}` === p.name);
-      const clicked = original?.toggles ? "kitchenPrinter" : undefined;
-      expect(p.toggles?.device).toBe(/^kitchen-lid/.test(p.name) ? "kitchenLid" : clicked);
-      expect(p.movesWithKitchenLid).toBe(/^kitchen-lid/.test(p.name) ? true : undefined);
+      // (a click on the mains cable or its plug takes the cable out; on the router's antenna it unfolds that)
+      const mainsCable = /^kitchen-mains-(cable|plug)/.test(p.name);
+      const own = p.name === "kitchen-router-antenna" ? "kitchenAntenna" : undefined;
+      const clicked = mainsCable ? "kitchenCable" : original?.toggles ? "kitchenPrinter" : own;
+      // (the lid's corner piece with its two holes moves on its own way, but a click on it takes the whole lid)
+      const onCorner = /^kitchen-lid-(corner|hole-[45])$/.test(p.name);
+      const onLid = /^kitchen-lid/.test(p.name) && !onCorner;
+      expect(p.toggles?.device).toBe(onLid || onCorner ? "kitchenLid" : clicked);
+      expect(p.toggles?.blockedBy).toBeUndefined();
+      expect(p.movesWithKitchenLid).toBe(onLid ? true : undefined);
+      expect(p.movesWithKitchenCorner).toBe(onCorner ? true : undefined);
       expect(p.printer).toBe(original?.printer);
       expect(p.swingsWithCover).toBe(original?.swingsWithCover);
       expect(p.movesWithHolder).toBeUndefined();
@@ -1321,8 +1334,35 @@ describe("BOX_PARTS", () => {
       expect(lid.min.y + o.y).toBeGreaterThan(-1e-9);
       if (i > 0) expect(Math.hypot(o.x - way[i - 1].x, o.y - way[i - 1].y)).toBeLessThan(1.5);
     });
+    // the corner piece goes with the lid; while the antenna stands up or the cable is out it is laid on the
+    // printer instead, flat on its top and under the lid, and on its way it stays under the large piece
+    const cornerPiece0 = partBounds(lidCorner);
+    for (const t of [0, 0.3, 0.7, 1]) expect(kitchenCornerPose(t, 0)).toEqual(kitchenLidPose(t));
+    expect(kitchenCornerPose(1, 1)).toEqual(kitchenLidPose(1));
+    const laid = kitchenCornerPose(0, 1);
+    const printerBody = modelBounds(
+      KITCHEN_PRINTER_PARTS.filter(
+        (p) => BOX_PARTS.some((b) => b.movesWithHolder && `kitchen-${b.name}` === p.name) && p.printer !== "open",
+      ),
+    );
+    expect(cornerPiece0.min.y + laid.y).toBeCloseTo(printerBody.max.y, 5);
+    expect(cornerPiece0.max.y + laid.y).toBeLessThan(lid.min.y);
+    // (at the printer's back right, their right and back edges flush)
+    expect(cornerPiece0.min.x + laid.x).toBeGreaterThan(printerBody.min.x);
+    expect(cornerPiece0.max.x + laid.x).toBeCloseTo(printerBody.max.x, 5);
+    expect(cornerPiece0.min.z + laid.z).toBeCloseTo(printerBody.min.z, 5);
+    expect(cornerPiece0.max.z + laid.z).toBeLessThan(printerBody.max.z);
+    for (let i = 0; i < 100; i++) {
+      const [piece, large] = [kitchenCornerPose(i / 100, 1), kitchenLidPose(i / 100)];
+      // (under the large piece until that lies on the floor; over the walls while it is moved across)
+      expect(piece.y).toBeLessThanOrEqual(large.y - (i < 65 ? 1.8 : 0) + 1e-9);
+      if (i >= 25 && i <= 65) expect(piece.y).toBeGreaterThan(1);
+      const next = kitchenCornerPose((i + 1) / 100, 1);
+      expect(Math.hypot(next.x - piece.x, next.y - piece.y, next.z - piece.z)).toBeLessThan(2.5);
+    }
     // under the lid, as in the photo with the lid off: in the bay behind the front panel a power strip on the floor,
-    // two power supplies on it, the spare roll standing on those, the blue data lead; in the rear bay the router,
+    // two power supplies on it, over them a shelf of plain wood filling the bay, on it the spare roll (its top
+    // 4.5 cm below the walls' upper edge) and the blue data lead; in the rear bay the router,
     // nearly as high as the bay, its antenna on it - all of it inside the box, under the lid
     const within = (b: Bounds, x: [number, number], z: [number, number]): void => {
       expect(b.min.x).toBeGreaterThanOrEqual(x[0] - 1e-9);
@@ -1349,22 +1389,47 @@ describe("BOX_PARTS", () => {
     expect(supplies[1].min.z).toBeGreaterThan(supplies[0].max.z);
     const roll = partBounds(kitchen("spare-roll"));
     expect(kitchen("spare-roll").material).toBe("paper");
-    expect(roll.min.y).toBeCloseTo(supplies[0].max.y, 5);
+    expect(roll.max.y).toBeCloseTo(right.max.y - 4.5, 5);
     within(roll, bay.x, bay.z);
+    const shelf = partBounds(kitchen("shelf"));
+    expect(kitchen("shelf").material).toBe("spruce");
+    expect(shelf.max.y).toBeCloseTo(roll.min.y, 5);
+    expect(shelf.max.y - shelf.min.y).toBeCloseTo(1.8, 5);
+    expect(shelf.min.y).toBeGreaterThanOrEqual(supplies[0].max.y);
+    expect([shelf.min.x, shelf.max.x]).toEqual([expect.closeTo(bay.x[0], 5), expect.closeTo(bay.x[1], 5)]);
+    expect([shelf.min.z, shelf.max.z]).toEqual([expect.closeTo(bay.z[0], 5), expect.closeTo(bay.z[1], 5)]);
     expect(kitchen("data-lead").material).toBe("usbBlue");
-    within(partBounds(kitchen("data-lead")), bay.x, bay.z);
-    const router = partBounds(kitchen("network-device"));
-    for (const name of ["network-device", "network-antenna"]) {
-      within(partBounds(kitchen(name)), [left.max.x, right.min.x], [back.max.z, cross.min.z]);
-    }
-    // (the antenna lies on the router along its back edge)
-    const antenna = partBounds(kitchen("network-antenna"));
-    expect(antenna.min.z).toBeCloseTo(router.min.z, 5);
-    expect(antenna.min.y).toBeCloseTo(router.max.y, 5);
-    expect(kitchen("network-device").material).toBe("sumupWhite");
-    expect(router.max.y - router.min.y).toBeGreaterThan(0.75 * (lid.min.y - floor.max.y));
+    const lead = partBounds(kitchen("data-lead"));
+    within(lead, bay.x, bay.z);
+    expect(lead.min.y).toBeCloseTo(shelf.max.y, 5);
+    // in the rear bay the Speedport router, turned half round: its silver face at the back wall, its feet and
+    // sockets towards the cross wall, raised: its upper edge 2 cm below the walls'
+    const routerParts = KITCHEN_PRINTER_PARTS.filter((p) => p.name.startsWith("kitchen-router-"));
+    const router = modelBounds(routerParts.filter((p) => !/-antenna/.test(p.name)));
+    within(modelBounds(routerParts), [left.max.x, right.min.x], [back.max.z, cross.min.z]);
+    expect(lid.min.y - router.max.y).toBeCloseTo(2, 5);
+    expect(router.max.x - router.min.x).toBeCloseTo(23, 5);
+    expect(router.max.y - router.min.y).toBeCloseTo(15.2, 5);
+    const routerFace = partBounds(kitchen("router-face"));
+    expect(kitchen("router-face").material).toBe("routerSilver");
+    expect(routerFace.min.z - back.max.z).toBeLessThan(0.2);
+    expect(partBounds(kitchen("router-hood")).max.z).toBeGreaterThan(routerFace.max.z + 5);
+    // its antenna lies folded down along its upper edge, from its joint at the right towards the middle, under
+    // the lid; a click swings it upright, only while the lid is off; its joint is under the lid's corner piece
+    const antenna = partBounds(kitchen("router-antenna"));
+    expect(antenna.min.y).toBeGreaterThan(router.max.y - 0.2);
+    expect(antenna.max.y).toBeLessThan(lid.min.y);
+    expect(antenna.max.x - antenna.min.x).toBeCloseTo(8.5, 5);
+    expect(kitchen("router-antenna").position.x).toBeCloseTo(antenna.max.x, 5);
+    expect(antenna.max.x).toBeGreaterThan((router.min.x + router.max.x) / 2 + 8);
+    expect(kitchen("router-antenna").toggles).toEqual({ device: "kitchenAntenna", needs: "kitchenLid" });
+    const cornerPiece = partBounds(kitchen("lid-corner"));
+    const joint = kitchen("router-antenna").position;
+    expect((cornerPiece.max.x - joint.x) / 11 + (joint.z - cornerPiece.min.z) / 9.5).toBeLessThan(1);
+    expect(kitchen("router-antenna").swingsWithAntenna).toEqual({ device: "kitchenAntenna", turn: -Math.PI / 2 });
     // the cross wall has a notch at its foot; the black mains cable runs from the power strip through it into the
-    // rear bay, up beside the router and lies coiled on top of it
+    // rear bay; there it goes up along the cross wall and is wound to and fro over the bay's whole width, between
+    // the router and the cross wall where there is room, under the lid
     const wall = kitchen("cross");
     if (wall.kind !== "section") throw new Error("the cross wall is no cross-section");
     const notch = wall.outline.filter((p) => p.y > floor.max.y + 0.1 && p.y < floor.max.y + 3);
@@ -1378,7 +1443,9 @@ describe("BOX_PARTS", () => {
     const first = mains.points[0];
     expect(first.z).toBeGreaterThan(cross.max.z);
     expect(first.x).toBeCloseTo(strip.max.x, 5);
-    const through = mains.points.filter((p) => p.z > cross.min.z - 1.5 && p.z < cross.max.z + 1.5);
+    const through = mains.points.filter(
+      (p) => p.z > cross.min.z - 1.5 && p.z < cross.max.z + 1.5 && p.y < floor.max.y + 1,
+    );
     expect(through.length).toBeGreaterThan(1);
     for (const p of through.slice(1)) {
       expect(p.x - mains.radius).toBeGreaterThan(notchFrom);
@@ -1386,32 +1453,125 @@ describe("BOX_PARTS", () => {
       expect(p.y + mains.radius).toBeLessThan(notch[0].y);
       expect(p.y - mains.radius).toBeGreaterThanOrEqual(floor.max.y - 1e-9);
     }
-    const coiled = mains.points.filter((p) => p.y > router.max.y);
-    expect(coiled.length).toBeGreaterThan(20);
-    for (const p of coiled) {
+    expect(mains.kitchenCable).toBe("stowed");
+    const routerStep = partBounds(kitchen("router-raised"));
+    const wound = mains.points.filter((p) => p.z < cross.min.z && p.y - mains.radius >= routerStep.max.y - 1e-6);
+    expect(wound.length).toBeGreaterThan(25);
+    for (const p of wound) {
       expect(p.z - mains.radius).toBeGreaterThan(back.max.z);
       expect(p.z + mains.radius).toBeLessThan(cross.min.z);
       expect(p.y + mains.radius).toBeLessThan(lid.min.y);
     }
-    // its end in the mains plug (the same as the cash box's), lying on the router beside the coil, under the lid
+    // (from the plug at the left wall to the right wall, six times round; towards the cross wall: its front side
+    // along that wall, its back side on the step of the router's back, none of it over the router)
+    expect(Math.min(...wound.map((p) => p.x)) - mains.radius - left.max.x).toBeCloseTo(0.2 + 3.7 + 0.3, 5);
+    expect(right.min.x - Math.max(...wound.map((p) => p.x)) - mains.radius).toBeCloseTo(0.2, 5);
+    expect(cross.min.z - Math.max(...wound.map((p) => p.z)) - mains.radius).toBeLessThan(0.1);
+    expect(Math.min(...wound.map((p) => p.y)) - mains.radius).toBeCloseTo(routerStep.max.y, 5);
+    const leftTurns = wound.filter((p) => p.x < left.max.x + 0.2 + 3.7 + 0.3 + mains.radius + 1e-6);
+    expect(leftTurns).toHaveLength(6);
+    expect(leftTurns[1].y - leftTurns[0].y).toBeCloseTo(2 * mains.radius, 5);
+    // nowhere through the router: behind the cross wall every point is beside its foot, behind its back, over
+    // the step of its back, or over it
+    const routerBack = partBounds(kitchen("router-back"));
+    const routerBody = partBounds(kitchen("router-body"));
+    const routerHood = partBounds(kitchen("router-hood"));
+    for (const p of mains.points.filter((q) => q.z < cross.min.z && q.y + mains.radius > router.min.y)) {
+      const low = { y: p.y - mains.radius, z: p.z - mains.radius };
+      const overIt = low.y >= router.max.y - 1e-6;
+      const overStep = low.y >= routerBack.max.y && low.z >= routerBody.max.z;
+      const behind = low.z >= routerBack.max.z && (low.y >= routerHood.max.y || p.x - mains.radius >= routerHood.max.x);
+      expect(overIt || overStep || behind).toBe(true);
+    }
+    // its end in the mains plug (the same as the cash box's): it stands on its pins at the left wall beside the
+    // hank, resting just over the step of the router's back, its top under the lid
     const plugParts = KITCHEN_PRINTER_PARTS.filter((p) => p.name.startsWith("kitchen-mains-plug"));
     const cashPlug = BOX_PARTS.filter((p) => p.name.startsWith("power-plug") && p.cable !== "stowed");
     expect(plugParts.length).toBe(cashPlug.length);
     expect(plugParts.length).toBeGreaterThan(3);
-    const plug = modelBounds(plugParts);
-    expect(plug.min.y).toBeCloseTo(router.max.y, 5);
-    expect(plug.max.y).toBeLessThan(lid.min.y);
-    expect(plug.min.x).toBeGreaterThan(left.max.x);
-    expect(plug.min.z).toBeGreaterThan(back.max.z);
-    expect(plug.max.z).toBeLessThan(cross.min.z);
-    expect(plug.max.x).toBeLessThan(Math.min(...coiled.slice(0, -2).map((p) => p.x)) - mains.radius);
+    for (const p of plugParts) expect(p.movesWithKitchenPlug).toBe(true);
+    const stowedPlug = kitchenCableAt(0).plug;
+    expect(stowedPlug.tilt).toBeCloseTo(-Math.PI / 2, 9);
+    const head = 1.85;
+    const pins = 1.9;
+    const hoodEnd = 4.4;
+    expect(stowedPlug.at.z - head).toBeGreaterThan(routerBack.max.z);
+    expect(stowedPlug.at.z + head).toBeLessThan(cross.min.z);
+    expect(stowedPlug.at.x - head - left.max.x).toBeCloseTo(0.2, 5);
+    expect(stowedPlug.at.y - pins).toBeGreaterThan(routerStep.max.y);
+    expect(stowedPlug.at.y - pins).toBeLessThan(routerStep.max.y + 0.2);
+    expect(stowedPlug.at.y + hoodEnd).toBeLessThan(lid.min.y);
     const last = mains.points[mains.points.length - 1];
-    expect(last.x).toBeCloseTo(plug.max.x, 1);
-    expect(last.z).toBeGreaterThan(plug.min.z);
-    expect(last.z).toBeLessThan(plug.max.z);
-    // beside the router on its way up, not through it
-    for (const p of mains.points.filter((q) => q.z < cross.min.z && q.y < router.max.y)) {
-      expect(p.x - mains.radius).toBeGreaterThan(router.max.x);
+    expect(last.x - stowedPlug.at.x).toBeCloseTo(5.15, 5);
+    expect(last.y - stowedPlug.at.y).toBeCloseTo(3.45, 5);
+    expect(last.z).toBeCloseTo(stowedPlug.at.z, 5);
+    // as thick and as long as the cash box's power cable, stowed and out
+    const cashCable = BOX_PARTS.find((p) => p.name === "power-cable");
+    if (cashCable?.kind !== "tube") throw new Error("the power cable is no tube");
+    const run = (points: { x: number; y: number; z: number }[]): number =>
+      points
+        .slice(1)
+        .reduce((sum, p, i) => sum + Math.hypot(p.x - points[i].x, p.y - points[i].y, p.z - points[i].z), 0);
+    expect(mains.radius).toBe(cashCable.radius);
+    expect(Math.abs(run(mains.points) / run(cashCable.points) - 1)).toBeLessThan(0.05);
+    // a click on the cable (with the lid off) takes it out through the corner piece's opening: up before
+    // the back wall, over it, down outside and coiled on the ground behind the box, the plug lying beside
+    const outCable = kitchen("mains-cable-out");
+    if (outCable.kind !== "tube") throw new Error("the mains cable is no tube");
+    expect(outCable.kitchenCable).toBe("out");
+    expect(Math.abs(run(outCable.points) / run(cashCable.points) - 1)).toBeLessThan(0.05);
+    for (const p of [mains, outCable, ...plugParts]) {
+      expect(p.toggles).toEqual({ device: "kitchenCable", needs: "kitchenLid" });
+    }
+    expect(outCable.points.slice(0, 3)).toEqual(mains.points.slice(0, 3));
+    const corner = partBounds(kitchen("lid-corner"));
+    const inOpening = (p: { x: number; z: number }): boolean =>
+      p.x < right.min.x &&
+      p.z > back.max.z &&
+      (corner.max.x - p.x) / (corner.max.x - corner.min.x) + (p.z - corner.min.z) / (corner.max.z - corner.min.z) < 1;
+    const rising = outCable.points.filter((p) => p.y > router.max.y && p.z > back.max.z);
+    expect(rising.length).toBeGreaterThan(0);
+    for (const p of rising) expect(inOpening(p)).toBe(true);
+    const over = outCable.points.filter((p) => p.z > back.min.z && p.z < back.max.z);
+    expect(over).toHaveLength(1);
+    expect(over[0].y - outCable.radius).toBeGreaterThanOrEqual(right.max.y);
+    expect(corner.max.x - over[0].x).toBeLessThan(corner.max.x - corner.min.x - 2);
+    const outside = outCable.points.filter((p) => p.z < back.min.z);
+    expect(outside.length).toBeGreaterThan(40);
+    for (const p of outside) expect(p.z + outCable.radius).toBeLessThan(back.min.z);
+    expect(Math.min(...outside.map((p) => p.y - outCable.radius))).toBeCloseTo(0, 5);
+    // (the plug is drawn where it lies then: on the ground behind the box, the cable's end in its strain relief)
+    const plug = modelBounds(plugParts);
+    expect(plug.min.y).toBeCloseTo(0, 5);
+    expect(plug.max.z).toBeLessThan(back.min.z);
+    const outPlug = kitchenCableAt(1).plug;
+    expect(outPlug.tilt).toBeCloseTo(0, 9);
+    const lying = kitchen("mains-plug").position;
+    expect(Math.hypot(outPlug.at.x - lying.x, outPlug.at.y - lying.y, outPlug.at.z - lying.z)).toBeCloseTo(0, 9);
+    const outLast = outCable.points[outCable.points.length - 1];
+    expect(outLast.x).toBeCloseTo(plug.max.x, 1);
+    expect(outLast.z).toBeGreaterThan(plug.min.z);
+    expect(outLast.z).toBeLessThan(plug.max.z);
+    // on its way it is gathered under the opening and lifted out through it: whatever passes the lid then is in
+    // the opening, and the plug's pins are clear of the lid before it swings out
+    const ends = [kitchenCableAt(0), kitchenCableAt(1)];
+    expect(ends[0].points[ends[0].points.length - 1].x).toBeCloseTo(last.x, 5);
+    expect(ends[1].points[ends[1].points.length - 1].z).toBeCloseTo(outLast.z, 5);
+    for (const progress of [0.5, 0.6, 2 / 3]) {
+      const { points } = kitchenCableAt(progress);
+      const passing = points.filter((p) => p.y > right.max.y && p.y < lid.max.y);
+      expect(passing.length).toBeGreaterThan(0);
+      for (const p of passing) expect(inOpening(p)).toBe(true);
+    }
+    const lifted = kitchenCableAt(2 / 3);
+    expect(lifted.plug.at.y - pins).toBeGreaterThan(lid.max.y);
+    let before = ends[0].points;
+    for (let i = 1; i <= 100; i++) {
+      const now = kitchenCableAt(i / 100).points;
+      expect(now).toHaveLength(before.length);
+      const far = Math.max(...now.map((p, k) => Math.hypot(p.x - before[k].x, p.y - before[k].y, p.z - before[k].z)));
+      expect(far).toBeLessThan(6);
+      before = now;
     }
     // the floor's and the lid's grain runs from back to front
     expect(kitchen("floor").grain).toBe("z");
@@ -3783,6 +3943,181 @@ describe("lid open and closed", () => {
       .filter(({ b: o }) => o.min.y > b.max.y && o.min.x < lock.position.x && o.max.x > lock.position.x)
       .filter(({ b: o }) => o.min.z < lock.position.z && o.max.z > lock.position.z);
     expect(above.map((a) => a.name)).toEqual([]);
+  });
+
+  it("stands the Epson DM-D70 customer display left of the SumUp cradle, for the debug tools only", () => {
+    const names = DEBUG_DISPLAY_PARTS.map((p) => p.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const name of names) expect(name.startsWith("debug-display-"), name).toBe(true);
+    const others = new Set([...BOX_PARTS, ...KITCHEN_PRINTER_PARTS, ...DEBUG_PC_PARTS].map((p) => p.name));
+    for (const name of names) expect(others.has(name), name).toBe(false);
+    const find = (name: string): BoxPart => {
+      const found = DEBUG_DISPLAY_PARTS.find((p) => p.name === `debug-display-${name}`);
+      if (!found) throw new Error(`no debug-display-${name}`);
+      return found;
+    };
+    // as in the manual, in portrait: 116 x 109 x 197.2 mm, the display itself 116 x 180 x 24.8 mm
+    const stand = modelBounds(DEBUG_DISPLAY_PARTS.filter((p) => !/-(cable.*|logo)$/.test(p.name)));
+    expect(stand.min.y).toBeCloseTo(0, 9);
+    expect(stand.max.y).toBeCloseTo(19.72, 5);
+    expect(stand.max.x - stand.min.x).toBeCloseTo(11.6, 5);
+    expect(stand.max.z - stand.min.z).toBeCloseTo(10.9, 5);
+    const panel = partBounds(find("panel"));
+    expect(panel.max.y - panel.min.y).toBeCloseTo(18, 5);
+    // as measured on the real one: the panel 1.3 cm thick; the neck 10.8 cm wide, from 3.6 cm below the panel's
+    // upper edge 10.8 cm down, 1.9 cm deep at its top and 5.4 cm at its foot
+    expect(panel.max.z - panel.min.z).toBeCloseTo(1.3, 5);
+    const slope = partBounds(find("neck"));
+    expect(slope.max.x - slope.min.x).toBeCloseTo(10.8, 5);
+    expect(panel.max.y - slope.max.y).toBeCloseTo(3.6, 5);
+    expect(slope.max.y - slope.min.y).toBeCloseTo(10.8, 5);
+    expect(slope.max.z - slope.min.z).toBeCloseTo(5.4, 5);
+    const column = partBounds(find("column"));
+    expect([column.max.x - column.min.x, column.max.z - column.min.z, column.max.y - column.min.y]).toEqual([
+      expect.closeTo(6.5, 5),
+      expect.closeTo(6.5, 5),
+      expect.closeTo(3.7, 5),
+    ]);
+    // nothing lies flat on its back: the stand's neck is one sloping part right on it, thin at its top
+    expect(names).not.toContain("debug-display-cover");
+    const neck = find("neck");
+    if (neck.kind !== "profile") throw new Error("neck is no profile");
+    expect(Math.max(...neck.outline.map((point) => point.z))).toBeCloseTo(panel.min.z, 9);
+    const [upper, , lower] = neck.outline;
+    expect(panel.min.z - neck.outline[1].z).toBeLessThan(panel.min.z - lower.z);
+    expect(upper.y).toBeGreaterThan(lower.y);
+    // white with a black glass front, the unlit screen the manual's viewing area in its middle
+    expect(find("panel").material).toBe("sumupWhite");
+    expect(find("glass").material).toBe("black");
+    const screen = partBounds(find("screen"));
+    expect(screen.max.x - screen.min.x).toBeCloseTo(8.59, 5);
+    expect(screen.max.y - screen.min.y).toBeCloseTo(15.41, 5);
+    expect((screen.min.x + screen.max.x) / 2).toBeCloseTo((panel.min.x + panel.max.x) / 2, 9);
+    expect(screen.min.z).toBeGreaterThanOrEqual(partBounds(find("glass")).max.z - 1e-9);
+    // "EPSON" on the base's front; two stickers without text on the back; no felt gliders on the corners
+    expect(find("logo").material).toBe("epsonLabelLight");
+    expect(partBounds(find("logo")).min.z).toBeCloseTo(partBounds(find("base")).max.z, 9);
+    expect(partBounds(find("sticker-grey")).max.z).toBeCloseTo(panel.min.z, 9);
+    expect(partBounds(find("sticker-white")).max.z).toBeCloseTo(panel.min.z, 9);
+    // (the smaller white one lower down: its lower edge in line with the grey one's)
+    expect(partBounds(find("sticker-white")).min.y).toBeCloseTo(partBounds(find("sticker-grey")).min.y, 9);
+    expect(partBounds(find("sticker-white")).max.y).toBeLessThan(partBounds(find("sticker-grey")).max.y);
+    expect(names.filter((name) => /felt|glider/.test(name))).toHaveLength(0);
+    // its white cable, half a metre of it, coiled on the floor behind it, a USB-A plug with a metal tip at its end
+    const cable = find("cable");
+    if (cable.kind !== "tube") throw new Error("cable is no tube");
+    const along = cable.points
+      .slice(1)
+      .reduce(
+        (sum, p, i) => sum + Math.hypot(p.x - cable.points[i].x, p.y - cable.points[i].y, p.z - cable.points[i].z),
+        0,
+      );
+    expect(along).toBeGreaterThan(48);
+    expect(along).toBeLessThan(52);
+    expect(find("cable-plug").material).toBe("sumupWhite");
+    expect(find("cable-plug-tip").material).toBe("metal");
+    expect(partBounds(find("cable-plug-tip")).max.x).toBeCloseTo(partBounds(find("cable-plug")).min.x, 9);
+    expect(partBounds(find("cable-plug")).min.y).toBeCloseTo(0, 9);
+    // on four rubber feet, left of the SumUp cradle and clear of it, its front in line with the cradle's
+    expect(DEBUG_DISPLAY_PARTS.filter((p) => /-foot-\d$/.test(p.name))).toHaveLength(4);
+    const cradle = modelBounds(BOX_PARTS.filter((p) => /^sumup-cradle/.test(p.name)));
+    expect(cradle.min.x - stand.max.x).toBeCloseTo(4, 5);
+    expect(stand.max.z).toBeCloseTo(cradle.max.z, 5);
+  });
+
+  it("stands the Speedport router right of the lying mini PC, for the debug tools only", () => {
+    const names = DEBUG_ROUTER_PARTS.map((p) => p.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const name of names) expect(name.startsWith("debug-router-"), name).toBe(true);
+    const others = new Set(
+      [...BOX_PARTS, ...KITCHEN_PRINTER_PARTS, ...DEBUG_PC_PARTS, ...DEBUG_DISPLAY_PARTS].map((p) => p.name),
+    );
+    for (const name of names) expect(others.has(name), name).toBe(false);
+    const find = (name: string): BoxPart => {
+      const found = DEBUG_ROUTER_PARTS.find((p) => p.name === `debug-router-${name}`);
+      if (!found) throw new Error(`no debug-router-${name}`);
+      return found;
+    };
+    // as measured 23 x 15.2 cm, 7 cm deep as in its data sheet (without the antenna and the window's print), standing on the floor
+    const housing = modelBounds(
+      DEBUG_ROUTER_PARTS.filter((p) => !/-(antenna|antenna-joint|window.*|leds-\d)$/.test(p.name)),
+    );
+    expect(housing.min.y).toBeCloseTo(0, 9);
+    expect(housing.max.x - housing.min.x).toBeCloseTo(23, 5);
+    expect(housing.max.y - housing.min.y).toBeCloseTo(15.2, 5);
+    expect(housing.max.z - housing.min.z).toBeCloseTo(7, 5);
+    // a silver face with the silver window in its middle, the lamps' names over and under it, a white housing behind it
+    const face = partBounds(find("face"));
+    const pane = partBounds(find("window"));
+    expect(find("face").material).toBe("routerSilver");
+    expect(find("window").material).toBe("routerWindow");
+    const frame = partBounds(find("window-frame"));
+    expect(frame.max.x - frame.min.x).toBeCloseTo(5.5, 5);
+    expect(find("leds-1").material).toBe("routerLedsTop");
+    expect(find("leds-2").material).toBe("routerLedsBottom");
+    expect(partBounds(find("leds-1")).min.y).toBeGreaterThan(frame.max.y);
+    expect(partBounds(find("leds-2")).max.y).toBeLessThan(frame.min.y);
+    // as measured: the face 0.7 cm thick, the narrow foot 17 cm wide from 5 cm below the top down to the floor,
+    // the wide foot 18.5 cm wide, the label 7 x 3.5 cm
+    expect(face.max.z - face.min.z).toBeCloseTo(0.7, 5);
+    const raised = partBounds(find("raised"));
+    expect(raised.max.x - raised.min.x).toBeCloseTo(17, 5);
+    expect(face.max.y - raised.max.y).toBeCloseTo(5, 5);
+    expect(raised.min.y).toBeCloseTo(0, 9);
+    // behind its straight wall the housing slopes in at the top and at both sides; the air slots lie on the slopes
+    const slopes = ["slope-top", "slope-side-1", "slope-side-2"].map((name) => partBounds(find(name)));
+    // steep: 0.7 cm deep on 1.8 cm of the back
+    for (const slope of slopes) expect(slope.max.z - slope.min.z).toBeCloseTo(0.7, 5);
+    expect(slopes[0].max.y - slopes[0].min.y).toBeCloseTo(1.8, 5);
+    expect(slopes[1].max.x - slopes[1].min.x).toBeCloseTo(1.8, 5);
+    const vents = DEBUG_ROUTER_PARTS.filter((p) => /-vent-(top|side)-/.test(p.name));
+    expect(vents).toHaveLength(28 + 2 * 16);
+    for (const vent of vents) {
+      expect(vent.kind, vent.name).toBe("quad");
+      const b = partBounds(vent);
+      expect(b.max.z, vent.name).toBeLessThan(slopes[0].max.z);
+      expect(b.min.z, vent.name).toBeGreaterThan(slopes[0].min.z);
+    }
+    const foot = partBounds(find("hood"));
+    expect(foot.max.x - foot.min.x).toBeCloseTo(18.5, 5);
+    const label = partBounds(find("label"));
+    expect([label.max.x - label.min.x, label.max.y - label.min.y]).toEqual([
+      expect.closeTo(7, 5),
+      expect.closeTo(3.5, 5),
+    ]);
+    expect((pane.min.x + pane.max.x) / 2).toBeCloseTo((face.min.x + face.max.x) / 2, 9);
+    expect(pane.min.z).toBeGreaterThanOrEqual(face.max.z - 1e-9);
+    expect(find("body").material).toBe("sumupWhite");
+    // under the hood two grey phone line sockets, four yellow network sockets and the power socket, in a row
+    const row = ["line-1", "line-2", "lan-3", "lan-4", "lan-5", "lan-6"].map((name) => find(`socket-${name}`));
+    expect(row.map((p) => p.material)).toEqual([
+      "routerSilver",
+      "routerSilver",
+      ...Array<string>(4).fill("portYellow"),
+    ]);
+    // seen from behind the row runs from the left, away from the antenna at the right
+    expect(partBounds(row[0]).min.x).toBeGreaterThan(partBounds(find("socket-power")).max.x);
+    expect(find("antenna").position.x).toBeLessThan(partBounds(find("socket-power")).min.x);
+    const hood = partBounds(find("hood"));
+    for (const socket of [...row, find("socket-power")]) {
+      const b = partBounds(socket);
+      expect(b.min.z, socket.name).toBeGreaterThan(hood.min.z);
+      expect(b.max.y, socket.name).toBeLessThan(1.7);
+    }
+    // the antenna on top, folded down from its joint at one side towards the middle, behind the face (a click
+    // swings it upright about the joint, 9 cm over the housing then); the type label on the back stays without its text
+    const antenna = partBounds(find("antenna"));
+    expect(antenna.min.y).toBeGreaterThan(14.9);
+    expect(antenna.max.x - antenna.min.x).toBeCloseTo(8.5, 5);
+    expect(find("antenna").position.y - 15).toBeCloseTo(0.5, 5);
+    expect(find("antenna").toggles).toEqual({ device: "antenna" });
+    expect(find("antenna").swingsWithAntenna).toEqual({ device: "antenna", turn: Math.PI / 2 });
+    expect(antenna.max.z).toBeLessThan(face.min.z);
+    expect(find("antenna").position.x).toBeLessThan((face.min.x + face.max.x) / 2 - 8);
+    expect(find("label").material).toBe("routerSilver");
+    // right of the lying mini PC, clear of it
+    const pc = modelBounds(DEBUG_PC_PARTS);
+    expect(housing.min.x - pc.max.x).toBeCloseTo(8, 5);
   });
 
   it("lays the mini PC out once more right of the kitchen printer, with all its sides, for the debug tools only", () => {

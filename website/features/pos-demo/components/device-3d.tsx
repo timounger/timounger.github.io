@@ -25,7 +25,9 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { clearMusicConsent, readMusicConsent, saveMusicConsent } from "../lib/music-consent";
 import { createPanKeys } from "./pan-keys";
 import { createTentMusic, type TentMusic } from "./tent-music";
+import { createInfoPicker, type InfoHover } from "./info-picker";
 import { createTogglePicker, type ToggleHover, type ToggleMesh } from "./toggle-picker";
+import { infoDeviceOf, type InfoDevice } from "../lib/part-info";
 import { VIEW_3D_SIZE } from "./view-3d-size";
 import type { WalkControls } from "./walk-controls";
 import { currentDemoRoute, writeDemoRoute } from "./use-demo-route";
@@ -45,7 +47,9 @@ import { T } from "../i18n/translations";
 import {
   BOX_PARTS,
   KITCHEN_COVER_HINGE,
+  DEBUG_DISPLAY_PARTS,
   DEBUG_PC_PARTS,
+  DEBUG_ROUTER_PARTS,
   KITCHEN_PRINTER_PARTS,
   COVER_HINGE,
   COVER_OPEN_ANGLE,
@@ -53,6 +57,10 @@ import {
   TERMINAL_MIDDLE,
   terminalPose,
   kitchenLidPose,
+  kitchenCornerPose,
+  TSE_STICK_PIVOT,
+  tseStickPose,
+  kitchenCableAt,
   LID_HINGE,
   LID_OPEN_ANGLE,
   holderPose,
@@ -73,7 +81,8 @@ import {
   type Vec3,
 } from "../lib/box-model";
 import { MAXIMIZED_ASPECT } from "../lib/monitor-screen";
-import { ALL_CLOSED, displayStandsInside, nextOpen } from "../lib/open-state";
+import { AT_START, displayStandsInside, nextOpen } from "../lib/open-state";
+import { DUST_COVER_ANCHOR, DUST_COVER_PARTS, foldedCoverOffset, wrappedCoverPose } from "../lib/dust-cover";
 import { fitScale } from "../lib/lettering";
 import { type Axis, cutAcrossGrain, grainAxis, varnished } from "../lib/wood-grain";
 import { createMonitorScreen } from "./monitor-screen-texture";
@@ -185,6 +194,8 @@ const CABLE_MOVE_MS = 2400;
 const HOLDER_MOVE_MS = 2400;
 /** Time the card terminal takes out of its cradle onto the floor, in milliseconds. */
 const TERMINAL_MOVE_MS = 2000;
+/** Time for the dust cover to be pulled over the box or taken off (ms): lift onto the lid, spread, pull down. */
+const DUST_COVER_MOVE_MS = 3200;
 /** Printer, drawer and lid start closed; the choice is not stored. */
 /** A device that opens and closes in the view, animated. */
 interface Motion {
@@ -203,6 +214,12 @@ interface Motion {
  * NEXT_PUBLIC_DEBUG=1 - never on the published site.
  */
 const DEBUG_TOOLS = process.env.NODE_ENV === "development" || process.env.NEXT_PUBLIC_DEBUG === "1";
+
+/**
+ * Info cards that name a device and say what it is (and what a click on it
+ * does), shown in the view's upper left corner while the mouse rests on it: for now only on the developer's machine.
+ */
+const PART_INFO = DEBUG_TOOLS;
 
 /** Gap between the mouse pointer and the tooltip above it, in pixels. */
 const TOOLTIP_GAP_PX = 12;
@@ -795,7 +812,32 @@ function createGeometry(part: BoxPart): THREE.BufferGeometry {
     part.material === "floorBoards" ||
     part.material === "gravel";
   const grained = wood ? withGrain(geometry, grainAxis(part), part.sharesGrain ? part.position : undefined) : geometry;
+  if (part.material === "coverFabric") withCloth(geometry);
   return part.material === "varnished" ? withVarnish(grained) : grained;
+}
+
+/**
+ * Lays a cloth's weave onto a geometry: texture coordinates in centimeters,
+ * on each face along the two axes it lies in most (its threads run up the
+ * upright faces).
+ *
+ * @param geometry - the part's geometry
+ * @returns the same geometry
+ */
+function withCloth(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  const uv = new THREE.Float32BufferAttribute(new Float32Array(position.count * UV_SIZE), UV_SIZE);
+  for (let i = 0; i < position.count; i++) {
+    const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)];
+    const [nx, ny, nz] = [normal.getX(i), normal.getY(i), normal.getZ(i)].map(Math.abs);
+    if (nx >= ny && nx >= nz) uv.setXY(i, z / CLOTH.cm, y / CLOTH.cm);
+    else if (ny >= nz) uv.setXY(i, x / CLOTH.cm, z / CLOTH.cm);
+    else uv.setXY(i, x / CLOTH.cm, y / CLOTH.cm);
+  }
+  geometry.setAttribute("uv", uv);
+  return geometry;
 }
 
 /** Tint of the boat varnish over the white glaze: only a little darker, slightly brownish (red, green, blue). */
@@ -820,6 +862,9 @@ function withVarnish(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   return geometry;
 }
 
+/** How many numbers a picture point of a four-cornered face has. */
+const UV_SIZE = 2;
+
 /**
  * Builds the shape of one part (see {@link createGeometry}).
  *
@@ -840,6 +885,20 @@ function createShape(part: BoxPart): THREE.BufferGeometry {
     return cylinder;
   }
   if (part.kind === "roundedPlate") return createRoundedPlateGeometry(part);
+  if (part.kind === "quad") {
+    // two triangles, once for each side it is seen from, so it needs no two-sided material
+    const [a, b, c, d] = part.points;
+    const turn = [a, b, c, a, c, d];
+    const corners = [...turn, ...[...turn].reverse()];
+    const quad = new THREE.BufferGeometry();
+    quad.setAttribute(
+      "position",
+      new THREE.BufferAttribute(new Float32Array(corners.flatMap((p) => [p.x, p.y, p.z])), POINT_SIZE),
+    );
+    quad.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(corners.flatMap(() => [0, 0])), UV_SIZE));
+    quad.computeVertexNormals();
+    return quad;
+  }
   if (part.kind === "smooth") {
     const mesh = meshSmooth(part.shapes, part.blend, part.cell);
     const smooth = new THREE.BufferGeometry();
@@ -864,12 +923,11 @@ function createShape(part: BoxPart): THREE.BufferGeometry {
   if (part.kind === "tube") {
     const tube = createTubeGeometry(part);
     if (part.material === "braid") {
-      // the weave in its real size: the texture's columns go round the sleeve, its rows along it,
-      // so the strands' zigzag ridges ring the sleeve and it looks ribbed (photo)
+      // the weave in its real size: the texture goes once round the sleeve (so it has one seam) and repeats
+      // along it; its columns go round the sleeve, so the strands' zigzag ridges run along it (photo)
       const uv = tube.getAttribute("uv");
       const along = tubePath(part.points).getLength() / BRAID.cm;
-      const round = Math.round((2 * Math.PI * part.radius) / BRAID.cm);
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * round, uv.getX(i) * along);
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), uv.getX(i) * along);
     }
     return tube;
   }
@@ -901,7 +959,43 @@ function createShape(part: BoxPart): THREE.BufferGeometry {
   if (board) withSmoothSides(geometry);
   geometry.rotateY(Math.PI / 2);
   geometry.translate(-depth / 2, 0, 0);
-  return geometry;
+  return part.open ? asOpenSkin(geometry, radius) : geometry;
+}
+
+/** Faces of a skin count as looking down from this share of their direction on, and as lying along its lower edge within this of it (cm). */
+const OPEN_SKIN = { facing: 0.5, reach: 0.01 };
+
+/**
+ * Makes a solid shape a skin that is open below: drops its faces that look
+ * down along its lower edge.
+ *
+ * @param solid - the solid shape (given back to the graphics card)
+ * @param rounding - its edges' radius: how far from its lower edge such faces lie
+ * @returns the skin
+ */
+function asOpenSkin(solid: THREE.BufferGeometry, rounding: number): THREE.BufferGeometry {
+  const plain = solid.index ? solid.toNonIndexed() : solid;
+  plain.computeBoundingBox();
+  const low = (plain.boundingBox?.min.y ?? 0) + rounding + OPEN_SKIN.reach;
+  const position = plain.getAttribute("position");
+  const normal = plain.getAttribute("normal");
+  const corners = [0, 1, 2];
+  const kept: number[] = [];
+  for (let i = 0; i < position.count; i += corners.length) {
+    const ys = corners.map((k) => position.getY(i + k));
+    const facing = corners.reduce((sum, k) => sum + normal.getY(i + k), 0) / corners.length;
+    const below = facing < -OPEN_SKIN.facing && Math.max(...ys) < low;
+    if (!below) kept.push(...corners.map((k) => i + k));
+  }
+  const skin = new THREE.BufferGeometry();
+  for (const name of ["position", "normal", "uv"]) {
+    const from = plain.getAttribute(name);
+    const values = kept.flatMap((k) => Array.from({ length: from.itemSize }, (_, n) => from.getComponent(k, n)));
+    skin.setAttribute(name, new THREE.Float32BufferAttribute(values, from.itemSize));
+  }
+  if (plain !== solid) plain.dispose();
+  solid.dispose();
+  return skin;
 }
 
 /**
@@ -965,6 +1059,15 @@ const EPSON_LABEL: Lettering = {
   color: "#a9acb2",
   runs: [{ text: "EPSON", font: "bold 44px Arial, sans-serif" }],
   turned: true,
+};
+
+/** The grey "EPSON" lettering on the front of the DM-D70 customer display's white stand. */
+const EPSON_LABEL_LIGHT: Lettering = {
+  width: 256,
+  height: 58,
+  plate: "#f4f4f4",
+  color: "#8e9299",
+  runs: [{ text: "EPSON", font: "bold 52px Arial, sans-serif" }],
 };
 
 /** What the wooden signs over the food counter and the drinks bar say. */
@@ -1544,6 +1647,116 @@ function createLetteringTexture(lettering: Lettering): THREE.CanvasTexture {
 }
 
 /**
+ * The router's window (canvas pixels): a mirroring silver pane with the maker's
+ * logo - "T" and "Com" between small square dots - and the model's name under it.
+ * - `logo`: its `font`, its middle `y` down the pane (share of the height), the
+ *   dots `dot` wide (share of the font's size) and `gap` apart (likewise).
+ * - `model`: the name, its `font` and its middle `y` down the pane.
+ */
+const ROUTER_WINDOW = {
+  size: 470,
+  plate: "#d6d8dc",
+  color: "#17171a",
+  logo: {
+    font: "bold 76px Georgia, 'Times New Roman', serif",
+    px: 76,
+    y: 0.46,
+    dot: 0.13,
+    gap: 0.12,
+    parts: ["", "T", "", "", "", "Com", ""],
+  },
+  model: { text: "Speedport W 701V", font: "30px Arial, sans-serif", y: 0.61 },
+};
+
+/**
+ * Draws the router's window: the logo's letters and square dots side by side,
+ * centred, the model's name under them.
+ *
+ * @returns the texture with the window's print
+ */
+function createRouterWindowTexture(): THREE.CanvasTexture {
+  const { size, plate, color, logo, model } = ROUTER_WINDOW;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = plate;
+    context.fillRect(0, 0, size, size);
+    context.fillStyle = color;
+    context.textBaseline = "middle";
+    context.font = logo.font;
+    const [dot, gap] = [logo.dot * logo.px, logo.gap * logo.px];
+    // an empty part is a dot
+    const widths = logo.parts.map((part) => (part === "" ? dot : context.measureText(part).width));
+    const total = widths.reduce((sum, w) => sum + w, 0) + gap * (logo.parts.length - 1);
+    let x = (size - total) / 2;
+    logo.parts.forEach((part, i) => {
+      if (part === "") {
+        context.fillRect(x, size * logo.y - dot / 2, dot, dot);
+      } else {
+        context.fillText(part, x, size * logo.y);
+      }
+      x += widths[i] + gap;
+    });
+    context.font = model.font;
+    context.textAlign = "center";
+    context.fillText(model.text, size / 2, size * model.y);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
+ * The names of the router's lamps over and under its window (canvas pixels):
+ * printed straight onto the silver face, each standing on end and read from
+ * the right, `pitch` apart, `edge` off the strip's edge at the window.
+ */
+const ROUTER_LEDS = {
+  width: 550,
+  height: 120,
+  color: "#3a3c40",
+  font: "21px Arial, sans-serif",
+  pitch: 80,
+  edge: 4,
+  top: ["Status", "LAN 1", "LAN 2", "LAN 3", "LAN 4", "WLAN"],
+  bottom: ["Power", "WAN", "T-DSL", "Online", "Internet", "Festnetz"],
+};
+
+/**
+ * Draws one row of the router's lamp names, only the letters showing.
+ *
+ * @param names - the names from the left
+ * @param above - whether the row stands over the window (its names begin at
+ *   the window) or under it (they end at the window)
+ * @returns the texture with the names
+ */
+function createRouterLedsTexture(names: readonly string[], above: boolean): THREE.CanvasTexture {
+  const { width, height, color, font, pitch, edge } = ROUTER_LEDS;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = color;
+    context.font = font;
+    context.textBaseline = "middle";
+    context.textAlign = above ? "left" : "right";
+    names.forEach((name, i) => {
+      context.save();
+      context.translate(width / 2 + (i - (names.length - 1) / 2) * pitch, above ? height - edge : edge);
+      context.rotate(-Math.PI / 2);
+      context.fillText(name, 0, 0);
+      context.restore();
+    });
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
  * Look of the customer display (canvas pixels): blue STN screen with white
  * characters in a grid of 2 lines, inside the visible area's margin.
  */
@@ -1743,6 +1956,75 @@ function createPrinterSymbolTexture(symbol: keyof typeof PRINTER_SYMBOLS): THREE
 }
 
 /**
+ * The print lasered into the TSE stick's metal (photo of the product): on a
+ * canvas `w` x `h` the maker's name (`brand`: font, its middle from the top),
+ * a data matrix code (`code`: `cells` each way, each `cell` wide, its top `y`;
+ * which cells are dark is made up from `mix`) with its solid edges left and
+ * below, and the lines of type under it (`lines`: font, the first one's
+ * middle `y`, `step` apart).
+ */
+const TSE_LABEL = {
+  w: 256,
+  h: 320,
+  metal: "#a3a5a8",
+  ink: "#2c2e31",
+  brand: { font: "bold 44px Arial, sans-serif", y: 30 },
+  code: { cells: 14, cell: 8, y: 64, mix: { a: 7, b: 13, c: 5, of: 3 } },
+  lines: { font: "30px Arial, sans-serif", small: "19px Arial, sans-serif", y: 204, step: 28 },
+  texts: ["TSE-TR03153", "8GB", "SFU300xGCxPEx", "CWYY-Z"],
+  metalness: 0.6,
+  roughness: 0.45,
+};
+
+/**
+ * The TSE stick's green light: while the stick is plugged in it flashes for
+ * `onMs` every `everyMs`; `off` is its colour between the flashes, `on` its
+ * glow (`intensity`) while it is lit.
+ */
+const TSE_LED = { everyMs: 3000, onMs: 180, off: 0x1f4a2a, on: 0x35ff6c, intensity: 2.5 };
+
+/**
+ * Draws the TSE stick's label into a texture: the metal with its dark print.
+ *
+ * @returns the texture
+ */
+function createTseLabelTexture(): THREE.CanvasTexture {
+  const { w, h, metal, ink, brand, code, lines, texts } = TSE_LABEL;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = metal;
+    context.fillRect(0, 0, w, h);
+    context.fillStyle = ink;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.font = brand.font;
+    context.fillText("swissbit", w / 2, brand.y);
+    const left = (w - code.cells * code.cell) / 2;
+    for (let row = 0; row < code.cells; row++) {
+      for (let column = 0; column < code.cells; column++) {
+        // (solid along the left and the lower edge, every other cell along the other two)
+        const edge = column === 0 || row === code.cells - 1;
+        const timing = (row === 0 && column % 2 === 0) || (column === code.cells - 1 && row % 2 === 1);
+        const dark = (row * code.mix.a + column * code.mix.b + row * column * code.mix.c) % code.mix.of === 0;
+        if (edge || timing || dark) {
+          context.fillRect(left + column * code.cell, code.y + row * code.cell, code.cell, code.cell);
+        }
+      }
+    }
+    texts.forEach((text, i) => {
+      context.font = i === 0 ? lines.font : lines.small;
+      context.fillText(text, w / 2, lines.y + i * lines.step);
+    });
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
  * Draws the white acs logo of the reader into a texture, clear around it.
  *
  * @returns the texture with the logo
@@ -1868,33 +2150,82 @@ function createFeltTexture(): THREE.CanvasTexture {
 }
 
 /**
- * The braided cable sleeve (photo): black strands woven in a herringbone,
- * glossy where they bulge (canvas pixels for `cm` centimeters, repeating along
- * and round the sleeve). Each of the `columns` across the tile holds strands
- * slanting the other way than its neighbors, `rows` of them; each a dark
- * strand with a lighter middle where it catches the light.
+ * The braided cable sleeve (photo of a self-closing woven sleeve): thin glossy
+ * black threads woven in a fine herringbone, wrapped round the cables with one
+ * edge lying over the other (canvas pixels; the tile goes once round the sleeve
+ * and repeats along it every `cm` centimeters).
+ * - Each of the `columns` round the sleeve holds `rows` strands slanting the
+ *   other way than its neighbors' (`slant`), each strand `threads` threads
+ *   side by side, `pitch` apart and `width` thick, with a thin `shine` line
+ *   (`shineWidth`, `shineOff` towards the light) where it catches the light.
+ * - At a column's edges the strands dive under the next column's: a dark
+ *   `dive` strip there (its width as a share of the column's, `diveDark` strong).
+ * - `seam`: where the wrapped sleeve's edge lies over the other: a dark `groove`
+ *   beside a raised hem `hem` wide, bound with `stitches` slanting stitches
+ *   (`stitchWidth` thick).
+ * - `look`: the colors of the picture; `relief`: the same drawn as heights
+ *   (black deep, white high) for the bump map, `bump` strong.
  */
 const BRAID = {
-  size: 128,
-  cm: 1.1,
-  columns: 4,
+  width: 1024,
+  height: 128,
+  cm: 0.5,
+  columns: 20,
   rows: 4,
-  base: "#0b0b0c",
-  strand: "#2c2c30",
-  shine: "#6b6b72",
-  width: 9,
+  slant: 0.9,
+  threads: 2,
+  pitch: 16,
+  thread: 11,
   shineWidth: 2.5,
-  slant: 0.7,
-  bump: 0.04,
+  shineOff: 2.5,
+  dive: 0.3,
+  diveDark: 0.9,
+  seam: { groove: 10, hem: 46, stitches: 8, stitchWidth: 6 },
+  look: { base: "#020203", thread: "#1d1d21", shine: "#c9c9d3", groove: "#000000", hem: "#161619", stitch: "#3a3a41" },
+  relief: {
+    base: "#000000",
+    thread: "#8c8c8c",
+    shine: "#ffffff",
+    groove: "#000000",
+    hem: "#b4b4b4",
+    stitch: "#ffffff",
+  },
+  bump: 0.15,
+  anisotropy: 8,
 };
 
 /**
- * Draws the braided sleeve's weave into a repeating texture.
- *
- * @returns the texture
+ * The dust cover's cloth (photos): a grey weave with a violet tinge, streaked
+ * by darker and lighter threads, most of them running up. One tile is `size`
+ * pixels and `cm` wide; it has `threads` threads each way, drawn over the
+ * `base` color as stripes in `dark` or `light` (every `lightEvery`-th on
+ * average), each up to `warp` (running up) or `weft` (running across) strong.
+ * `seed`, `step`, `add` and `range` make the same streaks every time.
  */
-function createBraidTexture(): THREE.CanvasTexture {
-  const { size, columns, rows, base, strand, shine, width, shineWidth, slant } = BRAID;
+const CLOTH = {
+  size: 256,
+  cm: 5,
+  threads: 128,
+  base: "#9794a0",
+  dark: "40, 36, 52",
+  light: "226, 224, 234",
+  lightEvery: 3,
+  warp: 0.3,
+  weft: 0.14,
+  seed: 20240,
+  step: 1664525,
+  add: 1013904223,
+  range: 4294967296,
+  roughness: 0.95,
+};
+
+/**
+ * Draws the dust cover's weave into a repeating texture.
+ *
+ * @returns the texture, one tile {@link CLOTH}'s `cm` wide
+ */
+function createClothTexture(): THREE.CanvasTexture {
+  const { size, threads, base, dark, light, lightEvery, warp, weft, seed, step, add, range } = CLOTH;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
@@ -1902,34 +2233,110 @@ function createBraidTexture(): THREE.CanvasTexture {
   if (context) {
     context.fillStyle = base;
     context.fillRect(0, 0, size, size);
-    context.lineCap = "round";
-    const colW = size / columns;
-    const rowH = size / rows;
-    for (let c = 0; c < columns; c++) {
-      const way = c % 2 === 0 ? 1 : -1;
-      // one row more above and below, so the strands run on across the tile's edges
-      for (let r = -1; r <= rows; r++) {
-        const y = (r + 1 / 2) * rowH;
-        const x0 = c * colW;
-        const dy = (way * slant * colW) / 2;
-        for (const [color, w] of [
-          [strand, width],
-          [shine, shineWidth],
-        ] as const) {
-          context.strokeStyle = color;
-          context.lineWidth = w;
-          context.beginPath();
-          context.moveTo(x0 + w / 2, y - dy);
-          context.lineTo(x0 + colW - w / 2, y + dy);
-          context.stroke();
-        }
+    let state = seed;
+    const random = (): number => {
+      state = (state * step + add) % range;
+      return state / range;
+    };
+    const w = size / threads;
+    for (const [strength, upright] of [
+      [warp, true],
+      [weft, false],
+    ] as const) {
+      for (let i = 0; i < threads; i++) {
+        const color = random() * lightEvery < 1 ? light : dark;
+        // (squared: most threads hardly differ, a few stand out)
+        context.fillStyle = `rgba(${color}, ${strength * random() ** 2})`;
+        if (upright) context.fillRect(i * w, 0, w, size);
+        else context.fillRect(0, i * w, size, w);
       }
     }
   }
   const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = BRAID.anisotropy;
+  return texture;
+}
+
+/**
+ * Draws the braided sleeve's weave once: its picture, or its heights.
+ *
+ * @param colors - the colors to draw with ({@link BRAID}'s `look` or `relief`)
+ * @returns the repeating texture
+ */
+function createBraidTexture(colors: typeof BRAID.look): THREE.CanvasTexture {
+  const { width, height, columns, rows, slant, threads, pitch, thread, shineWidth, shineOff, dive, diveDark, seam } =
+    BRAID;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = colors.base;
+    context.fillRect(0, 0, width, height);
+    context.lineCap = "butt";
+    const colW = width / columns;
+    const rowH = height / rows;
+    for (let c = 0; c < columns; c++) {
+      const way = c % 2 === 0 ? 1 : -1;
+      const x0 = c * colW;
+      const dy = (way * slant * colW) / 2;
+      context.save();
+      context.beginPath();
+      context.rect(x0, 0, colW, height);
+      context.clip();
+      // one row more above and below, so the strands run on across the tile's edges
+      for (let r = -1; r <= rows; r++) {
+        for (let k = 0; k < threads; k++) {
+          const y = (r + 1 / 2) * rowH + (k - (threads - 1) / 2) * pitch;
+          for (const [color, w, off] of [
+            [colors.thread, thread, 0],
+            [colors.shine, shineWidth, -shineOff],
+          ] as const) {
+            context.strokeStyle = color;
+            context.lineWidth = w;
+            context.beginPath();
+            context.moveTo(x0 - 1, y - dy + off);
+            context.lineTo(x0 + colW + 1, y + dy + off);
+            context.stroke();
+          }
+        }
+      }
+      // at the column's edges the strands dive under the next column's
+      for (const [from, to] of [
+        [x0, x0 + dive * colW],
+        [x0 + colW, x0 + colW - dive * colW],
+      ]) {
+        const shade = context.createLinearGradient(from, 0, to, 0);
+        shade.addColorStop(0, `rgba(0, 0, 0, ${diveDark})`);
+        shade.addColorStop(1, "rgba(0, 0, 0, 0)");
+        context.fillStyle = shade;
+        context.fillRect(Math.min(from, to), 0, Math.abs(to - from), height);
+      }
+      context.restore();
+    }
+    // the seam along the sleeve: the groove under the overlapping edge, the bound hem beside it
+    context.fillStyle = colors.groove;
+    context.fillRect(0, 0, seam.groove, height);
+    context.fillStyle = colors.hem;
+    context.fillRect(seam.groove, 0, seam.hem, height);
+    context.strokeStyle = colors.stitch;
+    context.lineWidth = seam.stitchWidth;
+    context.lineCap = "round";
+    const step = height / seam.stitches;
+    for (let i = -1; i <= seam.stitches; i++) {
+      context.beginPath();
+      context.moveTo(seam.groove + seam.stitchWidth, (i + 1) * step);
+      context.lineTo(seam.groove + seam.hem - seam.stitchWidth, i * step);
+      context.stroke();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = BRAID.anisotropy;
   return texture;
 }
 
@@ -2096,6 +2503,10 @@ interface Textures {
   sumupLogo: THREE.Texture;
   /** Weave of the braided cable sleeve. */
   braid: THREE.Texture;
+  /** The weave's heights: its threads raised, the gaps between them and the seam's groove deep. */
+  braidRelief: THREE.Texture;
+  /** Weave of the dust cover's cloth, repeating. */
+  cloth: THREE.Texture;
   /** Pressed-in pattern on the felt gliders' underside. */
   felt: THREE.Texture;
   /** App screenshot on the monitor. */
@@ -2104,6 +2515,7 @@ interface Textures {
   nfcMark: THREE.Texture;
   /** acs logo of the reader. */
   acsLogo: THREE.Texture;
+  tseLabel: THREE.Texture;
   /** Standby symbol on the mini PC's power button. */
   powerSymbol: THREE.Texture;
   /** Symbols beside the printer's feed button and LEDs, and the triangle on its lever. */
@@ -2119,6 +2531,14 @@ interface Textures {
   kitchenLabel: THREE.Texture;
   /** "EPSON" lettering on the printer's top. */
   epsonLabel: THREE.Texture;
+  /** "EPSON" lettering on the DM-D70 customer display's white stand. */
+  epsonLabelLight: THREE.Texture;
+  /** The router's silver window with its logo. */
+  routerWindow: THREE.Texture;
+  /** The router's lamp names over its window. */
+  routerLedsTop: THREE.Texture;
+  /** The router's lamp names under its window. */
+  routerLedsBottom: THREE.Texture;
   /** Text of the customer display. */
   customerDisplay: THREE.Texture;
   /** "KASSE" sign on the back of the box. */
@@ -2200,6 +2620,12 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     // Printed white on the black reader: clear where the reader shows through
     nfcMark: new THREE.MeshBasicMaterial({ map: textures.nfcMark, alphaTest: 0.5 }),
     acsLogo: new THREE.MeshBasicMaterial({ map: textures.acsLogo, alphaTest: 0.5 }),
+    tseLed: new THREE.MeshStandardMaterial({ color: TSE_LED.off, emissive: TSE_LED.on, emissiveIntensity: 0 }),
+    tseLabel: new THREE.MeshStandardMaterial({
+      map: textures.tseLabel,
+      metalness: TSE_LABEL.metalness,
+      roughness: TSE_LABEL.roughness,
+    }),
     // The reader's LED window when off: smoky, glossy grey
     ledWindow: new THREE.MeshStandardMaterial({ color: 0x74787f, roughness: 0.25 }),
     safescanLabel: new THREE.MeshStandardMaterial({ map: textures.safescanLabel, metalness: 0.5, roughness: 0.35 }),
@@ -2207,6 +2633,7 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     // written straight onto the wood: only the letters show
     kitchenLabel: new THREE.MeshStandardMaterial({ map: textures.kitchenLabel, roughness: 0.8, transparent: true }),
     epsonLabel: new THREE.MeshStandardMaterial({ map: textures.epsonLabel, roughness: 0.6 }),
+    epsonLabelLight: new THREE.MeshStandardMaterial({ map: textures.epsonLabelLight, roughness: 0.35 }),
     // the SumUp Solo and its cradle: glossy white plastic; its screen lit, unlit by the room
     sumupWhite: new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 0.35 }),
     sumupScreen: new THREE.MeshBasicMaterial({ map: textures.sumupScreen }),
@@ -2218,10 +2645,10 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     // the braided cable sleeve: its woven strands, glossy and raised
     braid: new THREE.MeshStandardMaterial({
       map: textures.braid,
-      bumpMap: textures.braid,
+      bumpMap: textures.braidRelief,
       bumpScale: BRAID.bump,
-      roughness: 0.38,
-      metalness: 0.1,
+      roughness: 0.3,
+      metalness: 0.15,
     }),
     // Unlit like the monitor: the backlit display stays readable from every angle
     customerDisplay: new THREE.MeshBasicMaterial({ map: textures.customerDisplay }),
@@ -2244,6 +2671,23 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     sheet: new THREE.MeshStandardMaterial({ color: 0xc9cdd2, metalness: 0.3, roughness: 0.55 }),
     // Mini PC front panel: blue USB 3 tongues, pink and green audio jack rings
     usbBlue: new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.5 }),
+    // (a thin skin, seen from inside too)
+    coverFabric: new THREE.MeshStandardMaterial({
+      map: textures.cloth,
+      roughness: CLOTH.roughness,
+      side: THREE.DoubleSide,
+    }),
+    // the router: its matt silver face, the window in it and its yellow network sockets
+    routerSilver: new THREE.MeshStandardMaterial({ color: 0xd3d5d9, metalness: 0.1, roughness: 0.45 }),
+    // its window: silver too, but glossy like a mirror; the lamp names are printed onto the face, only the letters show
+    routerWindow: new THREE.MeshStandardMaterial({ map: textures.routerWindow, metalness: 0.1, roughness: 0.15 }),
+    routerLedsTop: new THREE.MeshStandardMaterial({ map: textures.routerLedsTop, roughness: 0.45, transparent: true }),
+    routerLedsBottom: new THREE.MeshStandardMaterial({
+      map: textures.routerLedsBottom,
+      roughness: 0.45,
+      transparent: true,
+    }),
+    portYellow: new THREE.MeshStandardMaterial({ color: 0xe3b21c, roughness: 0.55 }),
     audioPink: new THREE.MeshStandardMaterial({ color: 0xf9a8d4, roughness: 0.5 }),
     audioGreen: new THREE.MeshStandardMaterial({ color: 0xbef264, roughness: 0.5 }),
     // The festival tent around the box: the person, the chair, the tent's canvas (seen from inside
@@ -2711,8 +3155,43 @@ interface DeviceButtonProps {
   open: Record<Openable, boolean>;
   /** Opens or closes a device. */
   onToggle: (device: Openable) => void;
-  /** True while the device cannot be opened or closed (the printer while it is stowed). */
+  /** True while the device cannot be opened or closed (the printer while it is stowed, all under the dust cover). */
   disabled?: boolean;
+}
+
+/** What an info card says about a device. */
+interface InfoText {
+  /** The device's name. */
+  name: string;
+  /** What it is for, in a sentence. */
+  text: string;
+  /** A few facts in one line (may be empty). */
+  facts: string;
+}
+
+/**
+ * A small card that names a device and says what it is.
+ *
+ * @param props - the card's content
+ * @param props.info - the device's name, what it is for and a few facts
+ * @param props.action - what a click on the part under the pointer does, if anything
+ * @returns the card
+ */
+function InfoCard({ info, action }: { info: InfoText; action?: string }): React.JSX.Element {
+  return (
+    <div className="w-56 rounded-xl bg-white/95 p-3 text-left shadow-lg ring-1 ring-slate-900/10 backdrop-blur dark:bg-slate-900/95 dark:ring-white/15">
+      <p className="text-sm font-semibold text-slate-900 dark:text-white">{info.name}</p>
+      <p className="mt-0.5 text-xs leading-snug text-slate-600 dark:text-slate-300">{info.text}</p>
+      {info.facts && (
+        <p className="mt-1.5 text-[11px] font-medium leading-snug text-brand-700 dark:text-brand-300">{info.facts}</p>
+      )}
+      {action && (
+        <p className="mt-1.5 border-t border-slate-200 pt-1.5 text-[11px] text-slate-500 dark:border-slate-700 dark:text-slate-400">
+          {action}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -2779,11 +3258,13 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
   const musicHostRef = useRef<HTMLDivElement>(null);
   const musicRef = useRef<TentMusic | null>(null);
   // Which devices are open (both start closed; nothing is stored)
-  const [open, setOpen] = useState(ALL_CLOSED);
+  const [open, setOpen] = useState(AT_START);
   const openRef = useRef(open);
   const moveToRef = useRef<(device: Openable, open: boolean) => void>(() => undefined);
   // Tooltip at the mouse over the printer's lever or the drawer's front
   const [hoverAt, setHoverAt] = useState<ToggleHover | null>(null);
+  // Info card: the device the mouse rests on
+  const [infoAt, setInfoAt] = useState<InfoHover | null>(null);
   /**
    * Opens a closed device, or closes an open one.
    *
@@ -2836,6 +3317,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const boxIdSign = loadImage(BOX_ID_IMAGE);
     const nfcMark = createNfcMarkTexture();
     const acsLogo = createAcsLogoTexture();
+    const tseLabel = createTseLabelTexture();
     const powerSymbol = createPowerSymbolTexture();
     const printerSymbols = {
       feed: createPrinterSymbolTexture("feed"),
@@ -2861,9 +3343,16 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const bixolonLabel = createLetteringTexture(BIXOLON_LABEL);
     const kitchenLabel = createLetteringTexture(KITCHEN_LABEL);
     const epsonLabel = createLetteringTexture(EPSON_LABEL);
+    const epsonLabelLight = createLetteringTexture(EPSON_LABEL_LIGHT);
+    const routerWindow = createRouterWindowTexture();
+    const routerLedsTop = createRouterLedsTexture(ROUTER_LEDS.top, true);
+    const routerLedsBottom = createRouterLedsTexture(ROUTER_LEDS.bottom, false);
     const customerDisplay = createCustomerDisplayTexture();
     const felt = createFeltTexture();
-    const braid = createBraidTexture();
+    const braid = createBraidTexture(BRAID.look);
+    braid.colorSpace = THREE.SRGBColorSpace;
+    const braidRelief = createBraidTexture(BRAID.relief);
+    const cloth = createClothTexture();
     const sumupScreen = createSumupScreenTexture();
     const sumupLogo = createSumupLogoTexture();
     const sign = (which: HangingSign): THREE.CanvasTexture => createLetteringTexture(woodenSign(HANGING_SIGNS[which]));
@@ -2880,12 +3369,15 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const materials = createMaterials({
       felt,
       braid,
+      braidRelief,
+      cloth,
       sumupScreen,
       sumupLogo,
       hangingSigns,
       screen,
       nfcMark,
       acsLogo,
+      tseLabel,
       powerSymbol,
       printerSymbols,
       spruce,
@@ -2894,6 +3386,10 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       bixolonLabel,
       kitchenLabel,
       epsonLabel,
+      epsonLabelLight,
+      routerWindow,
+      routerLedsTop,
+      routerLedsBottom,
       customerDisplay,
       cashSign,
       rentalSign,
@@ -2918,17 +3414,26 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     // Lever and the drawer's front (and the opened cover and drawer) open or close their device when clicked
     const toggleMeshes: ToggleMesh[] = [];
     const meshes: THREE.Mesh[] = [];
+    // The device each mesh belongs to, for the info cards
+    const infoMeshes = new Map<THREE.Object3D, InfoDevice>();
     // The opened cover with its lever and controls, which swing about the hinge
     const swingMeshes: THREE.Mesh[] = [];
     // The drawer's inner front with the till tray, which slides out
     const slideMeshes: THREE.Mesh[] = [];
     // The card terminal, which is taken out of its cradle
     const terminalMeshes: THREE.Mesh[] = [];
+    // The TSE stick, which is pulled out of the mini PC
+    const tseMeshes: THREE.Mesh[] = [];
+    // Its green light (with a material of its own), which flashes while the stick is plugged in
+    const tseLeds: THREE.MeshStandardMaterial[] = [];
     // The kitchen printer's own printer: its two sets of parts and its swinging cover
     const kitchenPrinterMeshes: { mesh: THREE.Mesh; state: PrinterState }[] = [];
     const kitchenSwingMeshes: THREE.Mesh[] = [];
     // The kitchen printer's loose lid, which is taken off
     const kitchenLidMeshes: THREE.Mesh[] = [];
+    const kitchenCornerMeshes: THREE.Mesh[] = [];
+    // The routers' antennas, each swinging about its joint
+    const antennaMeshes: { mesh: THREE.Mesh; device: Openable; turn: number; inKitchen: boolean }[] = [];
     // The lid (and its hinge leaves), which swings open; parts shown only with the lid open
     const lidMeshes: THREE.Mesh[] = [];
     const lidOpenMeshes: THREE.Mesh[] = [];
@@ -2946,13 +3451,20 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     // The printer with its holder, which can be stowed in the box; parts shown only hanging on the box or stowed
     const holderMeshes: THREE.Mesh[] = [];
     const holderStateMeshes: { mesh: THREE.Mesh; state: NonNullable<BoxPart["holder"]> }[] = [];
+    // The kitchen printer's mains cable, stowed or out, and its plug
+    const kitchenCableMeshes: { mesh: THREE.Mesh; state: NonNullable<BoxPart["kitchenCable"]> }[] = [];
+    const kitchenPlugMeshes: THREE.Mesh[] = [];
+    // The dust cover: folded, or pulled over the box
+    const dustCoverMeshes: { mesh: THREE.Mesh; state: NonNullable<BoxPart["dustCover"]> }[] = [];
 
     // (the kitchen printer beside the box is drawn with it, as a group: in the tent it stands on the chicken's counter)
     const kitchenGroup = new THREE.Group();
     scene.add(kitchenGroup);
     const kitchenNames = new Set(KITCHEN_PRINTER_PARTS.map((part) => part.name));
-    // (the debug tools also lay the mini PC out beside the kitchen printer, to be looked at from all sides)
-    for (const part of [...BOX_PARTS, ...KITCHEN_PRINTER_PARTS, ...(DEBUG_TOOLS ? DEBUG_PC_PARTS : [])]) {
+    // (the debug tools also lay the mini PC out beside the kitchen printer, to be looked at from all sides, and
+    // stand the Epson customer display beside the SumUp cradle and the router right of the lying mini PC)
+    const debugParts = DEBUG_TOOLS ? [...DEBUG_PC_PARTS, ...DEBUG_DISPLAY_PARTS, ...DEBUG_ROUTER_PARTS] : [];
+    for (const part of [...BOX_PARTS, ...DUST_COVER_PARTS, ...KITCHEN_PRINTER_PARTS, ...debugParts]) {
       const geometry = createGeometry(part);
       geometries.push(geometry);
       const shared = materials[part.material];
@@ -2965,13 +3477,15 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           mesh: clickable,
           device: part.toggles.device,
           whenOpen: part.toggles.whenOpen ?? false,
-          needs: part.toggles.needs ?? null,
-          blockedBy: part.toggles.blockedBy ?? null,
+          needs: [part.toggles.needs ?? []].flat(),
+          blockedBy: [part.toggles.blockedBy ?? []].flat(),
         });
         mesh = clickable;
       } else {
         mesh = new THREE.Mesh(geometry, shared);
       }
+      const infoDevice = PART_INFO ? infoDeviceOf(part.name) : null;
+      if (infoDevice) infoMeshes.set(mesh, infoDevice);
       mesh.position.set(part.position.x, part.position.y, part.position.z);
       if (part.kind === undefined || part.kind === "cuboid" || part.kind === "roundedPlate") {
         mesh.rotation.x = part.tilt ?? 0;
@@ -2983,7 +3497,12 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       if (part.swingsWithCover) (inKitchen ? kitchenSwingMeshes : swingMeshes).push(mesh);
       if (part.slidesWithDrawer) slideMeshes.push(mesh);
       if (part.movesWithTerminal) terminalMeshes.push(mesh);
+      if (part.movesWithTse) tseMeshes.push(mesh);
+      if (part.material === "tseLed" && mesh.material instanceof THREE.MeshStandardMaterial)
+        tseLeds.push(mesh.material);
       if (part.movesWithKitchenLid) kitchenLidMeshes.push(mesh);
+      if (part.movesWithKitchenCorner) kitchenCornerMeshes.push(mesh);
+      if (part.swingsWithAntenna) antennaMeshes.push({ mesh, ...part.swingsWithAntenna, inKitchen });
       if (part.swingsWithLid) lidMeshes.push(mesh);
       if (part.lid) lidOpenMeshes.push(mesh);
       if (part.cable) {
@@ -2992,6 +3511,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       if (part.display) displayMeshes.push({ mesh, state: part.display });
       if (part.movesWithHolder && !part.swingsWithCover) holderMeshes.push(mesh);
       if (part.holder) holderStateMeshes.push({ mesh, state: part.holder });
+      if (part.dustCover) dustCoverMeshes.push({ mesh, state: part.dustCover });
+      if (part.kitchenCable) kitchenCableMeshes.push({ mesh, state: part.kitchenCable });
+      if (part.movesWithKitchenPlug) kitchenPlugMeshes.push(mesh);
       if (part.chainLink !== undefined) {
         mesh.matrixAutoUpdate = false;
         chainMeshes.push({ mesh, built: poseMatrix(OPEN_CHAIN[part.chainLink]).invert() });
@@ -3018,6 +3540,28 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       mesh.position.z -= COVER_HINGE.z;
       coverPivot.add(mesh);
     }
+    // The dust cover: folded it is carried as one; over the box it is scaled about its top's middle
+    const foldedCoverGroup = new THREE.Group();
+    const wrappedCoverGroup = new THREE.Group();
+    scene.add(foldedCoverGroup, wrappedCoverGroup);
+    for (const { mesh, state } of dustCoverMeshes) {
+      if (state === "on") {
+        mesh.position.x -= DUST_COVER_ANCHOR.x;
+        mesh.position.y -= DUST_COVER_ANCHOR.y;
+        mesh.position.z -= DUST_COVER_ANCHOR.z;
+      }
+      (state === "on" ? wrappedCoverGroup : foldedCoverGroup).add(mesh);
+    }
+    /** Shows the dust cover where the holder's and its own way have brought it. */
+    const showDustCover = (): void => {
+      const wrapped = motions.dustCover.open;
+      const offset = foldedCoverOffset(motions.holder.open, wrapped);
+      const { shown, position, scale } = wrappedCoverPose(wrapped);
+      foldedCoverGroup.position.set(offset.x, offset.y, offset.z);
+      wrappedCoverGroup.position.set(position.x, position.y, position.z);
+      wrappedCoverGroup.scale.set(scale.x, scale.y, scale.z);
+      for (const { mesh, state } of dustCoverMeshes) mesh.visible = (state === "on") === shown;
+    };
     // The drawer's sliding part moves as one
     const drawerSlide = new THREE.Group();
     scene.add(drawerSlide);
@@ -3035,7 +3579,45 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const kitchenLidGroup = new THREE.Group();
     kitchenGroup.add(kitchenLidGroup);
     for (const mesh of kitchenLidMeshes) kitchenLidGroup.add(mesh);
+    // (its corner piece likewise, with the lid or alone)
+    const kitchenCornerGroup = new THREE.Group();
+    kitchenGroup.add(kitchenCornerGroup);
+    for (const mesh of kitchenCornerMeshes) kitchenCornerGroup.add(mesh);
+    // The kitchen printer's mains plug moves and tilts as one, about the middle of its face (where it lies when out)
+    const kitchenPlugGroup = new THREE.Group();
+    kitchenGroup.add(kitchenPlugGroup);
+    const kitchenPlugOut = kitchenCableAt(1).plug.at;
+    for (const mesh of kitchenPlugMeshes) {
+      mesh.position.x -= kitchenPlugOut.x;
+      mesh.position.y -= kitchenPlugOut.y;
+      mesh.position.z -= kitchenPlugOut.z;
+      kitchenPlugGroup.add(mesh);
+    }
+    // A router's antenna swings about its joint: a pivot there, the antenna (built from its joint) on it
+    const antennaPivots = antennaMeshes.map(({ mesh, device, turn, inKitchen }) => {
+      const pivot = new THREE.Group();
+      pivot.position.copy(mesh.position);
+      mesh.position.set(0, 0, 0);
+      (inKitchen ? kitchenGroup : scene).add(pivot);
+      pivot.add(mesh);
+      return { pivot, device, turn };
+    });
+    const swingAntennas = (device: Openable): void => {
+      const open = THREE.MathUtils.smoothstep(motions[device].open, 0, 1);
+      for (const antenna of antennaPivots)
+        if (antenna.device === device) antenna.pivot.rotation.z = antenna.turn * open;
+    };
     // The card terminal moves as one, turned about its middle
+    // The TSE stick moves and turns about its middle
+    const tseGroup = new THREE.Group();
+    scene.add(tseGroup);
+    for (const mesh of tseMeshes) {
+      mesh.position.x -= TSE_STICK_PIVOT.x;
+      mesh.position.y -= TSE_STICK_PIVOT.y;
+      mesh.position.z -= TSE_STICK_PIVOT.z;
+      tseGroup.add(mesh);
+    }
+
     const terminalGroup = new THREE.Group();
     terminalGroup.position.set(TERMINAL_MIDDLE.x, TERMINAL_MIDDLE.y, TERMINAL_MIDDLE.z);
     scene.add(terminalGroup);
@@ -3063,7 +3645,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
      * @returns its mesh, and how to show it along points (or hide it with null)
      */
     const movingTube = (name: string): { mesh: THREE.Mesh; show: (points: Vec3[] | null) => void } => {
-      const part = BOX_PARTS.find((p) => p.name === name);
+      const part = [...BOX_PARTS, ...KITCHEN_PRINTER_PARTS].find((p) => p.name === name);
       if (part?.kind !== "tube") throw new Error(`${name} is not a tube`);
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), materials[part.material]);
       mesh.castShadow = true;
@@ -3081,6 +3663,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const movingSleeve = movingTube("cable-sleeve");
     const movingCable = movingTube("power-cable");
     scene.add(movingSleeve.mesh, movingCable.mesh);
+    // (the kitchen printer's mains cable likewise, in its box's group)
+    const movingKitchenCable = movingTube("kitchen-mains-cable");
+    kitchenGroup.add(movingKitchenCable.mesh);
     /**
      * Shows the cable sleeve where it is with the holder on its way.
      *
@@ -3174,6 +3759,13 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     let shakenBasket: THREE.Group | null = null;
     // seconds the people have been at it (only while the tent is shown)
     let festivalSeconds = 0;
+    /** Places the kitchen printer's lid and its corner piece, which goes with it or onto the printer. */
+    const showKitchenLid = (): void => {
+      const offset = kitchenLidPose(motions.kitchenLid.open);
+      kitchenLidGroup.position.set(offset.x, offset.y, offset.z);
+      const corner = kitchenCornerPose(motions.kitchenLid.open, motions.kitchenCorner.open);
+      kitchenCornerGroup.position.set(corner.x, corner.y, corner.z);
+    };
     const motions: Record<Openable, Motion> = {
       printer: {
         open: startAt("printer"),
@@ -3268,7 +3860,15 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           }
           showMovingSleeve(progress);
           showDisplay();
+          showDustCover();
         },
+      },
+      // Folded behind the box, lifted onto the lid, spread out and pulled down over the box (and back)
+      dustCover: {
+        open: startAt("dustCover"),
+        target: startAt("dustCover"),
+        durationMs: DUST_COVER_MOVE_MS,
+        show: showDustCover,
       },
       terminal: {
         open: startAt("terminal"),
@@ -3279,6 +3879,17 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           const { tilt, middle } = terminalPose(motions.terminal.open);
           terminalGroup.rotation.x = tilt;
           terminalGroup.position.set(middle.x, middle.y, middle.z);
+        },
+      },
+      // Pulled up out of the mini PC's socket, turned flat and laid on the shelf beside the PC (and back)
+      tse: {
+        open: startAt("tse"),
+        target: startAt("tse"),
+        durationMs: TERMINAL_MOVE_MS,
+        show: () => {
+          const { at, turn } = tseStickPose(motions.tse.open);
+          tseGroup.position.set(at.x, at.y, at.z);
+          tseGroup.rotation.z = turn;
         },
       },
       kitchenPrinter: {
@@ -3298,10 +3909,45 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         target: startAt("kitchenLid"),
         durationMs: TERMINAL_MOVE_MS,
         // Lifted straight up, moved to the right and laid on the floor beside the box (and back on)
+        show: () => showKitchenLid(),
+      },
+      kitchenCorner: {
+        open: startAt("kitchenCorner"),
+        target: startAt("kitchenCorner"),
+        durationMs: TERMINAL_MOVE_MS,
+        // Whether the lid's corner piece goes on with the lid (0) or is laid on the printer under it (1)
+        show: () => showKitchenLid(),
+      },
+      // Coiled on the router, or pulled out through the lid's corner opening and laid behind the box; on its way
+      // it is built anew each frame, the plug moved and tilted along with its end
+      kitchenCable: {
+        open: startAt("kitchenCable"),
+        target: startAt("kitchenCable"),
+        durationMs: CABLE_MOVE_MS,
         show: () => {
-          const offset = kitchenLidPose(motions.kitchenLid.open);
-          kitchenLidGroup.position.set(offset.x, offset.y, offset.z);
+          const progress = motions.kitchenCable.open;
+          const moving = progress > 0 && progress < 1;
+          const { points, plug } = kitchenCableAt(progress);
+          movingKitchenCable.show(moving ? points : null);
+          for (const { mesh, state } of kitchenCableMeshes) {
+            mesh.visible = !moving && state === (progress === 0 ? "stowed" : "out");
+          }
+          kitchenPlugGroup.position.set(plug.at.x, plug.at.y, plug.at.z);
+          kitchenPlugGroup.rotation.x = plug.tilt;
         },
+      },
+      // Folded down along the router's upper edge, or swung upright about its joint
+      antenna: {
+        open: startAt("antenna"),
+        target: startAt("antenna"),
+        durationMs: COVER_SWING_MS,
+        show: () => swingAntennas("antenna"),
+      },
+      kitchenAntenna: {
+        open: startAt("kitchenAntenna"),
+        target: startAt("kitchenAntenna"),
+        durationMs: COVER_SWING_MS,
+        show: () => swingAntennas("kitchenAntenna"),
       },
     };
     moveToRef.current = (device, isOpen) => {
@@ -3941,6 +4587,15 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       onToggle: (device) => setOpen((state) => nextOpen(state, device)),
       onHover: setHoverAt,
     });
+    const infoPicker = PART_INFO
+      ? createInfoPicker({
+          canvas: renderer.domElement,
+          camera,
+          meshes,
+          devices: infoMeshes,
+          onHover: setInfoAt,
+        })
+      : null;
 
     renderer.setAnimationLoop(() => {
       // Move cover and drawer towards their targets (at once if the visitor prefers reduced motion)
@@ -4015,6 +4670,13 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       }
       // the sky stays round the camera
       sky.position.copy(camera.position);
+      // the TSE stick's light: a short flash every few seconds while it is plugged in (the picker's glow under the
+      // pointer is its own colour, so the light is set anew for each picture)
+      const lit = motions.tse.open === 0 && now % TSE_LED.everyMs < TSE_LED.onMs;
+      for (const led of tseLeds) {
+        led.emissive.setHex(TSE_LED.on);
+        led.emissiveIntensity = lit ? TSE_LED.intensity : 0;
+      }
       renderer.render(scene, camera);
       // the first picture is there: the loading screen can go
       if (!firstDrawn) {
@@ -4027,6 +4689,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       unmounted = true;
       renderer.setAnimationLoop(null);
       picker.dispose();
+      infoPicker?.dispose();
       for (const { mesh } of toggleMeshes) mesh.material.dispose();
       observer.disconnect();
       walkControls?.dispose();
@@ -4044,6 +4707,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       monitorScreen.dispose();
       nfcMark.dispose();
       acsLogo.dispose();
+      tseLabel.dispose();
       powerSymbol.dispose();
       for (const texture of Object.values(printerSymbols)) texture.dispose();
       spruce.dispose();
@@ -4052,6 +4716,10 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       bixolonLabel.dispose();
       kitchenLabel.dispose();
       epsonLabel.dispose();
+      epsonLabelLight.dispose();
+      routerWindow.dispose();
+      routerLedsTop.dispose();
+      routerLedsBottom.dispose();
       customerDisplay.dispose();
       cashSign.dispose();
       rentalSign.dispose();
@@ -4069,6 +4737,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       gravel.dispose();
       felt.dispose();
       braid.dispose();
+      braidRelief.dispose();
+      cloth.dispose();
       sumupScreen.dispose();
       sumupLogo.dispose();
       for (const texture of Object.values(hangingSigns)) texture.dispose();
@@ -4137,6 +4807,25 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     terminal: open.terminal ? t.terminalPutBackAction : t.terminalTakeOutAction,
     kitchenLid: open.kitchenLid ? t.kitchenLidOnAction : t.kitchenLidOffAction,
     kitchenPrinter: open.kitchenPrinter ? t.printerCloseAction : t.printerOpenAction,
+    antenna: open.antenna ? t.antennaFoldAction : t.antennaUnfoldAction,
+    kitchenAntenna: open.kitchenAntenna ? t.antennaFoldAction : t.antennaUnfoldAction,
+    kitchenCorner: open.kitchenLid ? t.kitchenLidOnAction : t.kitchenLidOffAction,
+    kitchenCable: open.kitchenCable ? t.cableStowAction : t.cableTakeOutAction,
+    dustCover: open.dustCover ? t.dustCoverOffAction : t.dustCoverOnAction,
+    tse: open.tse ? t.tsePlugInAction : t.tseTakeOutAction,
+  };
+  // What the info cards say about each device
+  const infoTexts: Record<InfoDevice, InfoText> = {
+    monitor: { name: t.infoMonitorName, text: t.infoMonitorText, facts: t.infoMonitorFacts },
+    customerDisplay: { name: t.infoDisplayName, text: t.infoDisplayText, facts: t.infoDisplayFacts },
+    printer: { name: t.infoPrinterName, text: t.infoPrinterText, facts: t.infoPrinterFacts },
+    nfcReader: { name: t.infoNfcName, text: t.infoNfcText, facts: t.infoNfcFacts },
+    cardTerminal: { name: t.infoTerminalName, text: t.infoTerminalText, facts: t.infoTerminalFacts },
+    pc: { name: t.infoPcName, text: t.infoPcText, facts: t.infoPcFacts },
+    tse: { name: t.infoTseName, text: t.infoTseText, facts: t.infoTseFacts },
+    drawer: { name: t.infoDrawerName, text: t.infoDrawerText, facts: t.infoDrawerFacts },
+    router: { name: t.infoRouterName, text: t.infoRouterText, facts: t.infoRouterFacts },
+    kitchenPrinter: { name: t.infoKitchenName, text: t.infoKitchenText, facts: t.infoKitchenFacts },
   };
   // A button for keyboard and screen readers (the power cable's and the holder's only while the lid is open);
   // the card terminal, the kitchen printer's lid and its paper cover have none: only a click on them moves them
@@ -4151,7 +4840,16 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       className={`${VIEW_3D_SIZE} relative overflow-hidden rounded-2xl bg-gradient-to-b from-slate-200 to-white dark:from-slate-800 dark:to-slate-950`}
     >
       <div ref={containerRef} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
-      {hoverAt && (
+      {/* In the upper left corner, out of the way of what is looked at (below the walking hint, if that is shown) */}
+      {infoAt && (
+        <div className={`pointer-events-none absolute left-3 z-10 ${walk && walkable ? "top-24 sm:top-14" : "top-3"}`}>
+          <InfoCard
+            info={infoTexts[infoAt.device]}
+            action={hoverAt ? `${t.infoClickHint} ${actions[hoverAt.device]}` : undefined}
+          />
+        </div>
+      )}
+      {hoverAt && !infoAt && (
         <span
           className="pointer-events-none absolute -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-slate-900/90 px-2 py-1 text-xs font-medium text-white shadow"
           style={{ left: hoverAt.x, top: hoverAt.y - TOOLTIP_GAP_PX }}
@@ -4165,7 +4863,14 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           device === "lid" ? (
             // The power cable and the printer can only be stowed or taken out with the lid open: their buttons sit below the lid's
             <div key={device} className="relative">
-              <DeviceButton device={device} icon={icon} action={action} open={open} onToggle={toggle} />
+              <DeviceButton
+                device={device}
+                icon={icon}
+                action={action}
+                open={open}
+                onToggle={toggle}
+                disabled={open.dustCover}
+              />
               {open.lid && (
                 <div className="absolute left-0 top-full mt-2 flex flex-col gap-2">
                   <DeviceButton device="cable" icon={Cable} action={actions.cable} open={open} onToggle={toggle} />
@@ -4181,7 +4886,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
               action={action}
               open={open}
               onToggle={toggle}
-              disabled={device === "printer" && open.holder}
+              disabled={open.dustCover || (device === "printer" && open.holder)}
             />
           ),
         )}
