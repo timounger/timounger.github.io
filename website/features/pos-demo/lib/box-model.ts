@@ -3314,8 +3314,8 @@ const NUC = {
  * rolls (`rolls`: 58 mm wide, with a little play) lie. A mini PC (Intel NUC
  * 11 Essential, 135 x 115 x 36 mm) stands on edge on a wooden block at the far
  * left, its front panel facing up, and beside it a high shelf board on which
- * the customer display stands while the lid is open (the PC reaches a little
- * above it); the shelf lies on the divider, flush with its outer face.
+ * the customer display stands while the lid is open (the PC reaches higher,
+ * its top `pc.belowTop` below the top edge of the walls, as measured); the shelf lies on the divider, flush with its outer face.
  * `shelf.above` is the shelf's height above the drawer.
  */
 const INTERIOR = {
@@ -3324,7 +3324,8 @@ const INTERIOR = {
   shelf: { above: 12.7 },
   divider: { x: SIDE_X - BOARD - ROOM_LENGTH },
   // (the NUC standing on its back: its height across, its depth up, its width along)
-  pc: { w: NUC.h, h: NUC.d, d: NUC.w, gap: 0.3, aboveShelf: 2.5 },
+  // (against the left wall: its rubber nubs touch it, so its housing is their height off it)
+  pc: { w: NUC.h, h: NUC.d, d: NUC.w, gap: NUC.feet.h, fromBack: 0.8, belowTop: 4 },
   display: { x: -8, z: -11.5 },
 };
 /** Bottom of the room inside: the drawer's top (there is no floor board), on which the inside parts stand. */
@@ -3587,7 +3588,7 @@ const NUC_BACK = {
  * half a pitch, `rows` of them with `count` holes in the long ones), its
  * middle `v` above the housing's. On the right side the lock's `slot` (`w` x
  * `h`, `back` behind the middle, in the grille's middle row): round it the
- * wall is solid (`zone`), behind it a metal plate (`edge` wider all round,
+ * wall is solid (`zone`), behind it a black plate (`edge` wider all round,
  * its own opening `rim` narrower, `print` thick).
  */
 const NUC_SIDE = {
@@ -3598,30 +3599,32 @@ const NUC_SIDE = {
 /**
  * The cable lock docked on the mini PC (photo of the lock): of it shows only
  * its round chrome body, `body` across and `length` long, on the PC's end
- * towards the monitor, in the gap before the board there, in the middle across,
- * `fromTop` below the PC's top (cm). One sees it from above through that gap.
+ * towards the monitor, in the gap before the board there, sitting in the
+ * lock's slot in the PC's side (see {@link NUC_SIDE}; cm). One sees it from
+ * above through that gap.
  */
-const PC_LOCK = { body: 1.9, length: 1.9, fromTop: 2.5 };
+const PC_LOCK = { body: 1.9, length: 1.9 };
 
 /**
- * The cable lock docked on the mini PC.
+ * The cable lock docked on the mini PC, in the slot of the PC's side.
  *
- * @param middle - the PC's middle across (x)
- * @param top - the PC's top (y)
+ * @param middle - the PC's middle across (x) and up (y)
+ * @param middle.x - across
+ * @param middle.y - up
  * @param end - the PC's end towards the monitor (z)
  * @returns the lock's body
  */
-function pcLock(middle: number, top: number, end: number): BoxPart {
-  const { body, length, fromTop } = PC_LOCK;
-  const r = body / 2;
+function pcLock(middle: { x: number; y: number }, end: number): BoxPart {
+  const { body, length } = PC_LOCK;
+  // (the PC stands on its back, its lid away from the wall: the slot lies below its middle, a little off it across)
   return {
     kind: "cylinder",
     name: "mini-pc-lock",
     material: "chrome",
     axis: "z",
-    radius: r,
+    radius: body / 2,
     length,
-    position: { x: middle, y: top - fromTop - r, z: end + length / 2 },
+    position: { x: middle.x + NUC_SIDE.grille.v, y: middle.y - NUC_SIDE.slot.back, z: end + length / 2 },
   };
 }
 
@@ -4049,10 +4052,10 @@ function nuc(place: NucPlace): BoxPart[] {
       ...diamonds.filter(clearOfSlot).map(diamond),
       frame("w", "v", slot.w, slot.h, slotAt, true),
     ]),
-    // the lock's metal, behind the wall
+    // the lock's plate behind the wall, black like the housing (photo)
     plate(
       "-security-slot",
-      "stainless",
+      "black",
       "u",
       { u: half.u - NUC.wall - slot.print / 2 },
       slot.print,
@@ -4192,9 +4195,11 @@ function nucRear(tools: NucTools): { holes: Partial<NucSpot>[][]; parts: BoxPart
  */
 function miniPc(x: number): BoxPart[] {
   const { pc } = INTERIOR;
-  const top = INNER_SHELF_TOP + pc.aboveShelf;
+  // (as measured: its top 4 cm below the top edge of the walls)
+  const top = WALL_TOP - pc.belowTop;
   const bottom = top - pc.h;
-  const back = INNER_BACK + pc.gap;
+  // (`gap` off the side wall, `fromBack` before the back wall)
+  const back = INNER_BACK + pc.fromBack;
   const z = back + pc.d / 2;
   return [
     {
@@ -4212,7 +4217,7 @@ function miniPc(x: number): BoxPart[] {
       rear: false,
       upright: -1,
     }),
-    pcLock(x, top, back + pc.d),
+    pcLock({ x, y: bottom + pc.h / 2 }, back + pc.d),
   ];
 }
 
@@ -6359,6 +6364,12 @@ const KITCHEN_PRINTER = {
       back: [{ share: 0.27 }, { share: 0.73 }],
     },
   },
+  // the wooden pegs that hold the loose lid (photo from above, lid off): one in a side wall's top at each corner,
+  // `fromEdge` from the box's front or back; at the lid's cut-off corner two, each `atCorner` from that corner,
+  // one in the side wall and one in the back wall. Glazed white like the box, they stand `proud`, their top edge
+  // bevelled at 45 degrees by `chamfer`, the rest `sunk` in the wall; the lid has a blind hole (`play` wider,
+  // drawn `print` thick on its underside) over each
+  pegs: { radius: 0.25, proud: 1, sunk: 1.5, chamfer: 0.1, fromEdge: 3, atCorner: 5.5, play: 0.05, print: 0.02 },
 };
 
 /**
@@ -6584,7 +6595,7 @@ function kitchenGlider(name: string, at: Vec3): BoxPart[] {
  * @returns the parts, all named "kitchen-..."
  */
 function kitchenPrinter(printer: readonly BoxPart[]): BoxPart[] {
-  const { gap, w, d, h, panel, rear, lid, glider, screws, inside } = KITCHEN_PRINTER;
+  const { gap, w, d, h, panel, rear, lid, glider, screws, inside, pegs } = KITCHEN_PRINTER;
   const taken = modelBounds(printer.filter((part) => part.printer !== "open"));
   const others = modelBounds(PARTS);
   // the box's left, back and underside
@@ -6638,6 +6649,14 @@ function kitchenPrinter(printer: readonly BoxPart[]): BoxPart[] {
       torxFacing(`kitchen-screw-${name}`, centre, { head: SCREW.radius, h: SCREW.h }, "z", -1),
     ];
   };
+  // the lid's pegs, each in the middle of its wall's thickness: three corners, then the cut-off corner's two
+  const pegSpots = [
+    { x: left + BOARD / 2, z: front - pegs.fromEdge },
+    { x: right - BOARD / 2, z: front - pegs.fromEdge },
+    { x: left + BOARD / 2, z: back + pegs.fromEdge },
+    { x: right - BOARD / 2, z: back + pegs.atCorner },
+    { x: right - pegs.atCorner, z: back + BOARD / 2 },
+  ];
   return [
     board("side-left", { x: left, y: low, z: back }, { x: left + BOARD, y: top, z: front }),
     board("side-right", { x: right - BOARD, y: low, z: back }, { x: right, y: top, z: front }),
@@ -6707,6 +6726,33 @@ function kitchenPrinter(printer: readonly BoxPart[]): BoxPart[] {
       toggles: { device: "kitchenLid" },
       movesWithKitchenLid: true,
     },
+    ...pegSpots.flatMap(({ x, z }, i): BoxPart[] => [
+      {
+        kind: "lathe",
+        name: `kitchen-peg-${i + 1}`,
+        material: "wood",
+        axis: "y",
+        profile: [
+          { r: 0, along: 0 },
+          { r: pegs.radius, along: 0 },
+          { r: pegs.radius, along: pegs.sunk + pegs.proud - pegs.chamfer },
+          { r: pegs.radius - pegs.chamfer, along: pegs.sunk + pegs.proud },
+          { r: 0, along: pegs.sunk + pegs.proud },
+        ],
+        position: { x, y: top - pegs.sunk, z },
+      },
+      {
+        kind: "cylinder",
+        name: `kitchen-lid-hole-${i + 1}`,
+        material: "charcoal",
+        axis: "y",
+        radius: pegs.radius + pegs.play,
+        length: pegs.print,
+        position: { x, y: top - pegs.print / 2, z },
+        toggles: { device: "kitchenLid" },
+        movesWithKitchenLid: true,
+      },
+    ]),
     ...kitchenInside(
       { x: divider + BOARD, y: low + BOARD, z: cross + BOARD },
       { x: right - BOARD, y: top, z: front - BOARD },
@@ -6739,6 +6785,10 @@ function kitchenPrinter(printer: readonly BoxPart[]): BoxPart[] {
     ...screws.floor.right.flatMap(({ fromBack }, i) =>
       screwAcross(`kitchen-screw-right-floor-${i + 1}`, { x: right, y: low + BOARD / 2, z: back + fromBack }, 1),
     ),
+    // through the divider into the front panel's other end (both rows): their heads beside the printer
+    ...heights.flatMap((y, i) =>
+      screwAcross(`kitchen-screw-divider-${i + 1}`, { x: divider, y, z: front - BOARD / 2 }, -1),
+    ),
     // through the back wall only into the floor
     ...screws.floor.back.flatMap(({ share }, i) => screwBack(`back-floor-${i + 1}`, left + share * w, low + BOARD / 2)),
   ];
@@ -6749,6 +6799,15 @@ const PRINTER_ONLY = PARTS.filter((part) => /^printer-/.test(part.name) && !HOLD
 
 /** All parts of the box, the printer holder's marked to move with it, the boards' edges rounded. */
 export const BOX_PARTS: readonly BoxPart[] = PARTS.map(onHolder).map(roundedBoard);
+
+/** Names of the boards that make the cash box's outer shell: its walls, its lid and its foot battens. */
+const BOX_SHELL_NAMES = ["side-left", "side-right", "back-wall", "lid", "foot-front", "foot-back"];
+
+/**
+ * The wooden cash box alone, without the printer on its holder and all that
+ * stands beside it: its outer boards. The 3D view turns about their middle.
+ */
+export const BOX_SHELL_PARTS: readonly BoxPart[] = BOX_PARTS.filter((part) => BOX_SHELL_NAMES.includes(part.name));
 
 /**
  * The kitchen printer in its wooden box, standing right of the cash box: a

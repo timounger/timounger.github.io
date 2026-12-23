@@ -98,7 +98,7 @@
   "cardTerminalInfo": "Optional SumUp Solo: contactless card payment. Hold a card, phone or smartwatch to the terminal.",
   "viewApp": "Use the register",
   "view3d": "3D view",
-  "view3dHint": "Drag to rotate · right mouse button or two fingers to move · scroll to zoom",
+  "view3dHint": "Drag to rotate · W A S D, right mouse button or two fingers to move · scroll to zoom",
   "view3dTouchHint": "One finger to rotate · two fingers to move · pinch to zoom",
   "view3dLoading": "Loading the 3D model …",
   "view3dReset": "Reset view",

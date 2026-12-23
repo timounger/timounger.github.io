@@ -60,6 +60,7 @@ import {
   powerCableAt,
   lidChainPoses,
   type ChainLinkPose,
+  BOX_SHELL_PARTS,
   modelBounds,
   type BoxMaterial,
   type BoxPart,
@@ -117,7 +118,7 @@ const CAMERA = {
  * start distance (close enough for the printer's LEDs), and how far the
  * point turned about may be moved past the model's bounds (a share of its size).
  */
-const ORBIT = { damping: 0.08, autoRotateSpeed: 1.2, minZoom: 0.2, maxZoom: 2.2, panMargin: 0.1 };
+const ORBIT = { damping: 0.08, autoRotateSpeed: 1.2, minZoom: 0.1, maxZoom: 2.2, panMargin: 0.1 };
 
 /** Milliseconds in a second (the frames' times are in milliseconds, the spits' speed in turns per second). */
 const MS_PER_SECOND = 1000;
@@ -2559,8 +2560,11 @@ function standIn(parts: readonly BoxPart[]): BoxPart[] {
 /** A device used with the fingers first (a phone, a tablet). */
 const TOUCH_FIRST = "(pointer: coarse)";
 
-/** How fast the keys move the view's middle in the tent (centimeters a second), and faster with Shift. */
-const PAN_KEY_SPEED = { normal: 800, fast: 1800 };
+/**
+ * How fast the keys move the view's middle (centimeters a second), and faster
+ * with Shift: through the tent, and - much slower - round the box alone.
+ */
+const PAN_KEY_SPEED = { tent: { normal: 800, fast: 1800 }, box: { normal: 40, fast: 100 } };
 
 /** The camera's near plane while walking through the tent: close, so nothing near the eyes is cut open. */
 const WALK_NEAR = 4;
@@ -2586,7 +2590,8 @@ interface Framing {
 }
 
 /**
- * Aims at the middle of the given parts, far enough away to see all of them.
+ * Aims at the middle of the given parts (or of some of them), far enough away
+ * to see all of them.
  *
  * @param parts - the parts to show
  * @param direction - from where to look at them
@@ -2598,6 +2603,8 @@ interface Framing {
  * @param view - where the camera starts instead, looking at what (otherwise at the parts)
  * @param view.from - where the camera starts
  * @param view.at - what it looks at
+ * @param about - the parts whose middle the view turns about (otherwise that of all the parts)
+ * @param fit - the parts that have to fit into the view at the start, however it is turned (otherwise all the parts)
  * @returns the framing
  */
 function createFraming(
@@ -2607,6 +2614,8 @@ function createFraming(
   hold: (p: Vec3) => Vec3 = (p) => p,
   pan?: { min: Vec3; max: Vec3 },
   view?: { from: Vec3; at: Vec3 },
+  about: readonly BoxPart[] = parts,
+  fit: readonly BoxPart[] = parts,
 ): Framing {
   const bounds = modelBounds(parts);
   const min = new THREE.Vector3(bounds.min.x, bounds.min.y, bounds.min.z);
@@ -2614,9 +2623,22 @@ function createFraming(
   const size = new THREE.Vector3().subVectors(max, min);
   // The point turned about stays near the parts, so it cannot be lost by moving away
   const margin = size.clone().multiplyScalar(ORBIT.panMargin);
+  const middle = modelBounds(about);
+  const target = new THREE.Vector3(
+    (middle.min.x + middle.max.x) / 2,
+    (middle.min.y + middle.max.y) / 2,
+    (middle.min.z + middle.max.z) / 2,
+  );
+  // (the farthest corner of the parts to fit from there: they stay in the view however it is turned)
+  const fitted = modelBounds(fit);
+  const farthest = new THREE.Vector3(
+    Math.max(fitted.max.x - target.x, target.x - fitted.min.x),
+    Math.max(fitted.max.y - target.y, target.y - fitted.min.y),
+    Math.max(fitted.max.z - target.z, target.z - fitted.min.z),
+  );
   return {
-    target: new THREE.Vector3().addVectors(min, max).multiplyScalar(1 / 2),
-    radius: size.length() / 2,
+    target,
+    radius: farthest.length(),
     direction: new THREE.Vector3(direction.x, direction.y, direction.z).normalize(),
     panMin: pan ? new THREE.Vector3(pan.min.x, pan.min.y, pan.min.z) : min.clone().sub(margin),
     panMax: pan ? new THREE.Vector3(pan.max.x, pan.max.y, pan.max.z) : max.clone().add(margin),
@@ -3314,7 +3336,18 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     scene.add(sky);
 
     // The box alone, or in the festival tent (built the first time it is shown)
-    const boxFraming = createFraming([...BOX_PARTS, ...KITCHEN_PRINTER_PARTS], CAMERA.direction, Infinity);
+    // (turning about the middle of the wooden cash box alone, not of all that stands there, and so near that
+    // the wooden box just fits however the view is turned; what stands beside it may be cut off)
+    const boxFraming = createFraming(
+      [...BOX_PARTS, ...KITCHEN_PRINTER_PARTS],
+      CAMERA.direction,
+      Infinity,
+      undefined,
+      undefined,
+      undefined,
+      BOX_SHELL_PARTS,
+      BOX_SHELL_PARTS,
+    );
     // the tent's kit (its parts, its people, their files' loader): loaded when the tent is first shown, and with
     // it the tent's framing
     let kit: FestivalKit | null = null;
@@ -3737,8 +3770,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       controls.update();
     };
 
-    // In the tent the keys (W A S D) move the view's middle too, like dragging with the right mouse button
+    // The keys (W A S D) move the view's middle too, like dragging with the right mouse button
     const panKeys = createPanKeys();
+    panKeys.listen(true);
     const panForward = new THREE.Vector3();
     const panRight = new THREE.Vector3();
     /**
@@ -3756,7 +3790,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         if (panForward.lengthSq() < Number.EPSILON) panForward.set(0, 1, 0).applyQuaternion(camera.quaternion).setY(0);
         panForward.normalize();
         panRight.crossVectors(panForward, camera.up).normalize();
-        const far = (move.fast ? PAN_KEY_SPEED.fast : PAN_KEY_SPEED.normal) * Math.min(seconds, 1);
+        const speed = festivalOn ? PAN_KEY_SPEED.tent : PAN_KEY_SPEED.box;
+        const far = (move.fast ? speed.fast : speed.normal) * Math.min(seconds, 1);
         const by = panForward
           .multiplyScalar(move.forward)
           .addScaledVector(panRight, move.right)
@@ -3787,7 +3822,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         walking = wanted;
         controls.enabled = !walking;
         // the keys walk now, or move the view's middle again
-        panKeys.listen(festivalOn && !walking);
+        panKeys.listen(!walking);
         if (walking) {
           camera.near = WALK_NEAR;
           camera.updateProjectionMatrix();
@@ -3817,7 +3852,6 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       floor.visible = !on;
       setShadowExtent(keyLight, on ? LIGHT.festivalShadowExtent : LIGHT.shadowExtent);
       framing = on && festivalFraming ? festivalFraming : boxFraming;
-      panKeys.listen(on);
       controls.autoRotate = spin && !on;
       touched = false;
       placeCamera();
@@ -3966,7 +4000,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         // on foot: the camera at the walker's eyes
         walkControls?.update(elapsed / MS_PER_SECOND);
       } else {
-        if (festivalOn) panWithKeys(elapsed / MS_PER_SECOND);
+        panWithKeys(elapsed / MS_PER_SECOND);
         controls.target.clamp(framing.panMin, framing.panMax);
         controls.update();
         // in the festival tent the camera stays inside it

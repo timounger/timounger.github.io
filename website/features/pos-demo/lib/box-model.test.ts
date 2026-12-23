@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BOX_PARTS,
+  BOX_SHELL_PARTS,
   COVER_HINGE,
   COVER_OPEN_ANGLE,
   DRAWER_TRAVEL,
@@ -454,6 +455,20 @@ describe("BOX_PARTS", () => {
     const wall = partBounds(part("side-right"));
     expect(wall.max.z - partBounds(part("foot-front")).max.z).toBeCloseTo(4, 5);
     expect(partBounds(part("foot-back")).min.z - wall.min.z).toBeCloseTo(4, 5);
+  });
+
+  it("names the wooden cash box alone - its walls, lid and foot battens - for the 3D view to turn about its middle", () => {
+    expect(BOX_SHELL_PARTS.map((p) => p.name).sort()).toEqual(
+      ["back-wall", "foot-back", "foot-front", "lid", "side-left", "side-right"].sort(),
+    );
+    const shell = modelBounds(BOX_SHELL_PARTS);
+    const all = modelBounds([...BOX_PARTS, ...KITCHEN_PRINTER_PARTS]);
+    // in the middle of the box across, not shifted towards the printer and the kitchen printer on its right
+    expect((shell.min.x + shell.max.x) / 2).toBeCloseTo(0, 5);
+    expect((all.min.x + all.max.x) / 2).toBeGreaterThan(10);
+    // from the battens' underside to the lid's top
+    expect(shell.min.y).toBeCloseTo(partBounds(part("foot-front")).min.y, 5);
+    expect(shell.max.y).toBeCloseTo(partBounds(part("lid")).max.y, 5);
   });
 
   it("screws each foot batten to the side walls from below: two silver Torx screws at each end, sunk a little, beside the gliders", () => {
@@ -1143,7 +1158,8 @@ describe("BOX_PARTS", () => {
       "printer-board",
     ];
     for (const name of boards) expect(rounding(part(name)), name).toBe(rounding(lid));
-    for (const p of KITCHEN_PRINTER_PARTS.filter((k) => k.material === "wood")) {
+    // (all its boards; the lid's round pegs are no boards)
+    for (const p of KITCHEN_PRINTER_PARTS.filter((k) => k.material === "wood" && k.kind !== "lathe")) {
       expect(rounding(p), p.name).toBe(rounding(lid));
     }
     // only wood, and only boards: nothing else, no thin strip, no plug over a screw
@@ -1156,6 +1172,50 @@ describe("BOX_PARTS", () => {
       }
     }
     expect(rounding(part("foot-screw-1-wood"))).toBeUndefined();
+  });
+
+  it("holds the kitchen printer's lid with five wooden pegs, a hole in the lid over each", () => {
+    const named = (pattern: RegExp): BoxPart[] => KITCHEN_PRINTER_PARTS.filter((p) => pattern.test(p.name));
+    const box = modelBounds(named(/^kitchen-(side-left|side-right|back)$/));
+    const pegs = named(/^kitchen-peg-\d$/);
+    const holes = named(/^kitchen-lid-hole-\d$/);
+    expect(pegs).toHaveLength(5);
+    expect(holes).toHaveLength(5);
+    // three corners 3 cm from the front or back; at the cut-off corner two, each 5.5 cm from it
+    const spots = pegs.map((p) => ({ x: p.position.x - box.min.x, z: p.position.z - box.min.z }));
+    const expected = [
+      { x: 0.9, z: 23 },
+      { x: 27.1, z: 23 },
+      { x: 0.9, z: 3 },
+      { x: 27.1, z: 5.5 },
+      { x: 22.5, z: 0.9 },
+    ];
+    expected.forEach((spot, i) => {
+      expect(spots[i].x).toBeCloseTo(spot.x, 5);
+      expect(spots[i].z).toBeCloseTo(spot.z, 5);
+    });
+    // the cut-off corner's two under the lid's corner piece, the others under the lid
+    const corner = partBounds(named(/^kitchen-lid-corner$/)[0]);
+    const under = pegs.filter((p) => p.position.x > corner.min.x && p.position.z < corner.max.z);
+    expect(under.map((p) => p.name)).toEqual(["kitchen-peg-4", "kitchen-peg-5"]);
+    pegs.forEach((peg, i) => {
+      const b = partBounds(peg);
+      // 5 mm thick, glazed white like the box, the top edge bevelled at 45 degrees
+      expect(b.max.x - b.min.x).toBeCloseTo(0.5, 5);
+      expect(peg.material).toBe("wood");
+      if (peg.kind !== "lathe") throw new Error("peg not turned");
+      const [rim, tip] = peg.profile.slice(-3);
+      expect(rim.r - tip.r).toBeCloseTo(tip.along - rim.along, 9);
+      expect(tip.along - rim.along).toBeGreaterThan(0);
+      // 1 cm proud of the walls, staying when the lid comes off; the hole right over it, moving with the lid
+      expect(b.max.y - box.max.y).toBeCloseTo(1, 5);
+      expect(b.min.y).toBeLessThan(box.max.y);
+      expect(peg.movesWithKitchenLid).toBeUndefined();
+      expect(holes[i].position.x).toBeCloseTo(peg.position.x, 9);
+      expect(holes[i].position.z).toBeCloseTo(peg.position.z, 9);
+      expect(partBounds(holes[i]).max.y).toBeCloseTo(box.max.y, 9);
+      expect(holes[i].movesWithKitchenLid).toBe(true);
+    });
   });
 
   it("stands the kitchen printer in a wooden box of its own right of the cash box, the same printer in it", () => {
@@ -1463,7 +1523,9 @@ describe("BOX_PARTS", () => {
     const onLeft = middles((b) => Math.abs(b.min.x - left.min.x) < 0.1);
     const onRight = middles((b) => Math.abs(b.max.x - right.max.x) < 0.1);
     const onBack = middles((b) => Math.abs(b.min.z - back.min.z) < 0.1);
-    expect(onLeft.length + onRight.length + onBack.length).toBe(heads.length);
+    // (and on the divider's face towards the printer, into the front panel's left end)
+    const onDivider = middles((b) => Math.abs(b.min.x - divider.min.x) < 0.1);
+    expect(onLeft.length + onRight.length + onBack.length + onDivider.length).toBe(heads.length);
     const inBoard = (at: number, b: { min: number; max: number }): boolean => at > b.min && at < b.max;
     const along = (b: Bounds): { min: number; max: number } => ({ min: b.min.z, max: b.max.z });
     const up = (b: Bounds): { min: number; max: number } => ({ min: b.min.y, max: b.max.y });
@@ -1485,6 +1547,14 @@ describe("BOX_PARTS", () => {
     const rightFloor = onRight.filter((p) => inBoard(p.y, up(floor)));
     expect(rightFloor).toHaveLength(2);
     for (const p of rightFloor) expect(inBoard(p.z, { min: floor.min.z + 4, max: floor.max.z - 4 })).toBe(true);
+    // the front panel is held from both its ends: two through the right wall, two through the divider - these
+    // beside the printer, at the same heights as the right wall's
+    expect(onDivider).toHaveLength(2);
+    const panelRight = walls(onRight).filter((p) => inBoard(p.z, along(front)));
+    for (const p of onDivider) {
+      expect(inBoard(p.z, along(front))).toBe(true);
+      expect(panelRight.some((q) => Math.abs(q.y - p.y) < 1e-6)).toBe(true);
+    }
     // the back wall (photo from behind): only two, at its foot into the floor, about a quarter in from either side
     expect(onBack).toHaveLength(2);
     for (const p of onBack) expect(inBoard(p.y, up(floor))).toBe(true);
@@ -3699,10 +3769,12 @@ describe("lid open and closed", () => {
     // on the PC's end towards the monitor, in the gap before the board there
     expect(b.min.z).toBeCloseTo(pc.max.z, 5);
     expect(b.max.z).toBeLessThan(front.min.z);
-    // in the middle of the PC's end across, a few centimeters below its top
-    expect(lock.position.x).toBeCloseTo((pc.min.x + pc.max.x) / 2, 5);
-    expect(pc.max.y - b.max.y).toBeGreaterThan(2);
-    expect(pc.max.y - b.max.y).toBeLessThan(4);
+    // exactly where the lock's slot is in that end of the PC: below its middle, about in the middle across
+    const slot = partBounds(part("mini-pc-security-slot"));
+    expect(lock.position.x).toBeCloseTo((slot.min.x + slot.max.x) / 2, 5);
+    expect(lock.position.y).toBeCloseTo((slot.min.y + slot.max.y) / 2, 5);
+    expect(lock.position.y).toBeLessThan((pc.min.y + pc.max.y) / 2);
+    expect(Math.abs(lock.position.x - (pc.min.x + pc.max.x) / 2)).toBeLessThan(0.5);
     // nothing above it: the gap is open
     const above = BOX_PARTS.filter(
       (p) => !p.swingsWithLid && p.lid !== "open" && p.display !== "lid" && p.name !== "lid",
@@ -3829,7 +3901,8 @@ describe("lid open and closed", () => {
       (right.holes ?? []).filter((hole) => hole.every((q, i) => q.y === hole[(i + (i % 2 ? -1 : 1) + 4) % 4].y)),
     ).toHaveLength(1);
     const slot = partBounds(find("-security-slot"));
-    expect(find("-security-slot").material).toBe("stainless");
+    // (black like the housing, not bare metal)
+    expect(find("-security-slot").material).toBe("black");
     expect(slot.max.x).toBeLessThan(body.max.x);
     expect(slot.min.x).toBeGreaterThan(body.max.x - 0.5);
     // hollow: between the floor and the lid only the board lies, low in the housing
@@ -4042,7 +4115,8 @@ describe("lid open and closed", () => {
     // high up: the mini PC reaches a little above it, and the display on it stays below the lid
     const pcTop = pcHousing().max.y;
     expect(pcTop - shelf.max.y).toBeGreaterThan(1.5);
-    expect(pcTop - shelf.max.y).toBeLessThan(3.5);
+    // (as measured: the PC's top 4 cm below the top edge of the walls)
+    expect(partBounds(part("side-left")).max.y - pcTop).toBeCloseTo(4, 5);
     const display = modelBounds(BOX_PARTS.filter((p) => /^display-.*-inside$/.test(p.name)));
     expect(display.max.y).toBeLessThan(partBounds(part("lid")).min.y);
   });

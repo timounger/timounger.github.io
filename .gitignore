@@ -28,4 +28,5 @@ website/.DS_Store
 website/*.log
 website/*.tsbuildinfo
 website/next-env.d.ts
+website/AGENTS.md
 website/docs/api
