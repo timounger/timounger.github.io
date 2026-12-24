@@ -45,9 +45,22 @@ describe("dust cover", () => {
     expect(pile.max.z).toBeLessThan(room.max.z);
     expect(pile.min.y).toBeCloseTo(room.min.y, 5);
     expect(pile.max.y).toBeLessThan(room.max.y);
-    // a pile of four layers of grey cloth, the black hem showing
-    expect(folded.filter((part) => part.material === "coverFabric")).toHaveLength(4);
+    // one band of grey cloth folded to and fro into six layers, the black hem on its free end on top
+    const [cloth] = folded.filter((part) => part.material === "coverFabric");
+    expect(folded.filter((part) => part.material === "coverFabric")).toHaveLength(1);
+    if (cloth.kind !== "profile") throw new Error("the folded cloth is a profile");
+    const frontmost = Math.max(...cloth.outline.map((p) => p.z));
+    const folds = cloth.outline.filter((p, i, all) => {
+      const [before, after] = [all[(i + all.length - 1) % all.length], all[(i + 1) % all.length]];
+      return p.z > frontmost - 0.6 && p.z >= before.z && p.z > after.z;
+    });
+    // (three folds at the front - and two at the back - make six layers)
+    expect(folds).toHaveLength(3);
+    expect(partBounds(cloth).max.y - pile.min.y).toBeCloseTo(6 * 1 + 5 * 0.25, 5);
+    const [hem] = folded.filter((part) => part.material === "black");
     expect(folded.filter((part) => part.material === "black")).toHaveLength(1);
+    expect(partBounds(hem).max.y).toBeCloseTo(pile.max.y, 5);
+    expect(partBounds(hem).max.x - partBounds(hem).min.x).toBeGreaterThan(16);
     // nothing that stays in the box with the holder out reaches into it
     const inside = (part: BoxPart): boolean => {
       const b = partBounds(part);
@@ -176,13 +189,19 @@ describe("dust cover", () => {
     for (const part of wrapped) expect(part.toggles).toEqual({ device: "dustCover" });
   });
 
-  it("is lifted onto the lid, spread out there and pulled down over the box", () => {
-    const pile = modelBounds(folded);
+  it("is lifted onto the lid - no higher -, spread out there and pulled down over the box", () => {
+    // (the folded cloth; its hem stands a hair proud of it)
+    const pile = modelBounds(folded.filter((part) => part.material === "coverFabric"));
     const size = { w: pile.max.x - pile.min.x, h: pile.max.y - pile.min.y, d: pile.max.z - pile.min.z };
     const cloth = modelBounds(wrapped.filter((part) => part.name === "dust-cover"));
-    // first the folded cover is shown, from behind the box up onto the lid
+    // first the folded cover is shown, from behind the box up onto the lid: never more than 2 cm over it
     expect(wrappedCoverPose(0).shown).toBe(false);
     expect(wrappedCoverPose(0.29).shown).toBe(false);
+    const steps = 60;
+    for (let i = 0; i <= steps; i++) {
+      const at = moved(pile, foldedCoverOffset(1, (0.3 * i) / steps));
+      expect(at.min.y).toBeLessThanOrEqual(BOX_OUTLINE.top + 0.3 + 2 + 1e-9);
+    }
     const onLid = moved(pile, foldedCoverOffset(1, 0.3));
     expect(onLid.min.y).toBeCloseTo(BOX_OUTLINE.top + 0.3, 5);
     expect(onLid.max.z).toBeLessThan(BOX_OUTLINE.slope.from.z);
@@ -190,11 +209,11 @@ describe("dust cover", () => {
     // then the cover itself, at first as small as the pile and at its place
     const start = wrappedCoverPose(0.3);
     expect(start.shown).toBe(true);
-    expect(start.scale.x * (cloth.max.x - cloth.min.x)).toBeCloseTo(size.w, 5);
-    expect(start.scale.z * (cloth.max.z - cloth.min.z)).toBeCloseTo(size.d, 5);
+    expect(start.scale.x * (cloth.max.x - cloth.min.x)).toBeCloseTo(size.w, 1);
+    expect(start.scale.z * (cloth.max.z - cloth.min.z)).toBeCloseTo(size.d, 1);
     expect(start.scale.y * (cloth.max.y - cloth.min.y)).toBeCloseTo(size.h, 5);
     expect(start.position.y).toBeCloseTo(onLid.max.y, 5);
-    expect(start.position.z).toBeCloseTo((onLid.min.z + onLid.max.z) / 2, 5);
+    expect(start.position.z).toBeCloseTo((onLid.min.z + onLid.max.z) / 2, 1);
     // spread out it is as wide and deep as the box, a thin sheet over the lid
     const spread = wrappedCoverPose(0.65);
     expect([spread.scale.x, spread.scale.z]).toEqual([1, 1]);

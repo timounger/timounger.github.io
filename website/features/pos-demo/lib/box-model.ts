@@ -65,17 +65,29 @@ export type BoxMaterial =
   | "cashSign"
   | "rentalSign"
   | "acsLogo"
-  | "tseLabel"
+  | "tseFront"
+  | "tseBack"
+  | "tseSide"
   | "tseLed"
   | "ledWindow"
   | "ledGreen"
   | "spruce"
   | "powerSymbol"
+  | "standbyMark"
   | "boxIdSign"
   | "laminate"
   | "usbBlue"
   | "coverFabric"
   | "routerSilver"
+  | "fritzRed"
+  | "fritzLogo"
+  | "fritzLedNames"
+  | "fritzKeyNames"
+  | "fritzSocketNames"
+  | "fritzLabel"
+  | "phoneGlass"
+  | "wristbandMark"
+  | "exoneLogo"
   | "routerWindow"
   | "routerLedsTop"
   | "routerLedsBottom"
@@ -454,6 +466,7 @@ export type Openable =
   | "cable"
   | "holder"
   | "terminal"
+  | "printerTerminal"
   | "kitchenLid"
   | "kitchenPrinter"
   | "antenna"
@@ -461,6 +474,7 @@ export type Openable =
   | "kitchenCorner"
   | "kitchenCable"
   | "tse"
+  | "panelPc"
   | "dustCover";
 
 /** One part of the box. */
@@ -527,8 +541,17 @@ export type BoxPart = (
   movesWithKitchenLid?: boolean;
   /** The lid's small corner piece: moved likewise when it is taken off, with the large piece or alone. */
   movesWithKitchenCorner?: boolean;
+  /**
+   * Which monitor the part belongs to: the plain touch monitor with the mini PC beside it, or the monitor with
+   * the PC built in (the 3D view's debug tools switch between the two; always shown when missing).
+   */
+  monitorKind?: "plain" | "panelPc";
   /** Part of the card terminal: the 3D view moves it by {@link terminalPose} when it is taken out of its cradle. */
   movesWithTerminal?: boolean;
+  /** Part of the card terminal in the printer station: moved by {@link printerTerminalPose} when it is taken out. */
+  movesWithPrinterTerminal?: boolean;
+  /** Part of the printer station's printer: folded back by {@link soloPrinterFold} round {@link SOLO_PRINTER_HINGE}. */
+  foldsWithSoloPrinter?: boolean;
   /** The TSE stick: the 3D view moves and turns it by {@link tseStickPose} when it is pulled out of the mini PC. */
   movesWithTse?: boolean;
   /** Part of the sliding drawer: the 3D view moves it out by {@link DRAWER_TRAVEL} when the drawer opens. */
@@ -1842,11 +1865,13 @@ const HOLDER_BOARD_HEIGHT = HOLDER_BOARD_TOP - HOLDER_BOARD_BOTTOM;
 /** Vertical centre of the holder boards. */
 const HOLDER_BOARD_MIDDLE = (HOLDER_BOARD_TOP + HOLDER_BOARD_BOTTOM) / 2;
 /**
- * Bixolon BCD-3000 customer display on the lid (measured and from the photos
- * in `scratch/3D-Ansicht/Kundendisplay`, cm; data sheet: 110.3 mm deep and
+ * Bixolon BCD-3000 customer display on the lid (measured and from photos of
+ * the real one, cm; data sheet: 110.3 mm deep and
  * 68.5 mm high in all, visible area 99 x 24 mm, head turned back by 35 degrees),
  * facing the customer at the back. Its `base` stands on the lid (`back`: how
- * far its middle lies in front of the head's, `rounding` of its top edges).
+ * far its middle lies in front of the head's, `rounding` of its top edges);
+ * at the foot of its customer side a small wedge (`toe`: as wide as the
+ * badge, standing `out`, `h` high at the base, sloping down to a blunt `nose`).
  * On the base the `neck`: a flat `plate` (`fromBack` the base's back edge)
  * that rises in a curve (`rise` long, drawn in `steps`) into a `hump` under
  * the head (`fromFront` the base's customer edge, its flat top `d` long). The
@@ -1865,7 +1890,7 @@ const DISPLAY = {
   tilt: (DISPLAY_TILT_DEGREES / DEGREES_PER_HALF_TURN) * Math.PI,
   x: 12,
   z: -16.5,
-  base: { w: 10.5, h: 2, d: 8.8, back: 4.1, rounding: 0.4 },
+  base: { w: 10.5, h: 2, d: 8.8, back: 4.1, rounding: 0.4, toe: { out: 1, h: 1.3, nose: 0.3 } },
   neck: {
     w: 5.6,
     plate: { h: 0.35, fromBack: 0.4 },
@@ -2269,13 +2294,17 @@ function sumupRailOutline(): SidePoint[] {
  * the USB-C plug at its end, lying beside the coil.
  *
  * @param x - the cradle's middle across
+ * @param back - where the cradle's back is
+ * @param prefix - what the parts' names begin with
+ * @param lead - the way the cable comes first (from the middle of the back's foot), if it does not come out of an
+ * outlet there: the coil then lies behind where this way ends
  * @returns the parts
  */
-function sumupCable(x: number): BoxPart[] {
+function sumupCable(x: number, back = SUMUP.z - SUMUP.cradle.d / 2, prefix = "sumup", lead: Vec3[] = []): BoxPart[] {
   const { outlet, coil, tail, housing, tip, r, lift } = SUMUP.cradle.cable;
-  const back = SUMUP.z - SUMUP.cradle.d / 2;
+  const from = lead.length > 0 ? lead : [{ x: 0, y: 0, z: 0 }];
   // the coil's middle, from the outlet: the cable runs straight back and into the coil's right side
-  const middle = { x: -coil.r, z: -(coil.gap + coil.r) };
+  const middle = { x: from[from.length - 1].x - coil.r, z: -(coil.gap + coil.r) };
   const step = (coil.stepDegrees / DEGREES_PER_HALF_TURN) * Math.PI;
   const steps = Math.round((coil.turns * 2 * Math.PI) / step);
   // round the coil, each turn the cable's thickness higher; it ends at the coil's back, heading to the side
@@ -2289,12 +2318,12 @@ function sumupCable(x: number): BoxPart[] {
   });
   const top = turns[turns.length - 1];
   const end = { x: top.x - tail, y: 0, z: top.z };
-  const points = [{ x: 0, y: 0, z: 0 }, ...turns, { x: top.x - tail / 2, y: top.y / 2, z: top.z }, end];
-  return [
+  const points = [...from, ...turns, { x: top.x - tail / 2, y: top.y / 2, z: top.z }, end];
+  const parts: BoxPart[] = [
     // (where the cable comes out: half-round, white like the cradle)
     {
       kind: "section",
-      name: "sumup-cradle-outlet",
+      name: `${prefix}-cradle-outlet`,
       material: "sumupWhite",
       thickness: outlet.t,
       outline: Array.from({ length: outlet.steps + 1 }, (_, i) => {
@@ -2305,7 +2334,7 @@ function sumupCable(x: number): BoxPart[] {
     },
     {
       kind: "tube",
-      name: "sumup-cable",
+      name: `${prefix}-cable`,
       material: "sumupWhite",
       radius: r,
       points,
@@ -2313,18 +2342,19 @@ function sumupCable(x: number): BoxPart[] {
     },
     // (the plug lying across, in the cable's line)
     {
-      name: "sumup-cable-plug",
+      name: `${prefix}-cable-plug`,
       material: "sumupWhite",
       size: { w: housing.d, h: housing.h, d: housing.w },
       position: { x: x + end.x - housing.d / 2, y: housing.h / 2, z: back + end.z },
     },
     {
-      name: "sumup-cable-plug-tip",
+      name: `${prefix}-cable-plug-tip`,
       material: "metal",
       size: { w: tip.d, h: tip.h, d: tip.w },
       position: { x: x + end.x - housing.d - tip.d / 2, y: housing.h / 2, z: back + end.z },
     },
   ];
+  return parts.filter((part) => lead.length === 0 || part.kind !== "section");
 }
 
 /**
@@ -2439,20 +2469,28 @@ function sumupCradle(x: number): BoxPart[] {
  * the card's slot in its upper one.
  *
  * @param x - its middle across
+ * @param prefix - what its parts' names begin with ("sumup" for the one in the cradle)
+ * @param foot - where its lower back edge rests (in the cradle's pocket if not given)
+ * @param foot.y - that edge's height
+ * @param foot.z - that edge's place from back to front
  * @returns the device's parts: each moves with it when it is taken out, and a click on it does that
  */
-function sumupDevice(x: number): BoxPart[] {
-  const { z, device, lean, screen, button, port, slot } = SUMUP;
+function sumupDevice(
+  x: number,
+  prefix = "sumup",
+  foot: { y: number; z: number } = { y: SUMUP_FOOT.y, z: SUMUP.z + SUMUP_FOOT.z },
+): BoxPart[] {
+  const { device, lean, screen, button, port, slot } = SUMUP;
   const tilt = -lean;
   // a place on the device: `up` its face from the lower end, `out` from its back
   const at = (up: number, out: number): { y: number; z: number } => ({
-    y: SUMUP_FOOT.y + SUMUP_UP.y * up + SUMUP_OUT.y * out,
-    z: z + SUMUP_FOOT.z + SUMUP_UP.z * up + SUMUP_OUT.z * out,
+    y: foot.y + SUMUP_UP.y * up + SUMUP_OUT.y * out,
+    z: foot.z + SUMUP_UP.z * up + SUMUP_OUT.z * out,
   });
   return [
     {
       kind: "roundedPlate",
-      name: "sumup-device",
+      name: `${prefix}-device`,
       material: "sumupWhite",
       size: { w: device.w, h: device.h, d: device.d },
       radius: device.corner,
@@ -2460,21 +2498,21 @@ function sumupDevice(x: number): BoxPart[] {
       tilt,
     },
     {
-      name: "sumup-screen",
+      name: `${prefix}-screen`,
       material: "sumupScreen",
       size: { w: screen.w, h: screen.h, d: screen.print },
       position: { x, ...at(device.h / 2, device.d + screen.print / 2) },
       tilt,
     },
     {
-      name: "sumup-device-button",
+      name: `${prefix}-device-button`,
       material: "sumupWhite",
       size: { w: button.t, h: button.s, d: button.s },
       position: { x: x + device.w / 2 + button.t / 2, ...at(device.h / 2 + button.up, device.d / 2) },
       tilt,
     },
     {
-      name: "sumup-device-port",
+      name: `${prefix}-device-port`,
       material: "black",
       size: { w: port.w, h: port.t, d: port.h },
       position: { x, ...at(-port.t / 2, device.d / 2) },
@@ -2482,7 +2520,7 @@ function sumupDevice(x: number): BoxPart[] {
     },
     // (the card's slot along its upper end, as in the photo from behind)
     {
-      name: "sumup-device-slot",
+      name: `${prefix}-device-slot`,
       material: "black",
       size: { w: slot.w, h: slot.t, d: slot.h },
       position: { x, ...at(device.h + slot.t / 2, device.d / 2) },
@@ -2522,52 +2560,628 @@ export const TERMINAL_MIDDLE: Vec3 = {
  * @returns how far it is tilted on (radians, about the axis across) and where its middle is
  */
 export function terminalPose(progress: number): { tilt: number; middle: Vec3 } {
-  const { device, cradle, taken, lean } = SUMUP;
-  const [slid, out, over] = taken.steps.map(({ until }, n) => {
-    const since = n > 0 ? taken.steps[n - 1].until : 0;
+  const { device, cradle, taken } = SUMUP;
+  return soloPose(progress, TERMINAL_MIDDLE, taken.slide, {
+    x: TERMINAL_MIDDLE.x,
+    y: device.d / 2,
+    z: SUMUP.z + cradle.d / 2 + taken.gap + device.h / 2,
+  });
+}
+
+/**
+ * Where a SumUp device is on its way out of what it lies in: pushed up its
+ * own slope, lifted off the bed, then carried in an arc to where it is laid
+ * flat, its screen up. Each step starts and ends gently.
+ *
+ * @param progress - 0 lying in, 1 laid out
+ * @param from - its middle while it lies in
+ * @param slide - how far it is pushed up its slope first
+ * @param rest - its middle when it is laid out
+ * @param timing - when its steps are done (as out of the cradle if not given)
+ * @param timing.from - the share of the way's time at which the first step begins
+ * @param timing.steps - the share by which each of the three steps is done
+ * @returns how far it is tilted on (radians, about the axis across) and where its middle is
+ */
+function soloPose(
+  progress: number,
+  from: Vec3,
+  slide: number,
+  rest: Vec3,
+  timing: { from: number; steps: { until: number }[] } = { from: 0, steps: SUMUP.taken.steps },
+): { tilt: number; middle: Vec3 } {
+  const { taken, lean } = SUMUP;
+  const [slid, out, over] = timing.steps.map(({ until }, n) => {
+    const since = n > 0 ? timing.steps[n - 1].until : timing.from;
     const s = Math.min(1, Math.max(0, (progress - since) / (until - since)));
     return s * s * (HOLDER_MOVE.ease - 2 * s);
   });
   const lifted = {
-    y: TERMINAL_MIDDLE.y + SUMUP_UP.y * taken.slide + SUMUP_OUT.y * taken.lift,
-    z: TERMINAL_MIDDLE.z + SUMUP_UP.z * taken.slide + SUMUP_OUT.z * taken.lift,
+    y: from.y + SUMUP_UP.y * slide + SUMUP_OUT.y * taken.lift,
+    z: from.z + SUMUP_UP.z * slide + SUMUP_OUT.z * taken.lift,
   };
-  const rest = { y: device.d / 2, z: SUMUP.z + cradle.d / 2 + taken.gap + device.h / 2 };
   return {
     tilt: -(Math.PI / 2 - lean) * over,
     middle: {
-      x: TERMINAL_MIDDLE.x,
+      x: from.x + (rest.x - from.x) * over,
       y:
-        TERMINAL_MIDDLE.y +
-        SUMUP_UP.y * taken.slide * slid +
+        from.y +
+        SUMUP_UP.y * slide * slid +
         SUMUP_OUT.y * taken.lift * out +
         (rest.y - lifted.y) * over +
         taken.arc * Math.sin(Math.PI * over),
-      z:
-        TERMINAL_MIDDLE.z +
-        SUMUP_UP.z * taken.slide * slid +
-        SUMUP_OUT.z * taken.lift * out +
-        (rest.z - lifted.z) * over,
+      z: from.z + SUMUP_UP.z * slide * slid + SUMUP_OUT.z * taken.lift * out + (rest.z - lifted.z) * over,
     },
   };
 }
+
+/**
+ * A second SumUp Solo, in its printer station (photos of the real one from
+ * all sides, its sizes as measured on it): the same device, but lying
+ * in a white station with a receipt printer in its high back. It stands
+ * behind the first one's cable, `gap` from the plug lying there, `w` wide and
+ * `d` deep. Its side view (z round its middle, towards the viewer): the
+ * sloping top begins at `top` and rises as steeply as the device lies; behind
+ * it the round `back` with the paper roll (the points with a `horn` stand that
+ * much higher at the two sides), the back's `foot`, then the hollow `under`
+ * side from the `knee` to the front's foot, and the `front` end. The corners
+ * of those lines are cut `passes` times by `cut`. The device lies in a pocket
+ * in the top, `lip` from its ends, `proud` of it (less than nothing: the rim stands a millimetre over it, so the joint shows), its lower end on
+ * the plug in the pocket; its lower corners in the pocket are rounded like the
+ * device's. The pocket's upper corners, on the printer, are rounded and closed
+ * likewise. Seen from above the station's upright corners are round: the
+ * front ones round the pocket's, the rim as wide all the way, the back ones
+ * as much as the rim is wide (each drawn in `cornerSteps` flat faces, none
+ * narrower than `least`); it is one piece, only the printer inside its two sides is apart. The
+ * printer - all behind the pocket's upper end, down to the knee - holds the
+ * device's upper end; so that a card can still be pushed into the device's
+ * slot there, the printer has a `notch` in its middle (`w` wide, its floor
+ * `clear` under the slot, a short flat running up the device's slope only as
+ * far as the back's rounding begins, into which it runs). To let the
+ * device out the printer folds back between the station's two sides, which
+ * stay (`fold`: by `angle` round the `hinge` at
+ * its back's foot, done `until` this share of the way's time, folded up again
+ * from `backFrom`); then the device is pushed up its slope, lifted off and
+ * laid flat `taken.gap` left of the station (`taken`: the first step `from`
+ * this share of the time, each of the three `steps` done by its own). On the
+ * back the paper's `slot` (`w` long, `h` high, `y` over the floor) and the
+ * logo (`logo`: `x` beside the middle); on the right side the power `button`
+ * (`t` proud, sloping by `tilt`, a standby symbol `mark` across engraved in
+ * it). It stands on white rubber `pads` (`h` thick): a wide one across the
+ * front's foot and two small ones under the back's (`x` beside the middle).
+ * Underneath, as in the photo: between the back's pads the grip of the
+ * printer's catch (`ribs`: each `w` long, `d` wide, `t` proud, `at` these
+ * shares of the way from the back's foot to the knee), before the knee a
+ * small dark window (`eye`), and under the hollow the cable's angled plug
+ * (`socket`: its white housing). Its `cable`, as long as the cradle's, leaves
+ * that plug (`from`) to the left, runs back `out` beside the station, turning
+ * within `bend`, and lies coiled behind it.
+ */
+const SOLO_PRINTER = {
+  gap: 2,
+  w: 9.3,
+  d: 13.2,
+  top: { z: 6.35, y: 2.2 },
+  lip: 0.2,
+  proud: -0.1,
+  back: [
+    { z: -2.7, y: 5.65, horn: 0.35 },
+    { z: -4.2, y: 5.3, horn: 0.35 },
+    { z: -5.7, y: 3.9, horn: 0 },
+    { z: -6.7, y: 2.3, horn: 0 },
+    { z: -6.5, y: 1.2, horn: 0 },
+    { z: -5.9, y: 0.4, horn: 0 },
+    { z: -5.2, y: 0, horn: 0 },
+  ],
+  foot: { z: -3.8, y: 0 },
+  knee: { z: -2.6, y: 1 },
+  under: [
+    { z: -1, y: 1.2 },
+    { z: 0.8, y: 1.2 },
+    { z: 2.4, y: 0.8 },
+    { z: 3.8, y: 0.25 },
+    { z: 4.4, y: 0 },
+  ],
+  front: [
+    { z: 5.9, y: 0 },
+    { z: 6.5, y: 0.45 },
+    { z: 6.6, y: 1.6 },
+  ],
+  cut: 0.25,
+  passes: 2,
+  cornerSteps: 8,
+  least: 0.01,
+  notch: { w: 5.7, clear: 0.25 },
+  fold: { angle: 1, hinge: { z: -4.9, y: 0.4 }, until: 0.2, backFrom: 0.8 },
+  slot: { w: 6.2, h: 0.14, y: 4.7 },
+  logo: { w: 2.3, h: 0.9, y: 3.5, x: 1.3 },
+  button: { w: 1.2, h: 0.6, t: 0.05, z: -0.4, y: 2.5, tilt: 0.17, mark: 0.36 },
+  pads: {
+    h: 0.04,
+    front: { w: 7.6, d: 0.8, z: 5 },
+    back: { w: 1.7, d: 0.9, z: -4.4, x: 3.2 },
+  },
+  ribs: { w: 2.6, d: 0.12, t: 0.05, at: [{ share: 0.35 }, { share: 0.5 }, { share: 0.65 }] },
+  eye: { w: 1, d: 0.3, t: 0.02, at: 0.5 },
+  socket: { w: 1.1, h: 0.5, d: 1.8 },
+  cable: { from: { y: 0.7, z: -0.5 }, out: 0.6, bend: 1.5 },
+  taken: { gap: 1.5, from: 0.2, steps: [{ until: 0.45 }, { until: 0.6 }, { until: 1 }] },
+};
+
+/** Where the printer station stands: behind the first SumUp cradle's cable and plug, in line with the cradle. */
+const SOLO_PRINTER_AT = {
+  x: -BOX_WIDTH / 2 - SUMUP.gap - SUMUP.cradle.w / 2,
+  z:
+    SUMUP.z -
+    SUMUP.cradle.d / 2 -
+    SUMUP.cradle.cable.coil.gap -
+    2 * SUMUP.cradle.cable.coil.r -
+    SUMUP.cradle.cable.housing.w / 2 -
+    SOLO_PRINTER.gap -
+    SOLO_PRINTER.d / 2,
+};
+
+/** Foot of the pocket in the printer station (round the station's middle), where the device's lower back edge rests. */
+const SOLO_PRINTER_FOOT = {
+  z: SOLO_PRINTER.top.z + SUMUP_UP.z * SOLO_PRINTER.lip - SUMUP_OUT.z * (SUMUP.device.d - SOLO_PRINTER.proud),
+  y:
+    SOLO_PRINTER.pads.h +
+    SOLO_PRINTER.top.y +
+    SUMUP_UP.y * SOLO_PRINTER.lip -
+    SUMUP_OUT.y * (SUMUP.device.d - SOLO_PRINTER.proud),
+};
+
+/**
+ * Cuts the corners of a line (its ends stay): each corner is replaced by two
+ * points, `cut` of the way along the lines meeting in it.
+ *
+ * @param points - the line
+ * @param passes - how often its corners are cut
+ * @returns the smoother line
+ */
+function cutCorners(points: SidePoint[], passes: number): SidePoint[] {
+  const { cut } = SOLO_PRINTER;
+  let line = points;
+  for (let pass = 0; pass < passes; pass++) {
+    const between = (a: SidePoint, b: SidePoint): SidePoint => ({
+      z: a.z + (b.z - a.z) * cut,
+      y: a.y + (b.y - a.y) * cut,
+    });
+    const inner = line.slice(1, -1).flatMap((p, i) => [between(p, line[i]), between(p, line[i + 2])]);
+    line = [line[0], ...inner, line[line.length - 1]];
+  }
+  return line;
+}
+
+/** A strip of the printer station across: one of its two sides, the pocket's shoulders beside the notch, or its middle. */
+type SoloPrinterStrip = "side" | "shoulder" | "centre";
+
+/**
+ * Cuts a side outline off before and behind two places.
+ *
+ * @param outline - the outline
+ * @param from - the place behind which it is cut off
+ * @param to - the place before which it is cut off
+ * @returns what is left between them
+ */
+function clipAlong(outline: SidePoint[], from: number, to: number): SidePoint[] {
+  const clip = (points: SidePoint[], limit: number, way: number): SidePoint[] =>
+    points.flatMap((p, i) => {
+      const q = points[(i + 1) % points.length];
+      const [keepP, keepQ] = [way * (p.z - limit) <= 0, way * (q.z - limit) <= 0];
+      const crossing = keepP === keepQ ? [] : [{ z: limit, y: p.y + ((q.y - p.y) * (limit - p.z)) / (q.z - p.z) }];
+      return [...(keepP ? [p] : []), ...crossing];
+    });
+  return clip(clip(outline, to, 1), from, -1);
+}
+
+/**
+ * Side outline of the printer station: all of it (a side), or one half of
+ * what lies between the sides - its base (the sloping top with the pocket,
+ * down to the knee, and the front end) or its printer (all behind the
+ * pocket's upper end, which folds back).
+ *
+ * @param strip - which strip across: a side (no pocket; the horns at the back), a shoulder (the pocket) or the
+ * middle (the pocket, and the notch before the device's card slot)
+ * @param half - the base, the printer or both in one
+ * @returns the outline's points (from the station's underside, which stands on its pads)
+ */
+function soloPrinterOutline(strip: SoloPrinterStrip, half: "base" | "printer" | "whole"): SidePoint[] {
+  const { top, lip, proud, back, foot, knee, under, front, passes, notch } = SOLO_PRINTER;
+  const { device } = SUMUP;
+  const up = (along: number): SidePoint => ({ z: top.z + SUMUP_UP.z * along, y: top.y + SUMUP_UP.y * along });
+  const sunk = (p: SidePoint, by: number): SidePoint => ({ z: p.z - SUMUP_OUT.z * by, y: p.y - SUMUP_OUT.y * by });
+  const depth = device.d - proud;
+  const pocketEnd = up(lip + device.h);
+  // where the two halves part at the top: at the pocket's upper end, on its floor where there is a pocket
+  const parting = strip === "side" ? pocketEnd : sunk(pocketEnd, depth);
+  const hump = back.map((p) => ({ z: p.z, y: p.y + (strip === "side" ? p.horn : 0) }));
+  let outline: SidePoint[];
+  if (half === "whole") {
+    const round = [up(lip + device.h + lip), ...hump, foot, knee, ...under, ...front, top];
+    outline = [top, ...cutCorners(round, passes).slice(0, -1)];
+  } else if (half === "base") {
+    const pocket = strip === "side" ? [] : [up(lip), sunk(up(lip), depth)];
+    outline = [top, ...pocket, parting, ...cutCorners([knee, ...under, ...front, top], passes).slice(0, -1)];
+  } else if (strip === "centre") {
+    // the notch: its floor under the card slot in the middle of the device's end, on up the slope to the back
+    const floor = sunk(pocketEnd, depth - device.d / 2 + notch.clear);
+    // (only as far as the back's rounding begins: from there the notch's floor is the back itself, nothing stands out)
+    const along = (floor.z - back[0].z) / -SUMUP_UP.z;
+    const out = { z: floor.z + SUMUP_UP.z * along, y: floor.y + SUMUP_UP.y * along };
+    outline = [parting, floor, ...cutCorners([out, ...back.slice(1), foot, knee], passes)];
+  } else {
+    const wall = strip === "side" ? [] : [parting];
+    const round = [pocketEnd, up(lip + device.h + lip), ...hump, foot, knee];
+    outline = [...wall, round[0], ...cutCorners(round.slice(1), passes)];
+  }
+  return outline;
+}
+
+/**
+ * A spot on the printer station's back, at a height: where it is, how a flat
+ * thing lying on it is tilted, and which way is out of it.
+ *
+ * @param y - the height over the floor
+ * @returns the spot (z round the station's middle), the tilt and the way out
+ */
+function soloPrinterBack(y: number): { at: SidePoint; tilt: number; out: SidePoint } {
+  const { back } = SOLO_PRINTER;
+  const i = Math.max(
+    1,
+    back.findIndex((p) => p.y <= y),
+  );
+  const [high, low] = [back[i - 1], back[i]];
+  const share = (y - low.y) / (high.y - low.y);
+  const length = Math.hypot(high.z - low.z, high.y - low.y);
+  const along = { z: (high.z - low.z) / length, y: (high.y - low.y) / length };
+  return {
+    at: { z: low.z + (high.z - low.z) * share, y },
+    tilt: Math.atan2(along.z, along.y),
+    out: { z: -along.y, y: along.z },
+  };
+}
+
+/**
+ * The SumUp Solo's printer station with its cable (without the device).
+ *
+ * @returns its parts: the printer's fold back between the station's sides when the device is taken out
+ */
+function soloPrinterStation(): BoxPart[] {
+  const { w, d, cornerSteps, least, notch, slot, logo, button, cable, pads, ribs, eye, socket, foot, knee } =
+    SOLO_PRINTER;
+  const { x, z } = SOLO_PRINTER_AT;
+  const { device, screen, lean } = SUMUP;
+  const { plug, arcSteps } = SUMUP.cradle;
+  // a thin thing lying under the station, a `share` of the way from one point of its underside to the next
+  const below = (a: SidePoint, b: SidePoint, share: number, thick: number): { position: Vec3; tilt: number } => {
+    const length = Math.hypot(b.z - a.z, b.y - a.y);
+    const along = { z: (b.z - a.z) / length, y: (b.y - a.y) / length };
+    return {
+      position: {
+        x,
+        y: pads.h + a.y + (b.y - a.y) * share - (along.z * thick) / 2,
+        z: z + a.z + (b.z - a.z) * share + (along.y * thick) / 2,
+      },
+      tilt: -Math.atan2(along.y, along.z),
+    };
+  };
+  const pad = (name: string, size: { w: number; d: number; z: number }, across: number): BoxPart => ({
+    kind: "flat",
+    name: `solo-printer-pad-${name}`,
+    material: "sumupWhite",
+    thickness: pads.h,
+    outline: roundedRectangle(size.w, size.d, size.d / 2, arcSteps),
+    position: { x: x + across, y: pads.h / 2, z: z + size.z },
+  });
+  // a thin thing lying on the back at a height, `across` beside the middle
+  const onBack = (y: number, across: number, thick: number): { position: Vec3; tilt: number } => {
+    const spot = soloPrinterBack(y);
+    return {
+      position: {
+        x: x + across,
+        y: pads.h + spot.at.y + (spot.out.y * thick) / 2,
+        z: z + spot.at.z + (spot.out.z * thick) / 2,
+      },
+      tilt: spot.tilt,
+    };
+  };
+  // seen from above the corners are round: the front ones round the pocket's, the back ones as much as the rim
+  const rim = (w - device.w) / 2;
+  const ends = [
+    { way: 1, radius: rim + device.corner },
+    { way: -1, radius: rim },
+  ];
+  // how far before an end the station's skin is, this far in from its side
+  const setBack = (radius: number, fromSide: number): number =>
+    fromSide < radius ? radius - Math.sqrt(radius ** 2 - (radius - fromSide) ** 2) : 0;
+  // the strips across: slices between the notch's, the pocket's and the round corners' edges, each cut off before
+  // and behind where the corners' rounding is at its outer edge
+  const edges = [
+    notch.w / 2,
+    device.w / 2,
+    ...ends.flatMap(({ radius }) =>
+      Array.from(
+        { length: cornerSteps + 1 },
+        (_, k) => w / 2 - radius * (1 - Math.cos(((k / cornerSteps) * Math.PI) / 2)),
+      ),
+    ),
+  ]
+    .sort((a, b) => a - b)
+    .filter((edge, i, all) => i === 0 || edge - all[i - 1] > least);
+  const slices = [
+    { from: -notch.w / 2, to: notch.w / 2, side: 0 },
+    ...edges.slice(1).flatMap((to, i) => [
+      { from: -to, to: -edges[i], side: -1 },
+      { from: edges[i], to, side: 1 },
+    ]),
+  ];
+  /** A strip across the station: from where to where, and on which side of the middle (0 astride it). */
+  type Slice = (typeof slices)[number];
+  const reach = (slice: Slice): { inner: number; outer: number } => ({
+    inner: Math.min(Math.abs(slice.from), Math.abs(slice.to)),
+    outer: Math.max(Math.abs(slice.from), Math.abs(slice.to)),
+  });
+  // where the skin is at an end, `across` from the middle
+  const skin = (end: (typeof ends)[number], across: number): number =>
+    end.way * (d / 2 - setBack(end.radius, w / 2 - across));
+  const strip = (name: string, slice: Slice, half: "base" | "printer" | "whole"): BoxPart => {
+    const { inner, outer } = reach(slice);
+    const middle = (inner + outer) / 2;
+    const kind = slice.side === 0 || middle < notch.w / 2 ? "centre" : middle < device.w / 2 ? "shoulder" : "side";
+    const across = slice.side === 0 ? 0 : outer;
+    return {
+      kind: "profile",
+      name: `solo-printer-${name}`,
+      material: "sumupWhite",
+      thickness: slice.to - slice.from,
+      outline: clipAlong(soloPrinterOutline(kind, half), skin(ends[1], across), skin(ends[0], across)),
+      position: { x: x + (slice.from + slice.to) / 2, y: pads.h, z },
+    };
+  };
+  const sides = slices.filter((slice) => reach(slice).inner >= device.w / 2 - least);
+  const inner = slices.filter((slice) => !sides.includes(slice));
+  // the round corners' skin: where a slice is cut off the corner runs on aslant to the next slice's end - a face
+  // from the underside to the top, and the two three-cornered gaps in the top and the underside closed
+  const whole = soloPrinterOutline("side", "whole");
+  const [first, last] = [Math.min(...whole.map((p) => p.z)), Math.max(...whole.map((p) => p.z))];
+  const cut = (at: number): { z: number; top: number; bottom: number } => {
+    const place = Math.min(last - least, Math.max(first + least, at));
+    const heights = whole.flatMap((p, i) => {
+      const q = whole[(i + 1) % whole.length];
+      return p.z < place === q.z < place ? [] : [p.y + ((q.y - p.y) * (place - p.z)) / (q.z - p.z)];
+    });
+    return { z: place, top: Math.max(...heights), bottom: Math.min(...heights) };
+  };
+  const rounds = slices
+    .filter((slice) => slice.side !== 0)
+    .flatMap((slice) =>
+      ends.flatMap((end): Vec3[][] => {
+        const { inner: near, outer: far } = reach(slice);
+        const [a, b] = [cut(skin(end, near)), cut(skin(end, far))];
+        const [xa, xb] = [slice.side * near, slice.side * far];
+        const faces = [
+          [
+            { x: xa, y: a.bottom, z: a.z },
+            { x: xa, y: a.top, z: a.z },
+            { x: xb, y: b.top, z: b.z },
+            { x: xb, y: b.bottom, z: b.z },
+          ],
+          ...[cut(b.z).top, cut(b.z).bottom].map((height, n) => [
+            { x: xa, y: height, z: b.z },
+            { x: xa, y: n === 0 ? a.top : a.bottom, z: a.z },
+            { x: xb, y: height, z: b.z },
+            { x: xb, y: height, z: b.z },
+          ]),
+        ];
+        return Math.abs(a.z - b.z) > least ? faces : [];
+      }),
+    )
+    .map((points, n): BoxPart => ({
+      kind: "quad",
+      name: `solo-printer-round-${n + 1}`,
+      material: "sumupWhite",
+      points,
+      position: { x, y: pads.h, z },
+    }));
+  // a corner of the pocket, rounded like the device's and closed up to the rim's top: at its lower end (`end` 1)
+  // or at its upper one (-1)
+  const depth = device.d - SOLO_PRINTER.proud;
+  const pocketCorner = (name: string, side: number, end: number): BoxPart => {
+    const up = end > 0 ? device.corner : device.h - device.corner;
+    return {
+      kind: "flat",
+      name: `solo-printer-${name}`,
+      material: "sumupWhite",
+      thickness: depth,
+      outline: sumupFilletOutline(side).map((p) => ({ x: p.x, z: end * p.z })),
+      position: {
+        x: x + (side * device.w) / 2,
+        y: SOLO_PRINTER_FOOT.y + SUMUP_UP.y * up + SUMUP_OUT.y * (depth / 2),
+        z: z + SOLO_PRINTER_FOOT.z + SUMUP_UP.z * up + SUMUP_OUT.z * (depth / 2),
+      },
+      tilt: Math.PI / 2 - lean,
+    };
+  };
+  const beside = -(w / 2 + cable.out);
+  const under = d / 2 + cable.from.z;
+  const printer: BoxPart[] = [
+    ...inner.map((slice, n) => strip(`top-${n + 1}`, slice, "printer")),
+    // (it closes round the device's upper corners as the base does round its lower ones)
+    ...[-1, 1].map((side, k) => pocketCorner(`top-corner-${k + 1}`, side, -1)),
+    // (where the receipt comes out, across the back)
+    {
+      name: "solo-printer-slot",
+      material: "black",
+      size: { w: slot.w, h: slot.h, d: screen.print },
+      ...onBack(slot.y, 0, screen.print),
+    },
+    // (seen from behind at the left)
+    {
+      name: "solo-printer-logo",
+      material: "sumupLogo",
+      size: { w: logo.w, h: logo.h, d: screen.print },
+      ...onBack(logo.y, logo.x, screen.print),
+    },
+    // underneath, between the back's pads: the ribbed grip of the printer's catch
+    ...ribs.at.map(({ share }, k): BoxPart => ({
+      name: `solo-printer-rib-${k + 1}`,
+      material: "sumupWhite",
+      size: { w: ribs.w, h: ribs.t, d: ribs.d },
+      ...below(foot, knee, share, ribs.t),
+    })),
+  ];
+  return [
+    // (one piece: the two sides from the front to the back, between them the base with the pocket)
+    ...sides.map((slice, n) => strip(`side-${n + 1}`, slice, "whole")),
+    ...inner.map((slice, n) => strip(`base-${n + 1}`, slice, "base")),
+    ...rounds,
+    // (the pocket's lower corners, rounded like the device's)
+    ...[-1, 1].map((side, k) => pocketCorner(`corner-${k + 1}`, side, 1)),
+    ...printer.map((part): BoxPart => ({ ...part, foldsWithSoloPrinter: true })),
+    {
+      name: "solo-printer-button",
+      material: "sumupWhite",
+      size: { w: button.t, h: button.h, d: button.w },
+      position: { x: x + w / 2 + button.t / 2, y: pads.h + button.y, z: z + button.z },
+      tilt: button.tilt,
+    },
+    // (the standby symbol engraved in it)
+    {
+      name: "solo-printer-button-mark",
+      material: "standbyMark",
+      size: { w: screen.print, h: button.mark, d: button.mark },
+      position: { x: x + w / 2 + button.t + screen.print / 2, y: pads.h + button.y, z: z + button.z },
+      tilt: button.tilt,
+    },
+    // underneath: the wide pad under the front and the two small ones under the back, the small dark window
+    // before the knee, the cable's angled plug
+    pad("front", pads.front, 0),
+    ...[-1, 1].map((side, k) => pad(`back-${k + 1}`, pads.back, side * pads.back.x)),
+    {
+      name: "solo-printer-eye",
+      material: "black",
+      size: { w: eye.w, h: eye.t, d: eye.d },
+      ...below(knee, SOLO_PRINTER.under[0], eye.at, eye.t),
+    },
+    {
+      name: "solo-printer-socket",
+      material: "sumupWhite",
+      size: { w: socket.w, h: socket.h, d: socket.d },
+      position: { x, y: pads.h + cable.from.y + socket.h / 2, z: z + cable.from.z },
+    },
+    // (the plug in the pocket's lower end the device sits on)
+    {
+      name: "solo-printer-plug",
+      material: "metal",
+      size: { w: plug.w, h: plug.h, d: plug.d },
+      position: {
+        x,
+        y: SOLO_PRINTER_FOOT.y + SUMUP_UP.y * (plug.h / 2) + SUMUP_OUT.y * (device.d / 2),
+        z: z + SOLO_PRINTER_FOOT.z + SUMUP_UP.z * (plug.h / 2) + SUMUP_OUT.z * (device.d / 2),
+      },
+      tilt: -lean,
+    },
+    // its cable: out from under it to the left, back beside it, coiled behind it, the plug lying beside the coil
+    ...sumupCable(x, z - d / 2, "solo-printer", [
+      { x: 0, y: pads.h + cable.from.y + socket.h / 2, z: under },
+      { x: beside + cable.bend, y: 0, z: under },
+      { x: beside, y: 0, z: under - cable.bend },
+      { x: beside, y: 0, z: 0 },
+    ]),
+  ];
+}
+
+/** Where the printer station's printer folds back: the axis across at its back's foot. */
+export const SOLO_PRINTER_HINGE: Vec3 = {
+  x: SOLO_PRINTER_AT.x,
+  y: SOLO_PRINTER.pads.h + SOLO_PRINTER.fold.hinge.y,
+  z: SOLO_PRINTER_AT.z + SOLO_PRINTER.fold.hinge.z,
+};
+
+/**
+ * How far the station's printer is folded back while the device is taken
+ * out: folded back first, to let the device slide up, and up again at the
+ * end. Starts and ends gently.
+ *
+ * @param progress - 0 the device in the station, 1 lying beside it
+ * @returns the angle about the axis across at {@link SOLO_PRINTER_HINGE} (radians, its top going back)
+ */
+export function soloPrinterFold(progress: number): number {
+  const { angle, until, backFrom } = SOLO_PRINTER.fold;
+  const s = Math.min(1, Math.max(0, progress / until)) * Math.min(1, Math.max(0, (1 - progress) / (1 - backFrom)));
+  return -angle * s * s * (HOLDER_MOVE.ease - 2 * s);
+}
+
+/** The middle of the SumUp device as it lies in the printer station: the 3D view turns it about this when it is taken out. */
+export const PRINTER_TERMINAL_MIDDLE: Vec3 = {
+  x: SOLO_PRINTER_AT.x,
+  y: SOLO_PRINTER_FOOT.y + (SUMUP_UP.y * SUMUP.device.h) / 2 + (SUMUP_OUT.y * SUMUP.device.d) / 2,
+  z: SOLO_PRINTER_AT.z + SOLO_PRINTER_FOOT.z + (SUMUP_UP.z * SUMUP.device.h) / 2 + (SUMUP_OUT.z * SUMUP.device.d) / 2,
+};
+
+/**
+ * Where the SumUp device is on its way out of the printer station, as the 3D
+ * view's group (round {@link PRINTER_TERMINAL_MIDDLE}) places it: lifted out
+ * station once its printer is folded back (see {@link soloPrinterFold}):
+ * pushed up its slope, lifted off, then carried in an arc to the left and
+ * laid flat on the floor beside the station, its screen up.
+ *
+ * @param progress - 0 in the station, 1 lying beside it
+ * @returns how far it is tilted on (radians, about the axis across) and where its middle is
+ */
+export function printerTerminalPose(progress: number): { tilt: number; middle: Vec3 } {
+  const { device, taken } = SUMUP;
+  return soloPose(
+    progress,
+    PRINTER_TERMINAL_MIDDLE,
+    taken.slide,
+    {
+      x: SOLO_PRINTER_AT.x - SOLO_PRINTER.w / 2 - SOLO_PRINTER.taken.gap - device.w / 2,
+      y: device.d / 2,
+      z: SOLO_PRINTER_AT.z,
+    },
+    SOLO_PRINTER.taken,
+  );
+}
+
+/**
+ * The second SumUp Solo in its printer station, behind the first one: the
+ * station's parts (`solo-printer-...`) and the device's
+ * (`solo-printer-device...`, `solo-printer-screen`), which a click takes out.
+ * Kept apart from {@link BOX_PARTS}: the 3D view draws it only with the debug
+ * tools.
+ */
+export const SOLO_PRINTER_PARTS: readonly BoxPart[] = [
+  ...soloPrinterStation(),
+  ...sumupDevice(SOLO_PRINTER_AT.x, "solo-printer", {
+    y: SOLO_PRINTER_FOOT.y,
+    z: SOLO_PRINTER_AT.z + SOLO_PRINTER_FOOT.z,
+  }).map((part): BoxPart => ({ ...part, movesWithPrinterTerminal: true, toggles: { device: "printerTerminal" } })),
+];
 
 /**
  * The monitor's folding stand: base plate on the drawer, the lower hinge on
  * it, the arm up to the upper hinge, the bracket and the VESA plate on the
  * monitor's back.
  *
- * @returns the parts
+ * @param plateAt - the middle of the VESA plate on the monitor's back
+ * @param prefix - what its parts' names begin with
+ * @param kind - which monitor it holds: its upper parts are shown with that one only
+ * @returns the parts; for the monitor with the PC built in only the upper ones (the foot is the same)
  */
-function monitorStand(): BoxPart[] {
+function monitorStand(
+  plateAt: Vec3 = MONITOR_STAND_PLATE,
+  prefix = "monitor-stand",
+  kind: NonNullable<BoxPart["monitorKind"]> = "plain",
+): BoxPart[] {
   const { plate, sheet, bracket, leg, pin, block, gap, base } = MONITOR_STAND;
   const t = MONITOR.tilt;
   // the plate's directions: up along it, and out of its back
   const up = { y: Math.cos(t), z: Math.sin(t) };
   const out = { y: Math.sin(t), z: -Math.cos(t) };
   const at = (along: number, behind: number): { y: number; z: number } => ({
-    y: MONITOR_STAND_PLATE.y + up.y * along + out.y * behind,
-    z: MONITOR_STAND_PLATE.z + up.z * along + out.z * behind,
+    y: plateAt.y + up.y * along + out.y * behind,
+    z: plateAt.z + up.z * along + out.z * behind,
   });
   const upper = at(-(plate / 2 + bracket.below - pin.radius), sheet / 2 + bracket.out);
   const baseTop = DRAWER_TOP + base.h;
@@ -2584,7 +3198,7 @@ function monitorStand(): BoxPart[] {
     ...line.map((p) => ({ z: p.z + side.z * half, y: p.y + side.y * half })),
     ...line.reverse().map((p) => ({ z: p.z - side.z * half, y: p.y - side.y * half })),
   ];
-  return [
+  const foot: BoxPart[] = [
     {
       kind: "flat",
       name: "monitor-stand-base",
@@ -2614,9 +3228,12 @@ function monitorStand(): BoxPart[] {
       length: pin.w,
       position: { x: 0, y: lower.y, z: lower.z },
     },
+  ];
+  const upperParts: BoxPart[] = [
     {
       kind: "profile",
-      name: "monitor-stand-leg",
+      monitorKind: kind,
+      name: `${prefix}-leg`,
       material: "black",
       thickness: leg.w,
       outline,
@@ -2624,7 +3241,8 @@ function monitorStand(): BoxPart[] {
     },
     {
       kind: "cylinder",
-      name: "monitor-stand-hinge-upper",
+      monitorKind: kind,
+      name: `${prefix}-hinge-upper`,
       material: "charcoal",
       axis: "x",
       radius: pin.radius,
@@ -2632,20 +3250,23 @@ function monitorStand(): BoxPart[] {
       position: { x: 0, ...upper },
     },
     {
-      name: "monitor-stand-bracket",
+      monitorKind: kind,
+      name: `${prefix}-bracket`,
       material: "black",
       size: { w: bracket.w, h: bracket.below + bracket.over, d: sheet },
       position: { x: 0, ...bracketMid },
       tilt: t,
     },
     {
-      name: "monitor-stand-plate",
+      monitorKind: kind,
+      name: `${prefix}-plate`,
       material: "black",
       size: { w: plate, h: plate, d: sheet },
-      position: MONITOR_STAND_PLATE,
+      position: plateAt,
       tilt: t,
     },
   ];
+  return kind === "plain" ? [...foot, ...upperParts] : upperParts;
 }
 /** Centre of the customer display head. */
 const DISPLAY_HEAD: Vec3 = { x: DISPLAY.x, y: WALL_TOP + BOARD + DISPLAY.base.h + DISPLAY.head.lift, z: DISPLAY.z };
@@ -3239,6 +3860,20 @@ function displayOnLid(): BoxPart[] {
       rounding: base.rounding,
       position: { x: DISPLAY.x, y: LID_TOP + base.h / 2, z: baseZ },
     },
+    // (the wedge at the foot of its customer side, under the badge and as wide)
+    {
+      kind: "profile",
+      name: "display-toe",
+      material: "black",
+      thickness: label.w,
+      outline: [
+        { z: 0, y: 0 },
+        { z: 0, y: base.toe.h },
+        { z: -base.toe.out, y: base.toe.nose },
+        { z: -base.toe.out, y: 0 },
+      ],
+      position: { x: DISPLAY.x, y: LID_TOP, z: baseZ - base.d / 2 },
+    },
     {
       kind: "profile",
       name: "display-neck",
@@ -3340,8 +3975,8 @@ const ROOM_LENGTH = 18.5;
  */
 const STOW_SLEEVE_GAP = 2 * CABLE_SLEEVE_RADIUS + STOW_PLAY;
 /**
- * The Intel NUC 11 Essential (NUC11ATK), measured and from the photos of all
- * its sides in `scratch/3D-Ansicht/PC` (cm), as it lies: `w` wide, `h` high,
+ * The Intel NUC 11 Essential (NUC11ATK), measured and from photos of all
+ * its sides (cm), as it lies: `w` wide, `h` high,
  * `d` deep. Its housing is a hollow shell with walls `wall` thick and rounded
  * upright edges (`corner`, drawn in `arcSteps`); on it the `lid`, `h` thick,
  * over a narrow `seam` (`h` high, set `in`); inside, the `board` (`h` thick,
@@ -3796,37 +4431,84 @@ interface NucPlace {
 }
 
 /**
- * The Swissbit TSE (the fiscal security module, photo of the product): a
- * small USB stick all of metal, `w` wide, `l` long (as measured) and `h`
- * thick, the corners of its outer end cut off by `corner`. Its `plug` end
- * goes `l` into the socket (as measured: 1.5 cm stand out); it is as wide and
- * as thick as the rest, but hollow like any USB plug: a metal `shell` round
- * it, in one half of it the black `tongue` with the contacts (`h` thick, `in`
- * from the shell's sides, `short` of its end) - the socket's own tongue goes
- * into the other half (the stick sits `off` the socket's middle towards it).
- * Near its outer end a `slot` for a
- * lanyard (`w` x `h`, `fromEnd`); in the slot, on its edge towards the plug
- * and looking out of the stick's end, a long narrow green `led` (`w` long,
- * `h` across the stick's thickness, drawn `print` thick) that flashes every
- * few seconds while the stick is plugged in. On its face the `label` lasered into the
- * metal (`w` x `l`, `fromEnd`, drawn `print` thick): "swissbit", a data
- * matrix code, "TSE-TR03153". A click (with the lid open) pulls it out and
- * lays it on the plain wooden shelf beside the PC, in the corner at the back
- * wall (`out`: lifted until its plug is `clear` of the socket, laid `fromPc`
- * and `fromBack`; three `steps`).
+ * The Swissbit TSE (the fiscal security module; photos of the real one from
+ * all sides): a small USB stick in a metal sleeve, `w` wide, `l` long (as
+ * measured) and `h` thick. Seen from its front, the outer end's left corner
+ * is nearly `square`, its right one `round` (its front faces the PC's back) (`corners`, drawn in `arcSteps`).
+ * Its `plug` end goes `l` into the socket (as measured: 1.5 cm stand out); it
+ * is as wide and as thick as the rest, but hollow like any USB plug: a metal
+ * `shell` round it, in one half of it the blue `tongue` with the contacts
+ * (`h` thick, `in` from the shell's sides, `short` of its end) - the socket's
+ * own tongue goes into the other half (the stick sits `off` the socket's
+ * middle towards it). Near its outer end a `slot` for a lanyard (`h` high,
+ * `fromEnd`), not even either: it ends `fromSquare` before the side of the
+ * square corner with nearly `square` corners of its own, and `fromRound`
+ * before the other side with a `round` end. In the slot, on its edge towards
+ * the plug and looking out of the stick's end, a long narrow green `led` (`w`
+ * long, `h` across the stick's thickness) that is lit while the stick
+ * is plugged in and the till has power. Lasered into the metal (drawn `print`
+ * thick): on its `front` a shield with "SECURED BY" and "swissbit", on its
+ * `back` "swissbit", a data matrix code and the lines of type, on the edge
+ * left of its front the `side` marks (each `w` x `l`, `fromEnd`). A click
+ * (with the lid open) pulls it out and lays it on the plain wooden shelf
+ * beside the PC, in the corner at the back wall (`out`: lifted until its plug
+ * is `clear` of the socket, laid `fromPc` and `fromBack`; three `steps`).
  */
 const TSE_STICK = {
   w: 1.22,
   l: 2.4,
   h: 0.45,
-  corner: 0.12,
+  corners: { square: 0.05, round: 0.25 },
+  arcSteps: 5,
   rounding: 0.04,
   plug: { l: 0.9, shell: 0.03, off: 0.025, tongue: { h: 0.17, in: 0.03, short: 0.05 } },
-  slot: { w: 0.85, h: 0.28, fromEnd: 0.15 },
-  led: { w: 0.5, h: 0.2, print: 0.01 },
-  label: { w: 0.76, l: 0.95, fromEnd: 0.5, print: 0.01 },
+  slot: { h: 0.32, fromEnd: 0.13, fromSquare: 0.1, fromRound: 0.19, square: 0.04, round: 0.13 },
+  led: { w: 0.5, h: 0.2 },
+  print: 0.01,
+  front: { w: 0.9, l: 0.95, fromEnd: 0.66 },
+  back: { w: 0.9, l: 1.55, fromEnd: 0.66 },
+  side: { w: 0.36, l: 1.7, fromEnd: 0.45 },
   out: { clear: 1, fromPc: 0.3, fromBack: 0.4, steps: 3 },
 };
+
+/**
+ * A rectangle whose four corners are each rounded by a radius of its own.
+ *
+ * @param min - its lower left corner
+ * @param min.a - across
+ * @param min.b - up
+ * @param max - its upper right corner
+ * @param max.a - across
+ * @param max.b - up
+ * @param radii - the corners' radii: lower left, lower right, upper right, upper left (0 for a sharp one)
+ * @param steps - how many steps each rounded corner is drawn in
+ * @returns its outline, anticlockwise from the lower left corner
+ */
+function unevenRounded(
+  min: { a: number; b: number },
+  max: { a: number; b: number },
+  radii: readonly number[],
+  steps: number,
+): { a: number; b: number }[] {
+  const quarter = Math.PI / 2;
+  // each corner's middle (its radius in from both sides) and the angle its arc starts at
+  const corners = [
+    { a: min.a, b: min.b, in: { a: 1, b: 1 }, from: 2 * quarter },
+    { a: max.a, b: min.b, in: { a: -1, b: 1 }, from: -quarter },
+    { a: max.a, b: max.b, in: { a: -1, b: -1 }, from: 0 },
+    { a: min.a, b: max.b, in: { a: 1, b: -1 }, from: quarter },
+  ];
+  return corners.flatMap((corner, i) => {
+    const r = radii[i];
+    const middle = { a: corner.a + corner.in.a * r, b: corner.b + corner.in.b * r };
+    return r > 0
+      ? Array.from({ length: steps + 1 }, (_, k) => {
+          const angle = corner.from + (k / steps) * quarter;
+          return { a: middle.a + r * Math.cos(angle), b: middle.b + r * Math.sin(angle) };
+        })
+      : [{ a: corner.a, b: corner.b }];
+  });
+}
 
 /**
  * The TSE stick plugged into one of a NUC's front USB sockets (see {@link TSE_STICK}).
@@ -3835,15 +4517,20 @@ const TSE_STICK = {
  * @param socket - the socket's middle on the front
  * @param socket.u - across the front
  * @param socket.v - up the front
- * @returns the stick's parts: "-tse", "-tse-plug", "-tse-tongue", "-tse-led", "-tse-label", all clickable and moving together
+ * @returns the stick's parts: "-tse", "-tse-plug", "-tse-tongue", "-tse-led", "-tse-front", "-tse-back", "-tse-side", all clickable and moving together
  */
 function tseStick(tools: NucTools, socket: { u: number; v: number }): BoxPart[] {
   const { half, box, plate, frame } = tools;
-  const { w, l, h, corner, rounding, plug, slot, led, label } = TSE_STICK;
+  const { w, l, h, corners, arcSteps, rounding, plug, slot, led, print, front, back, side } = TSE_STICK;
   const { tongue } = plug;
   const spot = { u: socket.u, v: socket.v + plug.off };
   // what stands out of the socket: half as long and half as wide
   const [along, across] = [(l - plug.l) / 2, w / 2];
+  // the stick's outer end; seen from its front (which looks along v) the square corner is at the left: towards -u
+  // (its front looks along -v)
+  const end = half.w + 2 * along;
+  const onFace = (points: { a: number; b: number }[]): Partial<NucSpot>[] => points.map((p) => ({ u: p.a, w: p.b }));
+  const slotTop = along - slot.fromEnd;
   return [
     plate(
       "-tse",
@@ -3851,39 +4538,61 @@ function tseStick(tools: NucTools, socket: { u: number; v: number }): BoxPart[] 
       "v",
       { ...spot, w: half.w + along },
       h,
+      onFace(
+        unevenRounded(
+          { a: -across, b: -along },
+          { a: across, b: along },
+          [0, 0, corners.round, corners.square],
+          arcSteps,
+        ),
+      ),
       [
-        { u: -across, w: -along },
-        { u: across, w: -along },
-        { u: across, w: along - corner },
-        { u: across - corner, w: along },
-        { u: corner - across, w: along },
-        { u: -across, w: along - corner },
+        onFace(
+          unevenRounded(
+            { a: slot.fromSquare - across, b: slotTop - slot.h },
+            { a: across - slot.fromRound, b: slotTop },
+            [slot.square, slot.round, slot.round, slot.square],
+            arcSteps,
+          ).reverse(),
+        ),
       ],
-      [frame("u", "w", slot.w, slot.h, { w: along - slot.fromEnd - slot.h / 2 }, true)],
       rounding,
     ),
     // its end in the socket: a hollow metal shell as wide and as thick as the rest
     plate("-tse-plug", "stainless", "w", { w: half.w - plug.l / 2 }, plug.l, frame("u", "v", w, h, spot), [
       frame("u", "v", w - 2 * plug.shell, h - 2 * plug.shell, spot, true),
     ]),
-    // (its tongue in the half away from the socket's tongue)
+    // (its blue tongue in the half away from the socket's tongue: under the stick's front)
     box(
       "-tse-tongue",
-      "black",
+      "usbBlue",
       { u: spot.u, v: spot.v - h / 2 + plug.shell + tongue.h / 2, w: half.w - (plug.l - tongue.short) / 2 },
       { u: w - 2 * (plug.shell + tongue.in), v: tongue.h, w: plug.l - tongue.short },
     ),
     box(
       "-tse-led",
       "tseLed",
-      { ...spot, w: half.w + 2 * along - slot.fromEnd - slot.h + led.print / 2 },
-      { u: led.w, v: led.h, w: led.print },
+      { ...spot, w: end - slot.fromEnd - slot.h + print / 2 },
+      { u: led.w, v: led.h, w: print },
+    ),
+    // the print on its front and its back (each reaching down over the plug's shell) and on one edge
+    box(
+      "-tse-front",
+      "tseFront",
+      { u: spot.u, v: spot.v - (h + print) / 2, w: end - front.fromEnd - front.l / 2 },
+      { u: front.w, v: print, w: front.l },
     ),
     box(
-      "-tse-label",
-      "tseLabel",
-      { u: spot.u, v: spot.v + (h + label.print) / 2, w: half.w + 2 * along - label.fromEnd - label.l / 2 },
-      { u: label.w, v: label.print, w: label.l },
+      "-tse-back",
+      "tseBack",
+      { u: spot.u, v: spot.v + (h + print) / 2, w: end - back.fromEnd - back.l / 2 },
+      { u: back.w, v: print, w: back.l },
+    ),
+    box(
+      "-tse-side",
+      "tseSide",
+      { u: spot.u - (w + print) / 2, v: spot.v, w: end - side.fromEnd - side.l / 2 },
+      { u: print, v: side.w, w: side.l },
     ),
   ].map((part): BoxPart => ({ ...part, movesWithTse: true, toggles: { device: "tse", needs: "lid" } }));
 }
@@ -4631,6 +5340,7 @@ function boxInterior(): BoxPart[] {
     ...innerFrontBoard(),
     {
       kind: "flat",
+      monitorKind: "plain",
       name: "inner-shelf",
       // plain spruce, not painted like the box; its grain runs along it
       material: "spruce",
@@ -4660,7 +5370,8 @@ function boxInterior(): BoxPart[] {
       size: { w: BOARD, h: dividerH, d: depth },
       position: { x: divider.x, y: INNER_FLOOR_TOP + dividerH / 2, z: INNER_BACK + depth / 2 },
     },
-    ...miniPc(pcX),
+    // (with the monitor that has the PC built in there is no mini PC: the shelf runs on to the side wall instead)
+    ...miniPc(pcX).map((part): BoxPart => ({ ...part, monitorKind: "plain" })),
   ];
 }
 
@@ -6228,6 +6939,8 @@ const PARTS: BoxPart[] = [
   },
   {
     name: "monitor",
+    monitorKind: "plain",
+    toggles: { device: "panelPc" },
     material: "black",
     size: { w: MONITOR.w, h: MONITOR.h, d: MONITOR.d },
     position: MONITOR_CENTER,
@@ -6235,6 +6948,8 @@ const PARTS: BoxPart[] = [
   },
   {
     name: "monitor-back",
+    monitorKind: "plain",
+    toggles: { device: "panelPc" },
     material: "black",
     size: { w: MONITOR_BACK.w, h: MONITOR_BACK.h, d: MONITOR_BACK.d },
     position: alongNormal(MONITOR_CENTER, MONITOR.tilt, -(MONITOR.d / 2 + MONITOR_BACK.d / 2)),
@@ -6243,6 +6958,8 @@ const PARTS: BoxPart[] = [
   // The panel shows the app window on the Windows desktop with the taskbar (drawn by the 3D view)
   {
     name: "screen",
+    monitorKind: "plain",
+    toggles: { device: "panelPc" },
     material: "screen",
     size: { w: MONITOR_PANEL.w, h: MONITOR_PANEL.h, d: FACE_DEPTH },
     position: alongNormal(MONITOR_CENTER, MONITOR.tilt, MONITOR_SCREEN_OUT),
@@ -7860,6 +8577,552 @@ export const DEBUG_ROUTER_PARTS: readonly BoxPart[] = ((): BoxPart[] => {
   });
 })();
 
+/** Corners of an outline nearer than this (cm) count as one, when it is cut. */
+const OUTLINE_PART_GRAIN = 1e-6;
+
+/**
+ * The FRITZ!Box 7430 router (from photos of the real one from all sides;
+ * outer sizes from its data sheet: 226 x 160 x
+ * 47 mm), lying flat, its lamps to the front (cm). Seen from above it is `w`
+ * by `d` with corners `corner` round (`arcSteps`).
+ * - `top`: the silver shell, standing out over the housing all round: its
+ *   underside level, `from` over the floor; its upper side falls gently from
+ *   the `back` edge to its `crown` (heights over the floor), and from there -
+ *   the last `nose` before the front edge - it bulges down (in `steps`) to
+ *   an edge only `lip` thick, `tip` over the floor. That nose is one solid
+ *   piece down to the edge's height, with the housing's underside running
+ *   up to it from below: thin at the front edge, growing thicker to the back.
+ * - `red`: the red panel let into it (`w` wide, its middle `x` beside the
+ *   router's; from the front edge - over whose bulge it runs - `d` back;
+ *   `print` proud of the shell).
+ * - `fins`: the two silver fins on the shell, `x` beside the middle each,
+ *   `w` thick, their edges rounded by `rounding`: each rises from `from` to
+ *   its `peak` and falls to `to` (places from back to front, the peak's
+ *   height over the floor; `sink` into the shell).
+ * - `leds`: five slits for the lamps on the red panel at its front edge
+ *   (each `w` wide and `d` long, running down over the bulge, the first `x`
+ *   beside the middle, `pitch` apart), and `buttons`: the two round silver keys at the panel's back
+ *   edge (`r`, `h` proud, `z` behind the middle, at these `x`).
+ * - `logo`: the white lettering on the panel (`w` x `d`, at `x`/`z`).
+ * - `body`: the dark housing under the shell (`in` from its sides, `back`
+ *   from its back edge; its underside `from` over the floor, reaching
+ *   `under` behind the front edge there and rising from there to the front
+ *   edge's height, `nose` behind that edge - so nothing is open between
+ *   the bulge and the underside).
+ * - `flange` and `foot`: the housing's flat rim (`in` smaller than the shell
+ *   all round, `t` thick) and under it the plinth it stands on (`w` x `d`,
+ *   its middle `z` behind the router's, `lift` over the floor on four round
+ *   `pads`: `r`, `x`/`front`/`back` from the middle).
+ * - `sockets`: in the housing's back (`y` their middle over the floor, each
+ *   `print` thick): the grey DSL and the black phone socket (`line`), four
+ *   yellow network sockets (`lan`), each `w` x `h` at its `x`, and the round
+ *   power socket (`power`).
+ * - `names`: the lettering - beside each lamp its name, running back from
+ *   the slit (`leds`: the plate they are on `d` long, `margin` beside the
+ *   outer lamps, the names `gap` behind the slits), on the keys theirs
+ *   (`keys`: a plate `w` x `d` over both), under the sockets theirs
+ *   (`sockets`: a strip `h` high, `below` them, from `from` to `to`).
+ * - `vents`: dark slits - on the red panel (`top`: `rows` of `count`, each
+ *   `w` x `d`, the first at `x`/`z`, `pitch` and `row` apart), in the
+ *   housing's two sides (`side`: each `h` high and `d` wide, `pitch` apart,
+ *   their middle `y` over the floor; a run of `count` beginning `from` the
+ *   housing's back, on the `left` and the `right`), and under the plinth
+ *   (`bottom`: `groups` of `count` slits side by side, each `w` long, at
+ *   these `z`).
+ * - `usb` in the left side and the `phone` socket in the right one (each
+ *   `w` x `h`, its middle `fromBack` and `y` over the floor; the USB's
+ *   opening `in` smaller than its metal rim).
+ * - `label`: the type label under the plinth (`w` x `d`): the model's name
+ *   and the maker's mark only - none of the real one's numbers and keys.
+ */
+const FRITZBOX = {
+  w: 22.6,
+  d: 16,
+  corner: 2,
+  arcSteps: 8,
+  top: { from: 2.3, back: 2.8, crown: 2.65, nose: 2, tip: 1.4, lip: 0.05, steps: 8 },
+  red: { w: 18.3, x: -1.55, d: 12.4, print: 0.02 },
+  fins: { x: 9.2, w: 1.3, rounding: 0.5, from: -0.5, peak: { z: -6.5, y: 5 }, to: -7.8, sink: 0.1 },
+  leds: { w: 0.35, d: 2, x: -5.4, pitch: 1.93, count: 5, in: 0.05 },
+  buttons: { r: 0.75, h: 0.12, z: -4.5, at: [{ x: -5.7 }, { x: -3.6 }] },
+  logo: { w: 3.7, d: 0.65, x: 4.85, z: -1.7 },
+  body: { in: 0.6, back: 0.5, nose: 0.8, from: 0.9, under: 3.7 },
+  flange: { in: 0.4, t: 0.15 },
+  foot: {
+    w: 19,
+    d: 11.1,
+    z: -0.55,
+    lift: 0.1,
+    corner: 1.2,
+    pads: { r: 0.6, x: 9, front: 4.45, back: -5.55 },
+  },
+  sockets: {
+    y: 1.7,
+    print: 0.02,
+    w: 1.3,
+    h: 1.1,
+    line: [
+      { x: 6.95, material: "leverGrey" as const },
+      { x: 5.45, material: "black" as const },
+    ],
+    lan: [{ x: -1.95 }, { x: -3.35 }, { x: -4.7 }, { x: -6.1 }],
+    power: { x: -7.5, r: 0.4 },
+  },
+  names: {
+    leds: { d: 2.5, margin: 0.6, gap: 0.15 },
+    keys: { w: 3.7, d: 1.6 },
+    sockets: { h: 0.35, below: 0.1, from: -8.3, to: 7.8 },
+  },
+  vents: {
+    top: { x: -1.3, z: -2.9, w: 0.7, d: 0.1, count: 5, pitch: 1.625, rows: 4, row: 0.33 },
+    side: {
+      h: 0.8,
+      d: 0.12,
+      pitch: 0.38,
+      y: 1.6,
+      count: 8,
+      left: [{ from: 1.75 }, { from: 9.1 }],
+      right: [{ from: 6 }],
+    },
+    bottom: { w: 1.7, d: 0.12, count: 6, pitch: 0.356, groups: 7, group: 2.02, at: [{ z: -4.6 }, { z: 3.4 }] },
+  },
+  usb: { fromBack: 6.9, y: 1.6, w: 1.4, h: 0.6, in: 0.12 },
+  phone: { fromBack: 4.7, y: 1.6, w: 1.6, h: 1 },
+  label: { w: 5.6, d: 4.3 },
+};
+
+/** A plate of lettering on the FRITZ!Box: its size, and each name on it with the place it is written at. */
+export interface FritzNames {
+  /** The plate's width, as it is read (cm). */
+  w: number;
+  /** Its height. */
+  h: number;
+  /** Whether the names run up the plate (turned a quarter) instead of across. */
+  turned: boolean;
+  /** Whether each name is centred on its place instead of beginning there. */
+  centred: boolean;
+  /** The names: their lines, and their place from the plate's left and upper edge. */
+  names: { lines: string[]; x: number; y: number }[];
+}
+
+/**
+ * The lettering on the FRITZ!Box, for the 3D view to paint: the lamps' names
+ * on the red panel (running back from each slit), the two keys' names and
+ * the sockets' names under them (read from behind).
+ */
+export const FRITZBOX_NAMES: Record<"leds" | "keys" | "sockets", FritzNames> = ((): Record<
+  "leds" | "keys" | "sockets",
+  FritzNames
+> => {
+  const { leds, buttons, sockets, names } = FRITZBOX;
+  const strip = names.sockets;
+  const keysMiddle = (buttons.at[0].x + buttons.at[buttons.at.length - 1].x) / 2;
+  return {
+    leds: {
+      w: (leds.count - 1) * leds.pitch + 2 * names.leds.margin,
+      h: names.leds.d,
+      turned: true,
+      centred: false,
+      names: [["Power / DSL"], ["Fon"], ["DECT"], ["WLAN"], ["Info"]].map((lines, k) => ({
+        lines,
+        x: names.leds.margin + k * leds.pitch,
+        y: names.leds.d - names.leds.gap,
+      })),
+    },
+    keys: {
+      w: names.keys.w,
+      h: names.keys.d,
+      turned: true,
+      centred: true,
+      names: [["DECT"], ["WLAN", "WPS"]].map((lines, k) => ({
+        lines,
+        x: names.keys.w / 2 + buttons.at[k].x - keysMiddle,
+        y: names.keys.d / 2,
+      })),
+    },
+    // (read from behind: what is right seen from the front is left there)
+    sockets: {
+      w: strip.to - strip.from,
+      h: strip.h,
+      turned: false,
+      centred: true,
+      names: [
+        ...["DSL", "FON 1"].map((name, k) => ({ name, x: sockets.line[k].x })),
+        ...sockets.lan.map(({ x }, k) => ({ name: `LAN ${k + 1}`, x })),
+        { name: "Power", x: sockets.power.x },
+      ].map(({ name, x }) => ({ lines: [name], x: strip.to - x, y: strip.h / 2 })),
+    },
+  };
+})();
+
+/**
+ * The part of a convex outline (seen from above) that lies on one side of a line across it.
+ *
+ * @param outline - the outline
+ * @param z - where the line runs
+ * @param behind - keep what lies behind the line (smaller `z`) instead of what lies before it
+ * @returns that part's outline
+ */
+function outlinePart(outline: { x: number; z: number }[], z: number, behind: boolean): { x: number; z: number }[] {
+  const kept = (point: { z: number }): boolean => (behind ? point.z <= z : point.z >= z);
+  const cut = outline.flatMap((point, i) => {
+    const next = outline[(i + 1) % outline.length];
+    const crossing =
+      kept(point) === kept(next) ? [] : [{ x: point.x + ((next.x - point.x) * (z - point.z)) / (next.z - point.z), z }];
+    return [...(kept(point) ? [point] : []), ...crossing];
+  });
+  // (a corner lying on the line itself is not to be there twice)
+  return cut.filter((point, i) => {
+    const last = cut[(i + cut.length - 1) % cut.length];
+    return Math.hypot(point.x - last.x, point.z - last.z) > OUTLINE_PART_GRAIN;
+  });
+}
+
+/**
+ * The FRITZ!Box 7430 router lying flat, its lamps to the front.
+ *
+ * @param prefix - what its parts' names begin with
+ * @param at - its middle, on the floor
+ * @returns the parts
+ */
+function fritzBox(prefix: string, at: Vec3): BoxPart[] {
+  const { w, d, corner, arcSteps, top, red, fins, leds, buttons, logo, body, flange, foot, sockets } = FRITZBOX;
+  const { names, vents, usb, phone, label } = FRITZBOX;
+  // the shell's upper side falls gently to its crown: how far it is tilted, and its height `z` before the middle
+  const crownAt = d / 2 - top.nose;
+  const fall = (top.back - top.crown) / (d - top.nose);
+  const tilt = Math.atan(fall);
+  const [cos, sin] = [Math.cos(tilt), Math.sin(tilt)];
+  const height = (z: number): number => top.crown - (z - crownAt) * fall;
+  // (before the crown it bulges down to the front edge: a quarter of an oval)
+  const bulge = (z: number): number =>
+    top.tip + top.lip + (top.crown - top.tip - top.lip) * Math.sqrt(Math.max(0, 1 - ((z - crownAt) / top.nose) ** 2));
+  const topAt = (z: number): number => (z <= crownAt ? height(z) : bulge(Math.min(z, d / 2)));
+  // (the shell in two pieces: the thin one behind the crown, and before it the solid nose down to the front edge)
+  const topLine: SidePoint[] = [
+    { z: -d / 2, y: height(-d / 2) },
+    { z: crownAt, y: top.crown },
+  ];
+  const noseLine: SidePoint[] = Array.from({ length: top.steps + 1 }, (_, k) => {
+    const z = crownAt + top.nose * Math.sin((k / top.steps) * (Math.PI / 2));
+    return { z, y: topAt(z) };
+  });
+  const shellOutline = roundedRectangle(w, d, corner, arcSteps);
+  // a spot on the upper side behind the crown - `z` before the middle, `off` over it
+  const onTop = (x: number, z: number, off: number): Vec3 => ({
+    x: at.x + x,
+    y: at.y + height(z) + off * cos,
+    z: at.z + z + off * sin,
+  });
+  const back = at.z - d / 2 + body.back;
+  const redFrom = d / 2 - red.d;
+  const redOutline = roundedRectangle(red.w, red.d + red.print, corner, arcSteps).map((p) => ({
+    x: p.x,
+    z: p.z + redFrom + (red.d + red.print) / 2,
+  }));
+  const raised = (line: SidePoint[]): SidePoint[] => line.map((p) => ({ z: p.z, y: p.y + red.print }));
+  const flat = (
+    name: string,
+    material: BoxMaterial,
+    thickness: number,
+    outline: { x: number; z: number }[],
+    position: Vec3,
+    tilted = 0,
+  ): BoxPart => ({
+    kind: "flat",
+    name: `${prefix}-${name}`,
+    material,
+    thickness,
+    outline,
+    position,
+    tilt: tilted,
+  });
+  const round = (
+    name: string,
+    material: BoxMaterial,
+    axis: "y" | "z",
+    radius: number,
+    length: number,
+    position: Vec3,
+  ): BoxPart => ({
+    kind: "cylinder",
+    name: `${prefix}-${name}`,
+    material,
+    axis,
+    radius,
+    length,
+    position,
+  });
+  return [
+    {
+      kind: "relief",
+      name: `${prefix}-top`,
+      material: "routerSilver",
+      outline: outlinePart(shellOutline, crownAt, true),
+      top: topLine,
+      from: top.from,
+      position: at,
+    },
+    {
+      kind: "relief",
+      name: `${prefix}-nose`,
+      material: "routerSilver",
+      outline: outlinePart(shellOutline, crownAt, false),
+      top: noseLine,
+      from: top.tip,
+      position: at,
+    },
+    // (the red panel: the same shape, a little proud of the shell all round, so it also shows on the front edge)
+    {
+      kind: "relief",
+      name: `${prefix}-red`,
+      material: "fritzRed",
+      outline: outlinePart(redOutline, crownAt, true),
+      top: raised(topLine),
+      from: top.from - red.print,
+      position: { x: at.x + red.x, y: at.y, z: at.z },
+    },
+    {
+      kind: "relief",
+      name: `${prefix}-red-nose`,
+      material: "fritzRed",
+      outline: outlinePart(redOutline, crownAt, false),
+      top: [...raised(noseLine), { z: d / 2 + red.print, y: top.tip + top.lip + red.print }],
+      from: top.tip - red.print,
+      position: { x: at.x + red.x, y: at.y, z: at.z },
+    },
+    ...[-1, 1].map((side, k): BoxPart => ({
+      kind: "profile",
+      name: `${prefix}-fin-${k + 1}`,
+      material: "routerSilver",
+      thickness: fins.w,
+      rounding: fins.rounding,
+      outline: [
+        { z: fins.from, y: height(fins.from) - fins.sink },
+        { z: (fins.from + fins.peak.z) / 2, y: (height(fins.from) + fins.peak.y) / 2 + fins.sink },
+        { z: fins.peak.z, y: fins.peak.y },
+        { z: fins.to, y: (height(fins.to) + fins.peak.y) / 2 },
+        { z: fins.to, y: height(fins.to) - fins.sink },
+      ],
+      position: { x: at.x + side * fins.x, y: at.y, z: at.z },
+    })),
+    // (each lamp's slit runs down over the bulge: in short straight pieces lying on it)
+    ...Array.from({ length: leds.count * top.steps }, (_, n): BoxPart => {
+      const [k, piece] = [Math.floor(n / top.steps), n % top.steps];
+      const [from, to] = [piece, piece + 1].map((step) => d / 2 - leds.in - leds.d + (step / top.steps) * leds.d);
+      const drop = topAt(from) - topAt(to);
+      const slope = Math.atan2(drop, to - from);
+      return {
+        name: piece === 0 ? `${prefix}-led-${k + 1}` : `${prefix}-led-${k + 1}-piece-${piece + 1}`,
+        material: "charcoal",
+        size: { w: leds.w, h: red.print, d: Math.hypot(to - from, drop) },
+        position: {
+          x: at.x + leds.x + k * leds.pitch,
+          y: at.y + (topAt(from) + topAt(to)) / 2 + (red.print + red.print / 2) * Math.cos(slope),
+          z: at.z + (from + to) / 2 + (red.print + red.print / 2) * Math.sin(slope),
+        },
+        tilt: slope,
+      };
+    }),
+    ...buttons.at.map(({ x }, k) =>
+      round(`button-${k + 1}`, "routerSilver", "y", buttons.r, buttons.h, onTop(x, buttons.z, buttons.h / 2)),
+    ),
+    {
+      name: `${prefix}-logo`,
+      material: "fritzLogo",
+      // (a plate lying on its back, so its lettering shows upwards, its tops to the back)
+      size: { w: logo.w, h: logo.d, d: red.print },
+      position: onTop(logo.x, logo.z, red.print + red.print / 2),
+      tilt: tilt - Math.PI / 2,
+    },
+    // the dark housing under the shell, its underside rising to the front edge's height under the nose;
+    // its flat rim (ending where that rise begins) and the plinth on its pads
+    {
+      kind: "profile",
+      name: `${prefix}-body`,
+      material: "charcoal",
+      thickness: w - 2 * body.in,
+      outline: [
+        { z: d / 2 - body.nose, y: top.tip },
+        { z: crownAt, y: top.from },
+        { z: -d / 2 + body.back, y: top.from },
+        { z: -d / 2 + body.back, y: body.from },
+        { z: d / 2 - body.under, y: body.from },
+      ],
+      position: at,
+    },
+    flat(
+      "flange",
+      "charcoal",
+      flange.t,
+      outlinePart(roundedRectangle(w - 2 * flange.in, d - 2 * flange.in, corner, arcSteps), d / 2 - body.under, true),
+      { x: at.x, y: at.y + body.from - flange.t / 2, z: at.z },
+    ),
+    flat(
+      "foot",
+      "charcoal",
+      body.from - flange.t - foot.lift,
+      roundedRectangle(foot.w, foot.d, foot.corner, arcSteps),
+      {
+        x: at.x,
+        y: at.y + (body.from - flange.t + foot.lift) / 2,
+        z: at.z + foot.z,
+      },
+    ),
+    ...[-1, 1].flatMap((side, k) =>
+      [foot.pads.front, foot.pads.back].map((z, n) =>
+        round(`pad-${2 * k + n + 1}`, "rubber", "y", foot.pads.r, foot.lift, {
+          x: at.x + side * foot.pads.x,
+          y: at.y + foot.lift / 2,
+          z: at.z + z,
+        }),
+      ),
+    ),
+    // the sockets in its back
+    ...[...sockets.line, ...sockets.lan.map(({ x }) => ({ x, material: "portYellow" as const }))].map(
+      ({ x, material }, k): BoxPart => ({
+        name: `${prefix}-socket-${k + 1}`,
+        material,
+        size: { w: sockets.w, h: sockets.h, d: sockets.print },
+        position: { x: at.x + x, y: at.y + sockets.y, z: back - sockets.print / 2 },
+      }),
+    ),
+    round("power", "black", "z", sockets.power.r, sockets.print, {
+      x: at.x + sockets.power.x,
+      y: at.y + sockets.y,
+      z: back - sockets.print / 2,
+    }),
+    // the lettering: the lamps' names on the red panel and the keys' on the keys (plates lying on their backs,
+    // their tops to the back), the sockets' names under them
+    {
+      name: `${prefix}-led-names`,
+      material: "fritzLedNames",
+      size: { w: FRITZBOX_NAMES.leds.w, h: names.leds.d, d: red.print },
+      position: onTop(
+        leds.x + ((leds.count - 1) * leds.pitch) / 2,
+        d / 2 - leds.in - leds.d - names.leds.d / 2,
+        red.print + red.print / 2,
+      ),
+      tilt: tilt - Math.PI / 2,
+    },
+    {
+      name: `${prefix}-key-names`,
+      material: "fritzKeyNames",
+      size: { w: names.keys.w, h: names.keys.d, d: red.print },
+      position: onTop(
+        (buttons.at[0].x + buttons.at[buttons.at.length - 1].x) / 2,
+        buttons.z,
+        buttons.h + red.print / 2,
+      ),
+      tilt: tilt - Math.PI / 2,
+    },
+    {
+      name: `${prefix}-socket-names`,
+      material: "fritzSocketNames",
+      size: { w: names.sockets.to - names.sockets.from, h: names.sockets.h, d: sockets.print },
+      position: {
+        x: at.x + (names.sockets.from + names.sockets.to) / 2,
+        y: at.y + sockets.y - sockets.h / 2 - names.sockets.below - names.sockets.h / 2,
+        z: back - sockets.print / 2,
+      },
+    },
+    // the vents: slits on the red panel, in the housing's sides and under the plinth
+    ...Array.from({ length: vents.top.rows * vents.top.count }, (_, n): BoxPart => {
+      const [row, k] = [Math.floor(n / vents.top.count), n % vents.top.count];
+      return {
+        name: `${prefix}-vent-top-${n + 1}`,
+        material: "charcoal",
+        size: { w: vents.top.w, h: red.print, d: vents.top.d },
+        position: onTop(
+          vents.top.x + k * vents.top.pitch,
+          vents.top.z - row * vents.top.row,
+          red.print + red.print / 2,
+        ),
+        tilt,
+      };
+    }),
+    ...[
+      { side: -1, name: "left", runs: vents.side.left },
+      { side: 1, name: "right", runs: vents.side.right },
+    ].flatMap(({ side, name, runs }) =>
+      runs.flatMap(({ from }, run) =>
+        Array.from({ length: vents.side.count }, (_, k): BoxPart => ({
+          name: `${prefix}-vent-${name}-${run * vents.side.count + k + 1}`,
+          material: "black",
+          size: { w: sockets.print, h: vents.side.h, d: vents.side.d },
+          position: {
+            x: at.x + side * (w / 2 - body.in + sockets.print / 2),
+            y: at.y + vents.side.y,
+            z: back + from + k * vents.side.pitch,
+          },
+        })),
+      ),
+    ),
+    ...vents.bottom.at.flatMap(({ z }, block) =>
+      Array.from({ length: vents.bottom.groups * vents.bottom.count }, (_, n): BoxPart => {
+        const [group, k] = [Math.floor(n / vents.bottom.count), n % vents.bottom.count];
+        return {
+          name: `${prefix}-vent-bottom-${block * vents.bottom.groups * vents.bottom.count + n + 1}`,
+          material: "black",
+          size: { w: vents.bottom.w, h: sockets.print, d: vents.bottom.d },
+          position: {
+            x: at.x + (group - (vents.bottom.groups - 1) / 2) * vents.bottom.group,
+            y: at.y + foot.lift - sockets.print / 2,
+            z: at.z + z + (k - (vents.bottom.count - 1) / 2) * vents.bottom.pitch,
+          },
+        };
+      }),
+    ),
+    // the USB socket in the left side (a metal rim, dark inside) and the phone socket in the right one
+    {
+      name: `${prefix}-usb`,
+      material: "metal",
+      size: { w: sockets.print, h: usb.h, d: usb.w },
+      position: { x: at.x - (w / 2 - body.in + sockets.print / 2), y: at.y + usb.y, z: back + usb.fromBack },
+    },
+    {
+      name: `${prefix}-usb-opening`,
+      material: "black",
+      size: { w: sockets.print, h: usb.h - 2 * usb.in, d: usb.w - 2 * usb.in },
+      position: {
+        x: at.x - (w / 2 - body.in + sockets.print + sockets.print / 2),
+        y: at.y + usb.y,
+        z: back + usb.fromBack,
+      },
+    },
+    {
+      name: `${prefix}-phone`,
+      material: "black",
+      size: { w: sockets.print, h: phone.h, d: phone.w },
+      position: { x: at.x + (w / 2 - body.in + sockets.print / 2), y: at.y + phone.y, z: back + phone.fromBack },
+    },
+    // (the type label under the plinth: a plate lying face down, its top to the front)
+    {
+      name: `${prefix}-label`,
+      material: "fritzLabel",
+      size: { w: label.w, h: label.d, d: sockets.print },
+      position: { x: at.x, y: at.y + foot.lift - sockets.print / 2, z: at.z + foot.z },
+      tilt: Math.PI / 2,
+    },
+  ];
+}
+
+/** How far behind the router standing alone the FRITZ!Box lies to be looked at (cm). */
+const DEBUG_FRITZBOX_GAP = 6;
+
+/**
+ * A FRITZ!Box 7430 lying behind the Speedport that stands alone, to be looked
+ * at from all sides. Only the 3D view's debug tools show it (local builds).
+ */
+export const DEBUG_FRITZBOX_PARTS: readonly BoxPart[] = ((): BoxPart[] => {
+  const router = modelBounds(DEBUG_ROUTER_PARTS);
+  return fritzBox("debug-fritzbox", {
+    x: (router.min.x + router.max.x) / 2,
+    y: 0,
+    z: router.min.z - DEBUG_FRITZBOX_GAP - FRITZBOX.d / 2,
+  });
+})();
+
 /** The hinge of the kitchen printer's paper cover (side view): the cash printer's {@link COVER_HINGE}, moved with it. */
 export const KITCHEN_COVER_HINGE: SidePoint = (() => {
   const [first] = PRINTER_ONLY;
@@ -8427,3 +9690,454 @@ export function modelBounds(parts: readonly BoxPart[]): Bounds {
     },
   };
 }
+
+/**
+ * A Google Pixel 10a smartphone in a black rubber case (from photos of the real one from all
+ * sides; cm), lying on the ground beside the cash box, its screen up and its
+ * top to the back.
+ * - `gap`: how far right of the box it lies, `z` its middle before the box's.
+ * - `w` x `d`, `h` thick with its case; its corners `corner` round
+ *   (`arcSteps`), the case's edges rounded by `rounding`; it lies `print`
+ *   over the ground, on its camera's glass.
+ * - `rim`: the case's edge round the screen (`w` wide, `h` proud of the
+ *   glass); the `glass` is `t` thick, the camera's hole in it `r` round, its
+ *   middle `in` from the screen's upper edge.
+ * - `keys`: in the right side (`h` high, `out` proud, their middle `y` over
+ *   the ground): the power key and under it the volume rocker (each `d` long,
+ *   its middle `from` the phone's top).
+ * - `ports`: in the lower end (`y` over the ground, `print` proud): the USB
+ *   socket (`usb`: `w` x `h`) and a slot on either side of it (`slot`: `w` x
+ *   `h`, `x` beside the middle).
+ * - `camera`: underneath, the glass bar with the two lenses (`w` x `d`, its
+ *   middle `x` beside the phone's and `in` from its top; the lenses `r` round
+ *   and `pitch` apart) and beside it the flash (`flash`: `r`, `x`).
+ */
+const SMARTPHONE = {
+  gap: 4,
+  z: 21.5,
+  w: 7.7,
+  d: 15.7,
+  h: 1.15,
+  corner: 1.4,
+  arcSteps: 8,
+  rounding: 0.3,
+  print: 0.02,
+  rim: { w: 0.3, h: 0.08 },
+  glass: { t: 0.04, hole: { r: 0.2, in: 0.8 } },
+  keys: {
+    h: 0.3,
+    out: 0.06,
+    y: 0.6,
+    at: [
+      { from: 5, d: 1.3 },
+      { from: 7.3, d: 2.2 },
+    ],
+  },
+  ports: { y: 0.55, print: 0.02, usb: { w: 1, h: 0.35 }, slot: { w: 1.3, h: 0.2, x: 1.9 } },
+  camera: { w: 4.2, d: 1.8, x: 0.9, in: 2.6, lens: { r: 0.42, pitch: 1.2 }, flash: { r: 0.35, x: -2 } },
+};
+
+/**
+ * The smartphone lying beside the cash box. Only the 3D view's debug tools
+ * show it (local builds).
+ */
+export const SMARTPHONE_PARTS: readonly BoxPart[] = ((): BoxPart[] => {
+  const { gap, z, w, d, h, corner, arcSteps, rounding, print, rim, glass, keys, ports, camera } = SMARTPHONE;
+  const x = BOX_OUTLINE.halfWidth + gap + w / 2;
+  const top = z - d / 2;
+  const body = h - rim.h;
+  const screen = roundedRectangle(w - 2 * rim.w, d - 2 * rim.w, corner - rim.w, arcSteps);
+  const cameraZ = top + camera.in;
+  return [
+    {
+      kind: "flat",
+      name: "smartphone-case",
+      material: "rubber",
+      thickness: body - print,
+      outline: roundedRectangle(w, d, corner, arcSteps),
+      rounding,
+      position: { x, y: print + (body - print) / 2, z },
+    },
+    // (the case's edge stands a little proud all round the glass)
+    {
+      kind: "flat",
+      name: "smartphone-rim",
+      material: "rubber",
+      thickness: rim.h,
+      outline: roundedRectangle(w, d, corner, arcSteps),
+      holes: [screen],
+      position: { x, y: body + rim.h / 2, z },
+    },
+    {
+      kind: "flat",
+      name: "smartphone-glass",
+      material: "phoneGlass",
+      thickness: glass.t,
+      outline: screen,
+      position: { x, y: body + glass.t / 2, z },
+    },
+    {
+      kind: "cylinder",
+      name: "smartphone-front-camera",
+      material: "charcoal",
+      axis: "y",
+      radius: glass.hole.r,
+      length: print,
+      position: { x, y: body + glass.t + print / 2, z: top + rim.w + glass.hole.in },
+    },
+    ...keys.at.map((key, k): BoxPart => ({
+      name: `smartphone-key-${k + 1}`,
+      material: "black",
+      size: { w: keys.out, h: keys.h, d: key.d },
+      position: { x: x + w / 2 + keys.out / 2, y: keys.y, z: top + key.from },
+    })),
+    {
+      name: "smartphone-usb",
+      material: "black",
+      size: { w: ports.usb.w, h: ports.usb.h, d: ports.print },
+      position: { x, y: ports.y, z: z + d / 2 + ports.print / 2 },
+    },
+    ...[-1, 1].map((side, k): BoxPart => ({
+      name: `smartphone-slot-${k + 1}`,
+      material: "black",
+      size: { w: ports.slot.w, h: ports.slot.h, d: ports.print },
+      position: { x: x + side * ports.slot.x, y: ports.y, z: z + d / 2 + ports.print / 2 },
+    })),
+    // underneath: the camera's glass bar with its two lenses, and the flash
+    {
+      kind: "flat",
+      name: "smartphone-camera",
+      material: "phoneGlass",
+      thickness: print / 2,
+      outline: roundedRectangle(camera.w, camera.d, camera.d / 2, arcSteps),
+      position: { x: x + camera.x, y: print - print / 2 / 2, z: cameraZ },
+    },
+    ...[-1, 1].map((side, k): BoxPart => ({
+      kind: "cylinder",
+      name: `smartphone-lens-${k + 1}`,
+      material: "chrome",
+      axis: "y",
+      radius: camera.lens.r,
+      length: print / 2,
+      position: { x: x + camera.x + (side * camera.lens.pitch) / 2, y: print / 2 / 2, z: cameraZ },
+    })),
+    {
+      kind: "cylinder",
+      name: "smartphone-flash",
+      material: "paper",
+      axis: "y",
+      radius: camera.flash.r,
+      length: print,
+      position: { x: x + camera.flash.x, y: print / 2, z: cameraZ },
+    },
+  ];
+})();
+
+/**
+ * An NFC wristband the waiters sign in with (measured, and from photos of the
+ * real one; cm): a black silicone band, closed to a round ring and standing
+ * on its edge on the ground beside the smartphone, its pad with the chip to
+ * the front.
+ * - `gap`: how far right of the smartphone it stands.
+ * - `length`: the band laid out, without the loop on its end; `t` thick and
+ *   `h` wide where it is thin. The ring is drawn in `steps` pieces.
+ * - `pad`: the part with the chip, in the ring's front: there the band is
+ *   `out` thicker and `h` wide, to `half` on either side of its middle (along
+ *   the ring); from there it thins and narrows gently over `taper`.
+ * - `mark`: the green lines on the pad, each a thin cord (`r`) lying in the
+ *   band: a long six-sided `frame` (`half` long to either side, `h` high to
+ *   either side of the band's middle, slanting in over `slant` at its ends;
+ *   each side drawn in `pieces`) and two `bows` beside each of its ends
+ *   (each `h` high to either side, bent out by `belly`, at these places
+ *   along the ring).
+ * - `stud`: the metal stud (`r`, `out` proud) `fromEnd` of the band's one
+ *   end; `holes`: `count` holes (`r`) in its other end, the `first` this far
+ *   from that end, `pitch` apart. It is closed in the hole `used` (counted
+ *   from 0 at the end), at the ring's back: so the ring is as long round as
+ *   the band from the stud to that hole. The end with the holes lies over
+ *   the other one from `lap` before the stud; on it the `loop` the band runs
+ *   through (`d` long, `h` high, standing `out` off the band on both sides).
+ */
+const WRISTBAND = {
+  gap: 2.5,
+  length: 23.5,
+  steps: 96,
+  t: 0.3,
+  h: 1.4,
+  pad: { out: 0.4, h: 1.9, half: 2, taper: 2 },
+  mark: {
+    r: 0.04,
+    frame: { half: 1.75, h: 0.65, slant: 0.9, pieces: 4 },
+    bows: { h: 0.45, belly: 0.22, at: [{ along: 2.05 }, { along: 2.45 }] },
+  },
+  stud: { r: 0.45, out: 0.08, fromEnd: 0.8 },
+  holes: { r: 0.12, pitch: 0.8, count: 8, first: 1, used: 3, print: 0.01 },
+  lap: 0.4,
+  lapSteps: 12,
+  loop: { d: 1.1, h: 1.9, out: 0.12 },
+};
+
+/**
+ * The NFC wristband standing beside the smartphone. Only the 3D view's debug
+ * tools show it (local builds).
+ */
+export const WRISTBAND_PARTS: readonly BoxPart[] = ((): BoxPart[] => {
+  const { gap, length, steps, t, h, pad, mark, stud, holes, lap, lapSteps, loop } = WRISTBAND;
+  // closed in one of its holes, the ring is as long round (in the band's middle) as the band from stud to hole
+  const toEnd = holes.first + holes.used * holes.pitch;
+  const round = length - stud.fromEnd - toEnd;
+  const r = round / (2 * Math.PI) + t / 2;
+  const phone = modelBounds(SMARTPHONE_PARTS);
+  const x = phone.max.x + gap + r + t + loop.out;
+  const z = (phone.min.z + phone.max.z) / 2;
+  const middle = pad.h / 2;
+  const back = Math.PI * r;
+  // how much of the pad is left, `along` the ring from its front's middle: all of it, then less and less
+  const share = (along: number): number => {
+    const s = Math.min(1, Math.max(0, (Math.abs(along) - pad.half) / pad.taper));
+    return 1 - s * s * (1 + 2 - 2 * s);
+  };
+  // a point of the ring seen from above: `along` it from its front's middle, `off` its outside
+  const spot = (along: number, off: number): { x: number; z: number } => {
+    const reach = r + pad.out * share(along) + off;
+    return { x: reach * Math.sin(along / r), z: reach * Math.cos(along / r) };
+  };
+  // a piece of a band round the ring: from one place along it to another, from its inner side there (off the
+  // ring's outside) to its outer one
+  const piece = (
+    name: string,
+    along: { from: number; to: number },
+    inner: { from: number; to: number },
+    outer: number,
+    high: number,
+  ): BoxPart => ({
+    kind: "flat",
+    name: `wristband-${name}`,
+    material: "rubber",
+    thickness: high,
+    outline: [spot(along.from, outer), spot(along.to, outer), spot(along.to, inner.to), spot(along.from, inner.from)],
+    position: { x, y: middle, z },
+  });
+  // (the band's inside stays round: there it is as thick as its bulge and its own thickness together)
+  const inside = (along: number): number => -t - pad.out * share(along);
+  // a green cord on the band's outside: through these places (along the ring, and up from the band's middle)
+  const cord = (name: string, line: { along: number; up: number }[]): BoxPart => ({
+    kind: "tube",
+    name: `wristband-${name}`,
+    material: "wristbandMark",
+    radius: mark.r,
+    points: line.map(({ along, up }) => ({ ...spot(along, 0), y: up })),
+    position: { x, y: middle, z },
+  });
+  const { frame, bows } = mark;
+  const corners = [
+    { along: 0, up: frame.h },
+    { along: frame.half - frame.slant, up: frame.h },
+    { along: frame.half, up: 0 },
+    { along: frame.half - frame.slant, up: -frame.h },
+    { along: -(frame.half - frame.slant), up: -frame.h },
+    { along: -frame.half, up: 0 },
+    { along: -(frame.half - frame.slant), up: frame.h },
+    { along: 0, up: frame.h },
+  ];
+  const framed = corners.slice(1).flatMap((to, k) =>
+    Array.from({ length: frame.pieces }, (_, i) => ({
+      along: corners[k].along + ((to.along - corners[k].along) * (i + 1)) / frame.pieces,
+      up: corners[k].up + ((to.up - corners[k].up) * (i + 1)) / frame.pieces,
+    })),
+  );
+  // something round on the band at its back: `past` the stud along the ring, lying `off` the ring's outside
+  const dot = (
+    name: string,
+    material: BoxMaterial,
+    past: number,
+    off: number,
+    radius: number,
+    out: number,
+  ): BoxPart => {
+    const at = spot(back + past, off + out / 2);
+    return {
+      kind: "cylinder",
+      name: `wristband-${name}`,
+      material,
+      axis: "z",
+      radius,
+      length: out,
+      position: { x: x + at.x, y: middle, z: z + at.z },
+    };
+  };
+  return [
+    // the ring, in short pieces: each as thick and as wide as the band is there
+    ...Array.from({ length: steps }, (_, k): BoxPart => {
+      const [from, to] = [k, k + 1].map((step) => -back + (step / steps) * 2 * back);
+      const wide = h + (pad.h - h) * share((from + to) / 2);
+      return piece(`band-${k + 1}`, { from, to }, { from: inside(from), to: inside(to) }, 0, wide);
+    }),
+    cord("frame", [corners[0], ...framed]),
+    ...[-1, 1].flatMap((side) =>
+      bows.at.map(({ along }, k) =>
+        cord(`bow-${side < 0 ? "left" : "right"}-${k + 1}`, [
+          { along: side * along, up: bows.h },
+          { along: side * (along + bows.belly), up: 0 },
+          { along: side * along, up: -bows.h },
+        ]),
+      ),
+    ),
+    // at the back the end with the holes lies over the other end, as far as that end reaches past the stud
+    ...Array.from({ length: lapSteps }, (_, k): BoxPart => {
+      const [from, to] = [k, k + 1].map((step) => back - lap + (step / lapSteps) * (lap + toEnd));
+      return piece(`strap-${k + 1}`, { from, to }, { from: 0, to: 0 }, t, h);
+    }),
+    // (the loop on its end, round the band under it)
+    piece(
+      "loop",
+      { from: back + toEnd, to: back + toEnd + loop.d },
+      { from: -t - loop.out, to: -t - loop.out },
+      t + loop.out,
+      loop.h,
+    ),
+    dot("stud", "chrome", 0, t, stud.r, stud.out),
+    // the holes: those towards the band's end on the strap, the others in the band itself
+    ...Array.from({ length: holes.count }, (_, k): BoxPart => {
+      const past = (holes.used - k) * holes.pitch;
+      return dot(`hole-${k + 1}`, "charcoal", past, past > 0 ? t : 0, holes.r, holes.print);
+    }).filter((_, k) => k !== holes.used),
+  ];
+})();
+
+/**
+ * A touch monitor with the PC built in (exone panel PC 15.6"; from photos of
+ * the real one, cm), which the box can have instead of the plain monitor and
+ * the mini PC: an aluminium frame `w` x `h`, `d` thick, its corners `corner`
+ * round, lying in the slope with its upper edge flush with the lid's
+ * underside, its front `recess` behind the slope's face (flush with it).
+ * - `glass`: the black glass over its whole front (`in` from the frame's
+ *   edge, `t` thick); the picture is as large as the plain monitor's, its
+ *   middle `screen.up` over the frame's; under it the maker's `logo` (`w` x
+ *   `h`, its middle `fromBottom` over the frame's lower edge, `print` thick).
+ * - `back`: the black housing behind the frame with the PC in it, `d` deep
+ *   and `in` smaller than the frame all round; its sides and its top slant in
+ *   towards its back (by `slope.side` and `slope.top`), its underside - with
+ *   the sockets - stands square.
+ */
+const PANEL_PC = {
+  w: 39.5,
+  h: 24.4,
+  d: 1.6,
+  corner: 1.2,
+  recess: 0,
+  glass: { in: 0.1, t: 0.05 },
+  screen: { up: 0 },
+  logo: { w: 4.6, h: 0.9, fromBottom: 1.2, print: 0.01 },
+  back: { d: 4.1, in: 1.6, slope: { side: 4.6, top: 0 } },
+};
+
+/**
+ * The monitor with the PC built in, its stand's upper parts, and the shelf
+ * running on to the side wall where the mini PC stands otherwise. Only the
+ * 3D view's debug tools show it (local builds): a click on the monitor swaps
+ * the two.
+ */
+export const PANEL_PC_PARTS: readonly BoxPart[] = ((): BoxPart[] => {
+  const { w, h, d, corner, recess, glass, screen, logo, back } = PANEL_PC;
+  const tilt = MONITOR.tilt;
+  // its front `recess` behind the slope's face, its upper edge flush with the lid's underside at the slope's top
+  const out = -(recess + d / 2);
+  const along = (WALL_TOP - SLOPE_FOOT.y) / Math.SQRT1_2 - h / 2 + recess;
+  const centre: Vec3 = {
+    x: 0,
+    y: SLOPE_FOOT.y + (along + out) * Math.SQRT1_2,
+    z: SLOPE_FOOT.z + (out - along) * Math.SQRT1_2,
+  };
+  // a spot on it: `u` across, `v` up along it from its middle, `n` out of its front
+  const at = (u: number, v: number, n: number): Vec3 => {
+    const lifted = alongNormal(centre, tilt, n);
+    return { x: lifted.x + u, y: lifted.y + v * Math.cos(tilt), z: lifted.z + v * Math.sin(tilt) };
+  };
+  const front = d / 2 + glass.t;
+  // the housing: its outline on the frame's back, and its smaller back
+  const near = { half: w / 2 - back.in, top: h / 2 - back.in, low: -h / 2 + back.in, n: -d / 2 };
+  const far = { half: near.half - back.slope.side, top: near.top - back.slope.top, low: near.low, n: -d / 2 - back.d };
+  /** A corner of the housing, seen from its front. */
+  type Corner = "lowLeft" | "lowRight" | "topRight" | "topLeft";
+  const corners = (face: typeof near): Record<Corner, Vec3> => ({
+    lowLeft: at(-face.half, face.low, face.n),
+    lowRight: at(face.half, face.low, face.n),
+    topRight: at(face.half, face.top, face.n),
+    topLeft: at(-face.half, face.top, face.n),
+  });
+  const [nearCorners, farCorners] = [corners(near), corners(far)];
+  const wall = (name: string, a: Corner, b: Corner): BoxPart => ({
+    kind: "quad",
+    name: `panel-pc-back-${name}`,
+    material: "black",
+    points: [nearCorners[a], nearCorners[b], farCorners[b], farCorners[a]],
+    position: { x: 0, y: 0, z: 0 },
+  });
+  const leftInside = -SIDE_X + BOARD / 2;
+  const depth = INNER_FRONT_WALL - INNER_BACK;
+  const shelfTo = INTERIOR.divider.x + BOARD / 2 - SHELF_EDGE.w + BOARD_ROUNDING.radius;
+  const device: BoxPart[] = [
+    {
+      kind: "roundedPlate",
+      name: "panel-pc-frame",
+      material: "routerSilver",
+      size: { w, h, d },
+      radius: corner,
+      position: centre,
+      tilt,
+    },
+    {
+      kind: "roundedPlate",
+      name: "panel-pc-glass",
+      material: "phoneGlass",
+      size: { w: w - 2 * glass.in, h: h - 2 * glass.in, d: glass.t },
+      radius: corner - glass.in,
+      position: at(0, 0, d / 2 + glass.t / 2),
+      tilt,
+    },
+    // (the same app window as on the plain monitor)
+    {
+      name: "panel-pc-screen",
+      material: "screen",
+      size: { w: MONITOR_PANEL.w, h: MONITOR_PANEL.h, d: FACE_DEPTH },
+      position: at(0, screen.up, front + SCREEN_PROUD - FACE_DEPTH / 2),
+      tilt,
+    },
+    {
+      name: "panel-pc-logo",
+      material: "exoneLogo",
+      size: { w: logo.w, h: logo.h, d: logo.print },
+      position: at(0, -h / 2 + logo.fromBottom, front + logo.print / 2),
+      tilt,
+    },
+    wall("under", "lowLeft", "lowRight"),
+    wall("right", "lowRight", "topRight"),
+    wall("top", "topRight", "topLeft"),
+    wall("left", "topLeft", "lowLeft"),
+    {
+      kind: "quad",
+      name: "panel-pc-back",
+      material: "black",
+      points: [farCorners.lowLeft, farCorners.lowRight, farCorners.topRight, farCorners.topLeft],
+      position: { x: 0, y: 0, z: 0 },
+    },
+  ];
+  return [
+    ...device.map((part): BoxPart => ({ ...part, monitorKind: "panelPc", toggles: { device: "panelPc" } })),
+    // its stand's arm, bracket and plate: the plate on the middle of the housing's back
+    ...monitorStand(at(0, (far.top + far.low) / 2, far.n - MONITOR_STAND.sheet / 2), "panel-pc-stand", "panelPc"),
+    // no mini PC: the shelf of plain spruce runs on to the side wall
+    {
+      kind: "flat",
+      name: "panel-pc-shelf",
+      monitorKind: "panelPc",
+      material: "spruce",
+      grain: "x",
+      thickness: BOARD,
+      sharesGrain: true,
+      outline: shelfOutline(leftInside, shelfTo, depth),
+      position: { x: leftInside, y: INNER_SHELF_TOP - BOARD / 2, z: INNER_BACK },
+    },
+  ];
+})();

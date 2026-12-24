@@ -8,10 +8,14 @@
 /** The devices an info card is shown for. */
 export const INFO_DEVICES = [
   "monitor",
+  "panelPc",
   "customerDisplay",
   "printer",
   "nfcReader",
   "cardTerminal",
+  "printerTerminal",
+  "smartphone",
+  "wristband",
   "pc",
   "tse",
   "drawer",
@@ -25,10 +29,14 @@ export type InfoDevice = (typeof INFO_DEVICES)[number];
 /** The parts' names each device is made of (keys and loose cables are no part of a device). */
 const PARTS_OF: Record<InfoDevice, RegExp> = {
   monitor: /^(monitor|screen)(-|$)/,
+  panelPc: /^panel-pc-(?!shelf)/,
   customerDisplay: /^display-(?!cable)/,
   printer: /^printer-(rail|skin|lever|feed|led|icon|body|cover|foot|paper|power|epson)(-|$)/,
   nfcReader: /^nfc-(?!cable)/,
   cardTerminal: /^sumup-(?!cable)/,
+  printerTerminal: /^solo-printer-(?!cable)/,
+  smartphone: /^smartphone-/,
+  wristband: /^wristband-/,
   pc: /^mini-pc(-(?!tse)|$)/,
   tse: /^mini-pc-tse(-|$)/,
   drawer: /^drawer(-(?!key)|$)/,

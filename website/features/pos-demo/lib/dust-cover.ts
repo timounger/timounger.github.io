@@ -34,16 +34,19 @@ import {
  * - `rib`: the seams' ribs round its two side panels (`w` wide, `proud`,
  *   reaching `deep` inside, set `in` from the sides) and across its front,
  *   above and below the slanted panel.
- * - `folded`: the folded cover, a pile of `layers` (each `layer` high and
- *   rounded by `rounding`, every other one `inset` all round), `w` x `d`; in
- *   the box it lies `fromBack` before the back wall, outside `behind` the box;
- *   its `hem` shows along the top layer's front (`share` of its width, `h`
- *   high, `proud`).
+ * - `folded`: the folded cover, `w` x `d`: one band of cloth (`cloth` thick,
+ *   the hood laid flat) folded to and fro into `layers`, `gap` between them,
+ *   each fold a round bend drawn with `steps` points; the folds are not all
+ *   as far out (`stagger`: each `in` from the pile's edge, in turn), and the
+ *   top layer's free end stops `end` before the edge, the black `hem` on it
+ *   (`h` wide, `proud` of the cloth). In the box it lies `fromBack` before
+ *   the back wall, outside `behind` the box.
  * - `stow`: on its way out of the box it is lifted `clear` over the open lid.
- * - `wrap`: pulled over the box it is lifted `lift` over the lid; it has
- *   risen `until.up` of the way's time, lies on the lid at `until.over`, is
- *   spread out to a sheet `sheet` thick at `until.spread` and then pulled
- *   down.
+ * - `wrap`: put over the box, the folded cover is lifted `lift` over the lid
+ *   - no higher - and laid on it: it has risen `until.up` of the way's time
+ *   and lies on the lid at `until.over`; there it is spread out to a sheet
+ *   `sheet` thick (`until.spread`) and then pulled down over the box. Taken
+ *   off, the same backwards.
  * - `ease`: each step starts and ends gently (ease * s^2 - 2 * s^3).
  */
 const DUST_COVER = {
@@ -59,13 +62,15 @@ const DUST_COVER = {
   folded: {
     w: 16,
     d: 12,
-    layers: 4,
-    layer: 2.2,
-    rounding: 1,
-    inset: 0.3,
+    layers: 6,
+    cloth: 1,
+    gap: 0.25,
+    steps: 6,
+    stagger: [{ in: 0 }, { in: 0.5 }, { in: 0.2 }],
+    end: 2,
     fromBack: 0.5,
     behind: 8,
-    hem: { share: 0.8, h: 0.5, proud: 0.05 },
+    hem: { h: 0.8, proud: 0.06 },
   },
   stow: { clear: 2, steps: 3 },
   wrap: { lift: 2, sheet: 2, until: { up: 0.15, over: 0.3, spread: 0.65 } },
@@ -121,10 +126,11 @@ export const DUST_COVER_ANCHOR: Vec3 = {
   z: (BOX_OUTLINE.back + BOX_OUTLINE.front) / 2,
 };
 
-/** Height of the folded cover. */
-const FOLDED_HEIGHT = DUST_COVER.folded.layers * DUST_COVER.folded.layer;
+/** Height of the folded cover: its layers and the gaps between them. */
+const FOLDED_HEIGHT =
+  DUST_COVER.folded.layers * DUST_COVER.folded.cloth + (DUST_COVER.folded.layers - 1) * DUST_COVER.folded.gap;
 
-/** Where the folded cover lies (the middle of its underside): in the box, behind it, and on the lid before it is spread. */
+/** Where the folded cover is (the middle of its underside): in the box, behind it, and on the lid before it is spread. */
 const FOLDED_PLACE = {
   inBox: {
     x: (BOX_OUTLINE.room.min.x + BOX_OUTLINE.room.max.x) / 2,
@@ -187,8 +193,8 @@ function between(a: number, b: number, t: number): number {
 /**
  * Where the folded cover is, as the 3D view moves it from where it lies in the
  * box: lifted out over the open lid and laid down behind the box while the
- * printer's holder goes in; from there lifted onto the lid when it is pulled
- * over the box.
+ * printer's holder goes in; from there lifted onto the lid when it is put over
+ * the box.
  *
  * @param stowed - how far the printer's holder is on its way into the box (0 to 1)
  * @param wrapped - how far the cover is pulled over the box (0 to 1)
@@ -214,7 +220,7 @@ export function foldedCoverOffset(stowed: number, wrapped: number): Vec3 {
 }
 
 /**
- * How the cover over the box is drawn while it is pulled on: not before the
+ * How the cover over the box is drawn while it is put on: not before the
  * folded cover lies on the lid; then spread out from the pile's size to a flat
  * sheet over the lid, then pulled down to the ground. The 3D view scales it
  * about {@link DUST_COVER_ANCHOR} and moves that point to `position`.
@@ -247,37 +253,77 @@ export function wrappedCoverPose(wrapped: number): { shown: boolean; position: V
 const NEEDS: readonly Openable[] = ["holder", "cable"];
 
 /**
- * The folded cover as it lies in the box: a pile of layers, its hem showing
- * along the top one. A click on it (lying behind the box, the lid shut) pulls
- * it over the box.
+ * The folded cover's band of cloth in the side view, relative to the middle
+ * of the pile's underside: it runs to the front, bends round and back over
+ * itself, and so on up to the top layer, whose free end stops short.
+ *
+ * @returns the band's outline, and where its free end is (the middle of the cloth there, and which way it came)
+ */
+function foldedBand(): { outline: SidePoint[]; end: SidePoint; heading: number } {
+  const { d, layers, cloth, gap, steps, stagger, end } = DUST_COVER.folded;
+  const bend = (cloth + gap) / 2;
+  const reach = bend + cloth / 2;
+  // the band's middle line, with the way it runs at each point
+  const line: { z: number; y: number; along: SidePoint }[] = [{ z: -d / 2, y: cloth / 2, along: { z: 1, y: 0 } }];
+  for (let k = 0; k < layers - 1; k++) {
+    const heading = k % 2 === 0 ? 1 : -1;
+    const centre = {
+      z: heading * (d / 2 - reach - stagger[k % stagger.length].in),
+      y: cloth / 2 + k * 2 * bend + bend,
+    };
+    for (let i = 0; i <= steps; i++) {
+      const angle = (i / steps - 1 / 2) * Math.PI;
+      line.push({
+        z: centre.z + heading * bend * Math.cos(angle),
+        y: centre.y + bend * Math.sin(angle),
+        along: { z: -heading * Math.sin(angle), y: Math.cos(angle) },
+      });
+    }
+  }
+  const heading = layers % 2 === 0 ? -1 : 1;
+  const last = { z: heading * (d / 2 - end), y: FOLDED_HEIGHT - cloth / 2 };
+  line.push({ ...last, along: { z: heading, y: 0 } });
+  const side = (sign: number): SidePoint[] =>
+    line.map((p) => ({ z: p.z - sign * p.along.y * (cloth / 2), y: p.y + sign * p.along.z * (cloth / 2) }));
+  return { outline: [...side(1), ...side(-1).reverse()], end: last, heading };
+}
+
+/**
+ * The folded cover as it lies in the box: its cloth folded to and fro into a
+ * pile, the black hem on the top layer's free end. A click on it (lying behind
+ * the box, the lid shut) puts it over the box.
  *
  * @returns the parts
  */
 function foldedCover(): BoxPart[] {
-  const { w, d, layers, layer, rounding, inset, hem } = DUST_COVER.folded;
+  const { w, cloth, hem } = DUST_COVER.folded;
   const { inBox } = FOLDED_PLACE;
   const mark = { dustCover: "folded", toggles: { device: "dustCover", needs: NEEDS, blockedBy: "lid" } } as const;
+  const band = foldedBand();
+  const [low, high] = [band.end.y - cloth / 2 - hem.proud, band.end.y + cloth / 2 + hem.proud];
+  const [from, to] = [band.end.z + band.heading * hem.proud, band.end.z - band.heading * hem.h];
   return [
-    ...Array.from({ length: layers }, (_, i): BoxPart => {
-      const less = (i % 2) * 2 * inset;
-      return {
-        name: `dust-cover-folded-${i + 1}`,
-        material: "coverFabric",
-        size: { w: w - less, h: layer, d: d - less },
-        rounding,
-        position: { x: inBox.x, y: inBox.y + (i + 1 / 2) * layer, z: inBox.z },
-        ...mark,
-      };
-    }),
     {
+      kind: "profile",
+      name: "dust-cover-folded",
+      material: "coverFabric",
+      thickness: w,
+      outline: band.outline,
+      position: inBox,
+      ...mark,
+    },
+    {
+      kind: "profile",
       name: "dust-cover-folded-hem",
       material: "black",
-      size: { w: hem.share * w, h: hem.h, d: hem.proud },
-      position: {
-        x: inBox.x,
-        y: inBox.y + FOLDED_HEIGHT - layer / 2,
-        z: inBox.z + (d - ((layers - 1) % 2) * 2 * inset) / 2 + hem.proud / 2,
-      },
+      thickness: w + 2 * hem.proud,
+      outline: [
+        { z: from, y: low },
+        { z: to, y: low },
+        { z: to, y: high },
+        { z: from, y: high },
+      ],
+      position: inBox,
       ...mark,
     },
   ];

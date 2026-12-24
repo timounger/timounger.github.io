@@ -49,6 +49,9 @@ import {
   KITCHEN_COVER_HINGE,
   DEBUG_DISPLAY_PARTS,
   DEBUG_PC_PARTS,
+  DEBUG_FRITZBOX_PARTS,
+  FRITZBOX_NAMES,
+  type FritzNames,
   DEBUG_ROUTER_PARTS,
   KITCHEN_PRINTER_PARTS,
   COVER_HINGE,
@@ -56,6 +59,14 @@ import {
   DRAWER_TRAVEL,
   TERMINAL_MIDDLE,
   terminalPose,
+  PRINTER_TERMINAL_MIDDLE,
+  printerTerminalPose,
+  SOLO_PRINTER_HINGE,
+  PANEL_PC_PARTS,
+  SMARTPHONE_PARTS,
+  SOLO_PRINTER_PARTS,
+  WRISTBAND_PARTS,
+  soloPrinterFold,
   kitchenLidPose,
   kitchenCornerPose,
   TSE_STICK_PIVOT,
@@ -194,7 +205,13 @@ const CABLE_MOVE_MS = 2400;
 const HOLDER_MOVE_MS = 2400;
 /** Time the card terminal takes out of its cradle onto the floor, in milliseconds. */
 const TERMINAL_MOVE_MS = 2000;
-/** Time for the dust cover to be pulled over the box or taken off (ms): lift onto the lid, spread, pull down. */
+/** Green of the lines on the wristband's pad (from the photo). */
+const WRISTBAND_GREEN = 0xa4d65e;
+
+/** The smartphone's dark glass (its screen is off). */
+const PHONE_GLASS = 0x0b0c0e;
+
+/** Time for the dust cover to be put over the box or taken off (ms): lift onto the lid, spread, pull down. */
 const DUST_COVER_MOVE_MS = 3200;
 /** Printer, drawer and lid start closed; the choice is not stored. */
 /** A device that opens and closes in the view, animated. */
@@ -1049,6 +1066,140 @@ interface Lettering {
 }
 
 /**
+ * The maker's name on the glass of the monitor with the PC built in: white, clear around the letters, which are
+ * small letters only and so set large enough to fill the plate's height.
+ */
+const EXONE_LOGO: Lettering = {
+  width: 460,
+  height: 90,
+  plate: "rgba(0, 0, 0, 0)",
+  color: "#f2f2f2",
+  runs: [{ text: "exone", font: "900 170px Arial, sans-serif" }],
+  fit: 1,
+};
+
+/** The layer a part is drawn on, and the one a monitor's parts are put on while the other monitor is shown. */
+const MONITOR_LAYERS = { shown: 0, hidden: 1 };
+
+/** Time for the one monitor to be swapped for the other (ms): at once. */
+const MONITOR_SWAP_MS = 1;
+
+/** Red of the FRITZ!Box's panel. */
+const FRITZ_RED = 0xa5142c;
+
+/** The "FRITZ!Box" lettering on the router's red panel: white, slanted, clear around the letters. */
+const FRITZ_LOGO: Lettering = {
+  width: 512,
+  height: 90,
+  plate: "rgba(0, 0, 0, 0)",
+  color: "#ffffff",
+  runs: [{ text: "FRITZ!Box", font: "italic 900 72px Arial, sans-serif" }],
+  fit: 0.96,
+};
+
+/**
+ * How the FRITZ!Box's lettering is painted: `scale` canvas pixels for each
+ * centimetre; each plate's `color` and `font`, and how far its lines are
+ * apart (`line`).
+ */
+const FRITZ_NAMES = {
+  scale: 80,
+  leds: { color: "#ffffff", font: "bold 24px Arial, sans-serif", line: 26 },
+  keys: { color: "#5a5d61", font: "bold 21px Arial, sans-serif", line: 22 },
+  sockets: { color: "#c3c6ca", font: "bold 20px Arial, sans-serif", line: 22 },
+};
+
+/**
+ * Paints one of the FRITZ!Box's plates of lettering, clear around the letters.
+ *
+ * @param plate - the plate's size and names
+ * @param style - how it is written
+ * @param style.color - the letters' colour
+ * @param style.font - their font
+ * @param style.line - how far the lines of a name are apart (canvas pixels)
+ * @returns the texture
+ */
+function createFritzNamesTexture(
+  plate: FritzNames,
+  style: { color: string; font: string; line: number },
+): THREE.CanvasTexture {
+  const { scale } = FRITZ_NAMES;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(plate.w * scale);
+  canvas.height = Math.round(plate.h * scale);
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = style.color;
+    context.font = style.font;
+    context.textAlign = plate.centred ? "center" : "left";
+    context.textBaseline = "middle";
+    for (const name of plate.names) {
+      context.save();
+      context.translate(name.x * scale, name.y * scale);
+      if (plate.turned) context.rotate(-Math.PI / 2);
+      name.lines.forEach((line, i) => context.fillText(line, 0, (i - (name.lines.length - 1) / 2) * style.line));
+      context.restore();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
+ * The FRITZ!Box's type label (canvas pixels): a white `plate`, across its
+ * top a dark `bar` (`h` high) with the model's `name` in it, under it the
+ * `hint`, and at the bottom the maker's mark (`maker`) and the CE mark
+ * (`ce`). None of the real label's numbers and keys are on it.
+ */
+const FRITZ_LABEL = {
+  w: 488,
+  h: 376,
+  plate: "#f2f2f0",
+  ink: "#1d1e20",
+  bar: { h: 84, color: "#1d1e20" },
+  name: { text: "FRITZ!Box 7430", font: "italic 900 50px Arial, sans-serif", color: "#ffffff" },
+  hint: { text: "Einfache Einrichtung: http://fritz.box", font: "22px Arial, sans-serif", y: 124 },
+  maker: { text: "AVM", font: "italic 900 76px Arial, sans-serif", x: 120, y: 290, color: "#c8102e" },
+  ce: { text: "CE", font: "bold 60px Arial, sans-serif", x: 380, y: 292 },
+};
+
+/**
+ * Paints the FRITZ!Box's type label.
+ *
+ * @returns the texture
+ */
+function createFritzLabelTexture(): THREE.CanvasTexture {
+  const { w, h, plate, ink, bar, name, hint, maker, ce } = FRITZ_LABEL;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const context = canvas.getContext("2d");
+  if (context) {
+    context.fillStyle = plate;
+    context.fillRect(0, 0, w, h);
+    context.fillStyle = bar.color;
+    context.fillRect(0, 0, w, bar.h);
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillStyle = name.color;
+    context.font = name.font;
+    context.fillText(name.text, w / 2, bar.h / 2, w);
+    context.fillStyle = ink;
+    context.font = hint.font;
+    context.fillText(hint.text, w / 2, hint.y, w);
+    context.font = ce.font;
+    context.fillText(ce.text, ce.x, ce.y);
+    context.fillStyle = maker.color;
+    context.font = maker.font;
+    context.fillText(maker.text, maker.x, maker.y);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
  * The "EPSON" lettering on the printer's top: light grey on the black housing,
  * upside down for the operator (photo), so its tops point to the front.
  */
@@ -1873,13 +2024,16 @@ function repeatingTexture(drawn: { canvas: HTMLCanvasElement; cm: number }): THR
   return texture;
 }
 
+/** Colour of the standby symbol engraved in the SumUp printer station's white power button: a soft grey. */
+const STANDBY_MARK_COLOR = 0x9a9da1;
+
 /**
- * Draws the mini PC's standby symbol in the power LED's blue into a texture,
- * clear around it.
+ * Draws a standby symbol into a texture, clear around it.
  *
+ * @param color - its colour (the mini PC's in the power LED's blue if not given)
  * @returns the texture with the symbol
  */
-function createPowerSymbolTexture(): THREE.CanvasTexture {
+function createPowerSymbolTexture(color: number = LED.on): THREE.CanvasTexture {
   const { size, radius, line, gap, bar, facing } = POWER_SYMBOL;
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -1887,7 +2041,7 @@ function createPowerSymbolTexture(): THREE.CanvasTexture {
   const context = canvas.getContext("2d");
   if (context) {
     const centre = size / 2;
-    context.strokeStyle = new THREE.Color(LED.on).getStyle();
+    context.strokeStyle = new THREE.Color(color).getStyle();
     context.lineWidth = line;
     context.lineCap = "round";
     // the ring, open where it faces
@@ -1956,50 +2110,139 @@ function createPrinterSymbolTexture(symbol: keyof typeof PRINTER_SYMBOLS): THREE
 }
 
 /**
- * The print lasered into the TSE stick's metal (photo of the product): on a
- * canvas `w` x `h` the maker's name (`brand`: font, its middle from the top),
- * a data matrix code (`code`: `cells` each way, each `cell` wide, its top `y`;
- * which cells are dark is made up from `mix`) with its solid edges left and
- * below, and the lines of type under it (`lines`: font, the first one's
- * middle `y`, `step` apart).
+ * The TSE stick's green light: it is lit steadily while the stick is plugged
+ * in and the till has power; `off` is its colour otherwise, `on` its glow
+ * (`intensity`) while it is lit.
  */
-const TSE_LABEL = {
-  w: 256,
-  h: 320,
-  metal: "#a3a5a8",
+const TSE_LED = { off: 0x1f4a2a, on: 0x35ff6c, intensity: 2.5 };
+
+/**
+ * The print lasered into the TSE stick's metal (photos of the real one), each
+ * side on a clear canvas of its own (`w` x `h`), in `ink`, the stick's metal
+ * showing through. Its `front`
+ * (close-up photo): the outline of a `shield` in a thick `line` - its upper
+ * edge at `top` between `left` and `right`, its sides running down to
+ * `leftTo` and `rightTo` (the right one shorter, clear of the tall letters
+ * below) - with "SECURED BY" in slanted capitals inside it (`secured`: font,
+ * middle `y`, at most `width` wide), under it the maker's name right across
+ * (`brand`), wider than the shield, and below that the shield's pointed foot
+ * as a bellied angle, thinner (`line`), its sides bowing out by `belly`
+ * (`foot`: from, point, to). Its `back`: the maker's name, a data
+ * matrix code (`code`: `cells` each way, each `cell` wide, its top `y`; which
+ * cells are dark is made up from `mix`) with its solid edges left and below,
+ * and the `lines` of type under it (the first one larger; middle `y`, `step`
+ * apart). Its `side`: a crossed-out bin (`bin`: its middle `y`, half `size`)
+ * and the FCC and CE marks, written up the edge (`marks`: each one's middle).
+ */
+const TSE_PRINT = {
   ink: "#2c2e31",
-  brand: { font: "bold 44px Arial, sans-serif", y: 30 },
-  code: { cells: 14, cell: 8, y: 64, mix: { a: 7, b: 13, c: 5, of: 3 } },
-  lines: { font: "30px Arial, sans-serif", small: "19px Arial, sans-serif", y: 204, step: 28 },
-  texts: ["TSE-TR03153", "8GB", "SFU300xGCxPEx", "CWYY-Z"],
   metalness: 0.6,
   roughness: 0.45,
+  front: {
+    w: 288,
+    h: 304,
+    shield: { line: 25, top: 18, left: 41, right: 248, leftTo: 112, rightTo: 96 },
+    secured: { font: "italic 900 25px Arial, sans-serif", y: 71, width: 152 },
+    brand: { font: "bold 66px Arial, sans-serif", y: 146 },
+    foot: { line: 20, belly: 16, from: { x: 66, y: 186 }, point: { x: 151, y: 290 }, to: { x: 232, y: 182 } },
+  },
+  back: {
+    w: 256,
+    h: 440,
+    brand: { font: "bold 44px Arial, sans-serif", y: 26 },
+    code: { cells: 16, cell: 10, y: 60, mix: { a: 7, b: 13, c: 5, of: 3 } },
+    lines: { font: "30px Arial, sans-serif", small: "24px Arial, sans-serif", y: 256, step: 42 },
+    texts: ["TSE-TR03153", "8GB", "SFU3008GC2AE2", "TO-E-GE-C32", "4825-S"],
+  },
+  side: {
+    w: 64,
+    h: 304,
+    bin: { y: 70, size: 20, line: 4 },
+    font: "bold 40px Arial, sans-serif",
+    marks: [
+      { text: "FC", y: 160 },
+      { text: "CE", y: 250 },
+    ],
+  },
 };
 
 /**
- * The TSE stick's green light: while the stick is plugged in it flashes for
- * `onMs` every `everyMs`; `off` is its colour between the flashes, `on` its
- * glow (`intensity`) while it is lit.
- */
-const TSE_LED = { everyMs: 3000, onMs: 180, off: 0x1f4a2a, on: 0x35ff6c, intensity: 2.5 };
-
-/**
- * Draws the TSE stick's label into a texture: the metal with its dark print.
+ * A clear canvas, ready to be printed on in the TSE stick's ink.
  *
- * @returns the texture
+ * @param w - its width
+ * @param h - its height
+ * @returns the canvas and its context (null where a canvas cannot be drawn on)
  */
-function createTseLabelTexture(): THREE.CanvasTexture {
-  const { w, h, metal, ink, brand, code, lines, texts } = TSE_LABEL;
+function tsePrintCanvas(w: number, h: number): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D | null } {
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
   const context = canvas.getContext("2d");
   if (context) {
-    context.fillStyle = metal;
-    context.fillRect(0, 0, w, h);
-    context.fillStyle = ink;
+    context.fillStyle = TSE_PRINT.ink;
+    context.strokeStyle = TSE_PRINT.ink;
     context.textAlign = "center";
     context.textBaseline = "middle";
+  }
+  return { canvas, context };
+}
+
+/**
+ * Draws the print on the TSE stick's front: the shield with "SECURED BY" and "swissbit".
+ *
+ * @returns the texture
+ */
+function createTseFrontTexture(): THREE.CanvasTexture {
+  const { w, h, shield, secured, brand, foot } = TSE_PRINT.front;
+  const { canvas, context } = tsePrintCanvas(w, h);
+  if (context) {
+    // the shield's upper part: its top edge and the two sides, open below
+    context.lineWidth = shield.line;
+    context.lineJoin = "miter";
+    context.lineCap = "butt";
+    context.beginPath();
+    context.moveTo(shield.left, shield.leftTo);
+    context.lineTo(shield.left, shield.top);
+    context.lineTo(shield.right, shield.top);
+    context.lineTo(shield.right, shield.rightTo);
+    context.stroke();
+    context.font = secured.font;
+    context.fillText("SECURED BY", (shield.left + shield.right) / 2, secured.y, secured.width);
+    context.font = brand.font;
+    context.fillText("swissbit", w / 2, brand.y, w);
+    // its pointed foot
+    context.lineWidth = foot.line;
+    context.lineJoin = "round";
+    context.beginPath();
+    context.moveTo(foot.from.x, foot.from.y);
+    context.quadraticCurveTo(
+      (foot.from.x + foot.point.x) / 2 - foot.belly,
+      (foot.from.y + foot.point.y) / 2 + foot.belly,
+      foot.point.x,
+      foot.point.y,
+    );
+    context.quadraticCurveTo(
+      (foot.to.x + foot.point.x) / 2 + foot.belly,
+      (foot.to.y + foot.point.y) / 2 + foot.belly,
+      foot.to.x,
+      foot.to.y,
+    );
+    context.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
+ * Draws the print on the TSE stick's back: the maker's name, the data matrix code and the lines of type.
+ *
+ * @returns the texture
+ */
+function createTseBackTexture(): THREE.CanvasTexture {
+  const { w, h, brand, code, lines, texts } = TSE_PRINT.back;
+  const { canvas, context } = tsePrintCanvas(w, h);
+  if (context) {
     context.font = brand.font;
     context.fillText("swissbit", w / 2, brand.y);
     const left = (w - code.cells * code.cell) / 2;
@@ -2016,8 +2259,46 @@ function createTseLabelTexture(): THREE.CanvasTexture {
     }
     texts.forEach((text, i) => {
       context.font = i === 0 ? lines.font : lines.small;
-      context.fillText(text, w / 2, lines.y + i * lines.step);
+      context.fillText(text, w / 2, lines.y + i * lines.step, w);
     });
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
+ * Draws the marks on the TSE stick's edge: the crossed-out bin, FCC and CE, written up the edge.
+ *
+ * @returns the texture
+ */
+function createTseSideTexture(): THREE.CanvasTexture {
+  const { w, h, bin, font, marks } = TSE_PRINT.side;
+  const { canvas, context } = tsePrintCanvas(w, h);
+  if (context) {
+    // the bin: a box narrowing downwards, crossed out
+    context.lineWidth = bin.line;
+    context.beginPath();
+    context.moveTo(w / 2 - bin.size / 2, bin.y - bin.size / 2);
+    context.lineTo(w / 2 + bin.size / 2, bin.y - bin.size / 2);
+    context.lineTo(w / 2 + bin.size / 2 - bin.line, bin.y + bin.size / 2);
+    context.lineTo(w / 2 - bin.size / 2 + bin.line, bin.y + bin.size / 2);
+    context.closePath();
+    context.stroke();
+    context.beginPath();
+    context.moveTo(w / 2 - bin.size, bin.y - bin.size);
+    context.lineTo(w / 2 + bin.size, bin.y + bin.size);
+    context.moveTo(w / 2 + bin.size, bin.y - bin.size);
+    context.lineTo(w / 2 - bin.size, bin.y + bin.size);
+    context.stroke();
+    context.font = font;
+    for (const mark of marks) {
+      context.save();
+      context.translate(w / 2, mark.y);
+      context.rotate(-Math.PI / 2);
+      context.fillText(mark.text, 0, 0);
+      context.restore();
+    }
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -2515,9 +2796,13 @@ interface Textures {
   nfcMark: THREE.Texture;
   /** acs logo of the reader. */
   acsLogo: THREE.Texture;
-  tseLabel: THREE.Texture;
+  tseFront: THREE.Texture;
+  tseBack: THREE.Texture;
+  tseSide: THREE.Texture;
   /** Standby symbol on the mini PC's power button. */
   powerSymbol: THREE.Texture;
+  /** Standby symbol engraved in the SumUp printer station's power button. */
+  standbyMark: THREE.Texture;
   /** Symbols beside the printer's feed button and LEDs, and the triangle on its lever. */
   printerSymbols: Record<keyof typeof PRINTER_SYMBOLS, THREE.Texture>;
   /** Grain of plain spruce, repeating, in centimeters. */
@@ -2535,6 +2820,15 @@ interface Textures {
   epsonLabelLight: THREE.Texture;
   /** The router's silver window with its logo. */
   routerWindow: THREE.Texture;
+  /** White lettering on the FRITZ!Box's red panel. */
+  fritzLogo: THREE.Texture;
+  /** The maker's name on the monitor with the PC built in. */
+  exoneLogo: THREE.Texture;
+  /** The FRITZ!Box's lettering (lamps, keys, sockets) and its type label. */
+  fritzLedNames: THREE.Texture;
+  fritzKeyNames: THREE.Texture;
+  fritzSocketNames: THREE.Texture;
+  fritzLabel: THREE.Texture;
   /** The router's lamp names over its window. */
   routerLedsTop: THREE.Texture;
   /** The router's lamp names under its window. */
@@ -2617,14 +2911,28 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     spruce: new THREE.MeshStandardMaterial({ map: textures.spruce, roughness: 0.85 }),
     // Unlit: the symbol glows; clear around it, so the button shows
     powerSymbol: new THREE.MeshBasicMaterial({ map: textures.powerSymbol, alphaTest: 0.5 }),
+    standbyMark: new THREE.MeshBasicMaterial({ map: textures.standbyMark, alphaTest: 0.5 }),
     // Printed white on the black reader: clear where the reader shows through
     nfcMark: new THREE.MeshBasicMaterial({ map: textures.nfcMark, alphaTest: 0.5 }),
     acsLogo: new THREE.MeshBasicMaterial({ map: textures.acsLogo, alphaTest: 0.5 }),
     tseLed: new THREE.MeshStandardMaterial({ color: TSE_LED.off, emissive: TSE_LED.on, emissiveIntensity: 0 }),
-    tseLabel: new THREE.MeshStandardMaterial({
-      map: textures.tseLabel,
-      metalness: TSE_LABEL.metalness,
-      roughness: TSE_LABEL.roughness,
+    tseFront: new THREE.MeshStandardMaterial({
+      map: textures.tseFront,
+      transparent: true,
+      metalness: TSE_PRINT.metalness,
+      roughness: TSE_PRINT.roughness,
+    }),
+    tseBack: new THREE.MeshStandardMaterial({
+      map: textures.tseBack,
+      transparent: true,
+      metalness: TSE_PRINT.metalness,
+      roughness: TSE_PRINT.roughness,
+    }),
+    tseSide: new THREE.MeshStandardMaterial({
+      map: textures.tseSide,
+      transparent: true,
+      metalness: TSE_PRINT.metalness,
+      roughness: TSE_PRINT.roughness,
     }),
     // The reader's LED window when off: smoky, glossy grey
     ledWindow: new THREE.MeshStandardMaterial({ color: 0x74787f, roughness: 0.25 }),
@@ -2640,6 +2948,7 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     sumupLogo: new THREE.MeshStandardMaterial({ map: textures.sumupLogo, roughness: 0.35 }),
     // the mini PC's rubber cap: deep black and matte
     rubber: new THREE.MeshStandardMaterial({ color: 0x141415, roughness: 0.95 }),
+    phoneGlass: new THREE.MeshStandardMaterial({ color: PHONE_GLASS, metalness: 0.4, roughness: 0.08 }),
     // the drawer's lock: bright silver (no surroundings to reflect, so not fully metallic, or it turns dark)
     chrome: new THREE.MeshStandardMaterial({ color: 0xd9dce0, metalness: 0.5, roughness: 0.25 }),
     // the braided cable sleeve: its woven strands, glossy and raised
@@ -2679,6 +2988,15 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     }),
     // the router: its matt silver face, the window in it and its yellow network sockets
     routerSilver: new THREE.MeshStandardMaterial({ color: 0xd3d5d9, metalness: 0.1, roughness: 0.45 }),
+    // the FRITZ!Box: its red panel, the white lettering on it clear around the letters
+    fritzRed: new THREE.MeshStandardMaterial({ color: FRITZ_RED, roughness: 0.4 }),
+    fritzLogo: new THREE.MeshBasicMaterial({ map: textures.fritzLogo, transparent: true }),
+    exoneLogo: new THREE.MeshBasicMaterial({ map: textures.exoneLogo, transparent: true }),
+    fritzLedNames: new THREE.MeshBasicMaterial({ map: textures.fritzLedNames, transparent: true }),
+    fritzKeyNames: new THREE.MeshBasicMaterial({ map: textures.fritzKeyNames, transparent: true }),
+    fritzSocketNames: new THREE.MeshBasicMaterial({ map: textures.fritzSocketNames, transparent: true }),
+    fritzLabel: new THREE.MeshStandardMaterial({ map: textures.fritzLabel, roughness: 0.6 }),
+    wristbandMark: new THREE.MeshStandardMaterial({ color: WRISTBAND_GREEN, roughness: 0.7 }),
     // its window: silver too, but glossy like a mirror; the lamp names are printed onto the face, only the letters show
     routerWindow: new THREE.MeshStandardMaterial({ map: textures.routerWindow, metalness: 0.1, roughness: 0.15 }),
     routerLedsTop: new THREE.MeshStandardMaterial({ map: textures.routerLedsTop, roughness: 0.45, transparent: true }),
@@ -3317,8 +3635,11 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const boxIdSign = loadImage(BOX_ID_IMAGE);
     const nfcMark = createNfcMarkTexture();
     const acsLogo = createAcsLogoTexture();
-    const tseLabel = createTseLabelTexture();
+    const tseFront = createTseFrontTexture();
+    const tseBack = createTseBackTexture();
+    const tseSide = createTseSideTexture();
     const powerSymbol = createPowerSymbolTexture();
+    const standbyMark = createPowerSymbolTexture(STANDBY_MARK_COLOR);
     const printerSymbols = {
       feed: createPrinterSymbolTexture("feed"),
       paper: createPrinterSymbolTexture("paper"),
@@ -3345,6 +3666,12 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const epsonLabel = createLetteringTexture(EPSON_LABEL);
     const epsonLabelLight = createLetteringTexture(EPSON_LABEL_LIGHT);
     const routerWindow = createRouterWindowTexture();
+    const fritzLogo = createLetteringTexture(FRITZ_LOGO);
+    const exoneLogo = createLetteringTexture(EXONE_LOGO);
+    const fritzLedNames = createFritzNamesTexture(FRITZBOX_NAMES.leds, FRITZ_NAMES.leds);
+    const fritzKeyNames = createFritzNamesTexture(FRITZBOX_NAMES.keys, FRITZ_NAMES.keys);
+    const fritzSocketNames = createFritzNamesTexture(FRITZBOX_NAMES.sockets, FRITZ_NAMES.sockets);
+    const fritzLabel = createFritzLabelTexture();
     const routerLedsTop = createRouterLedsTexture(ROUTER_LEDS.top, true);
     const routerLedsBottom = createRouterLedsTexture(ROUTER_LEDS.bottom, false);
     const customerDisplay = createCustomerDisplayTexture();
@@ -3377,8 +3704,11 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       screen,
       nfcMark,
       acsLogo,
-      tseLabel,
+      tseFront,
+      tseBack,
+      tseSide,
       powerSymbol,
+      standbyMark,
       printerSymbols,
       spruce,
       glazedSpruce,
@@ -3388,6 +3718,12 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       epsonLabel,
       epsonLabelLight,
       routerWindow,
+      fritzLogo,
+      exoneLogo,
+      fritzLedNames,
+      fritzKeyNames,
+      fritzSocketNames,
+      fritzLabel,
       routerLedsTop,
       routerLedsBottom,
       customerDisplay,
@@ -3422,9 +3758,13 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const slideMeshes: THREE.Mesh[] = [];
     // The card terminal, which is taken out of its cradle
     const terminalMeshes: THREE.Mesh[] = [];
+    // The second one, in its printer station (drawn only with the debug tools)
+    const printerTerminalMeshes: THREE.Mesh[] = [];
+    // The station's printer, which folds back to let the terminal out
+    const soloPrinterMeshes: THREE.Mesh[] = [];
     // The TSE stick, which is pulled out of the mini PC
     const tseMeshes: THREE.Mesh[] = [];
-    // Its green light (with a material of its own), which flashes while the stick is plugged in
+    // Its green light (with a material of its own), lit while the stick is plugged in and the till has power
     const tseLeds: THREE.MeshStandardMaterial[] = [];
     // The kitchen printer's own printer: its two sets of parts and its swinging cover
     const kitchenPrinterMeshes: { mesh: THREE.Mesh; state: PrinterState }[] = [];
@@ -3456,6 +3796,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const kitchenPlugMeshes: THREE.Mesh[] = [];
     // The dust cover: folded, or pulled over the box
     const dustCoverMeshes: { mesh: THREE.Mesh; state: NonNullable<BoxPart["dustCover"]> }[] = [];
+    // The two monitors' parts: the plain one with the mini PC, and the one with the PC built in
+    const monitorKindMeshes: { mesh: THREE.Mesh; kind: NonNullable<BoxPart["monitorKind"]> }[] = [];
 
     // (the kitchen printer beside the box is drawn with it, as a group: in the tent it stands on the chicken's counter)
     const kitchenGroup = new THREE.Group();
@@ -3463,22 +3805,35 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const kitchenNames = new Set(KITCHEN_PRINTER_PARTS.map((part) => part.name));
     // (the debug tools also lay the mini PC out beside the kitchen printer, to be looked at from all sides, and
     // stand the Epson customer display beside the SumUp cradle and the router right of the lying mini PC)
-    const debugParts = DEBUG_TOOLS ? [...DEBUG_PC_PARTS, ...DEBUG_DISPLAY_PARTS, ...DEBUG_ROUTER_PARTS] : [];
+    const debugParts = DEBUG_TOOLS
+      ? [
+          ...DEBUG_PC_PARTS,
+          ...DEBUG_DISPLAY_PARTS,
+          ...DEBUG_ROUTER_PARTS,
+          ...DEBUG_FRITZBOX_PARTS,
+          ...SOLO_PRINTER_PARTS,
+          ...SMARTPHONE_PARTS,
+          ...WRISTBAND_PARTS,
+          ...PANEL_PC_PARTS,
+        ]
+      : [];
     for (const part of [...BOX_PARTS, ...DUST_COVER_PARTS, ...KITCHEN_PRINTER_PARTS, ...debugParts]) {
       const geometry = createGeometry(part);
       geometries.push(geometry);
       const shared = materials[part.material];
+      // (the monitors are swapped by a click only with the debug tools: only they draw the other one)
+      const toggles = part.toggles && (DEBUG_TOOLS || part.toggles.device !== "panelPc") ? part.toggles : undefined;
       // A clickable part gets a material of its own, so only it lights up under the pointer
-      const toggleMaterial = part.toggles ? shared.clone() : null;
+      const toggleMaterial = toggles ? shared.clone() : null;
       let mesh: THREE.Mesh;
-      if (toggleMaterial && part.toggles) {
+      if (toggleMaterial && toggles) {
         const clickable = new THREE.Mesh(geometry, toggleMaterial);
         toggleMeshes.push({
           mesh: clickable,
-          device: part.toggles.device,
-          whenOpen: part.toggles.whenOpen ?? false,
-          needs: [part.toggles.needs ?? []].flat(),
-          blockedBy: [part.toggles.blockedBy ?? []].flat(),
+          device: toggles.device,
+          whenOpen: toggles.whenOpen ?? false,
+          needs: [toggles.needs ?? []].flat(),
+          blockedBy: [toggles.blockedBy ?? []].flat(),
         });
         mesh = clickable;
       } else {
@@ -3497,6 +3852,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       if (part.swingsWithCover) (inKitchen ? kitchenSwingMeshes : swingMeshes).push(mesh);
       if (part.slidesWithDrawer) slideMeshes.push(mesh);
       if (part.movesWithTerminal) terminalMeshes.push(mesh);
+      if (part.movesWithPrinterTerminal) printerTerminalMeshes.push(mesh);
+      if (part.foldsWithSoloPrinter) soloPrinterMeshes.push(mesh);
       if (part.movesWithTse) tseMeshes.push(mesh);
       if (part.material === "tseLed" && mesh.material instanceof THREE.MeshStandardMaterial)
         tseLeds.push(mesh.material);
@@ -3512,6 +3869,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       if (part.movesWithHolder && !part.swingsWithCover) holderMeshes.push(mesh);
       if (part.holder) holderStateMeshes.push({ mesh, state: part.holder });
       if (part.dustCover) dustCoverMeshes.push({ mesh, state: part.dustCover });
+      if (part.monitorKind) monitorKindMeshes.push({ mesh, kind: part.monitorKind });
       if (part.kitchenCable) kitchenCableMeshes.push({ mesh, state: part.kitchenCable });
       if (part.movesWithKitchenPlug) kitchenPlugMeshes.push(mesh);
       if (part.chainLink !== undefined) {
@@ -3626,6 +3984,26 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       mesh.position.y -= TERMINAL_MIDDLE.y;
       mesh.position.z -= TERMINAL_MIDDLE.z;
       terminalGroup.add(mesh);
+    }
+
+    const printerTerminalGroup = new THREE.Group();
+    printerTerminalGroup.position.set(PRINTER_TERMINAL_MIDDLE.x, PRINTER_TERMINAL_MIDDLE.y, PRINTER_TERMINAL_MIDDLE.z);
+    scene.add(printerTerminalGroup);
+    for (const mesh of printerTerminalMeshes) {
+      mesh.position.x -= PRINTER_TERMINAL_MIDDLE.x;
+      mesh.position.y -= PRINTER_TERMINAL_MIDDLE.y;
+      mesh.position.z -= PRINTER_TERMINAL_MIDDLE.z;
+      printerTerminalGroup.add(mesh);
+    }
+
+    const soloPrinterGroup = new THREE.Group();
+    soloPrinterGroup.position.set(SOLO_PRINTER_HINGE.x, SOLO_PRINTER_HINGE.y, SOLO_PRINTER_HINGE.z);
+    scene.add(soloPrinterGroup);
+    for (const mesh of soloPrinterMeshes) {
+      mesh.position.x -= SOLO_PRINTER_HINGE.x;
+      mesh.position.y -= SOLO_PRINTER_HINGE.y;
+      mesh.position.z -= SOLO_PRINTER_HINGE.z;
+      soloPrinterGroup.add(mesh);
     }
 
     // The lid hangs on its hinge at the back top edge
@@ -3879,6 +4257,31 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           const { tilt, middle } = terminalPose(motions.terminal.open);
           terminalGroup.rotation.x = tilt;
           terminalGroup.position.set(middle.x, middle.y, middle.z);
+        },
+      },
+      printerTerminal: {
+        open: startAt("printerTerminal"),
+        target: startAt("printerTerminal"),
+        durationMs: TERMINAL_MOVE_MS,
+        // The station's printer folded back, the terminal pushed up out, lifted off and laid flat beside it (and back)
+        show: () => {
+          const { tilt, middle } = printerTerminalPose(motions.printerTerminal.open);
+          printerTerminalGroup.rotation.x = tilt;
+          printerTerminalGroup.position.set(middle.x, middle.y, middle.z);
+          soloPrinterGroup.rotation.x = soloPrinterFold(motions.printerTerminal.open);
+        },
+      },
+      // The plain monitor with the mini PC, or the monitor with the PC built in: the other one's parts are put
+      // on a layer the camera does not draw (so whatever else shows or hides them stays as it is)
+      panelPc: {
+        open: startAt("panelPc"),
+        target: startAt("panelPc"),
+        durationMs: MONITOR_SWAP_MS,
+        show: () => {
+          const shown = motions.panelPc.open === 1 ? "panelPc" : "plain";
+          for (const { mesh, kind } of monitorKindMeshes) {
+            mesh.layers.set(kind === shown ? MONITOR_LAYERS.shown : MONITOR_LAYERS.hidden);
+          }
         },
       },
       // Pulled up out of the mini PC's socket, turned flat and laid on the shelf beside the PC (and back)
@@ -4670,9 +5073,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       }
       // the sky stays round the camera
       sky.position.copy(camera.position);
-      // the TSE stick's light: a short flash every few seconds while it is plugged in (the picker's glow under the
+      // the TSE stick's light: on while it is plugged in and the till's mains cable is (the picker's glow under the
       // pointer is its own colour, so the light is set anew for each picture)
-      const lit = motions.tse.open === 0 && now % TSE_LED.everyMs < TSE_LED.onMs;
+      const lit = motions.tse.open === 0 && motions.cable.open === 0;
       for (const led of tseLeds) {
         led.emissive.setHex(TSE_LED.on);
         led.emissiveIntensity = lit ? TSE_LED.intensity : 0;
@@ -4707,8 +5110,11 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       monitorScreen.dispose();
       nfcMark.dispose();
       acsLogo.dispose();
-      tseLabel.dispose();
+      tseFront.dispose();
+      tseBack.dispose();
+      tseSide.dispose();
       powerSymbol.dispose();
+      standbyMark.dispose();
       for (const texture of Object.values(printerSymbols)) texture.dispose();
       spruce.dispose();
       glazedSpruce.dispose();
@@ -4718,6 +5124,12 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       epsonLabel.dispose();
       epsonLabelLight.dispose();
       routerWindow.dispose();
+      fritzLogo.dispose();
+      exoneLogo.dispose();
+      fritzLedNames.dispose();
+      fritzKeyNames.dispose();
+      fritzSocketNames.dispose();
+      fritzLabel.dispose();
       routerLedsTop.dispose();
       routerLedsBottom.dispose();
       customerDisplay.dispose();
@@ -4805,6 +5217,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     cable: open.cable ? t.cableTakeOutAction : t.cableStowAction,
     holder: open.holder ? t.holderTakeOutAction : t.holderStowAction,
     terminal: open.terminal ? t.terminalPutBackAction : t.terminalTakeOutAction,
+    printerTerminal: open.printerTerminal ? t.terminalPutBackAction : t.terminalTakeOutAction,
     kitchenLid: open.kitchenLid ? t.kitchenLidOnAction : t.kitchenLidOffAction,
     kitchenPrinter: open.kitchenPrinter ? t.printerCloseAction : t.printerOpenAction,
     antenna: open.antenna ? t.antennaFoldAction : t.antennaUnfoldAction,
@@ -4813,14 +5226,23 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     kitchenCable: open.kitchenCable ? t.cableStowAction : t.cableTakeOutAction,
     dustCover: open.dustCover ? t.dustCoverOffAction : t.dustCoverOnAction,
     tse: open.tse ? t.tsePlugInAction : t.tseTakeOutAction,
+    panelPc: open.panelPc ? t.panelPcOffAction : t.panelPcOnAction,
   };
   // What the info cards say about each device
   const infoTexts: Record<InfoDevice, InfoText> = {
     monitor: { name: t.infoMonitorName, text: t.infoMonitorText, facts: t.infoMonitorFacts },
+    panelPc: { name: t.infoPanelPcName, text: t.infoPanelPcText, facts: t.infoPanelPcFacts },
     customerDisplay: { name: t.infoDisplayName, text: t.infoDisplayText, facts: t.infoDisplayFacts },
     printer: { name: t.infoPrinterName, text: t.infoPrinterText, facts: t.infoPrinterFacts },
     nfcReader: { name: t.infoNfcName, text: t.infoNfcText, facts: t.infoNfcFacts },
     cardTerminal: { name: t.infoTerminalName, text: t.infoTerminalText, facts: t.infoTerminalFacts },
+    printerTerminal: {
+      name: t.infoPrinterTerminalName,
+      text: t.infoPrinterTerminalText,
+      facts: t.infoPrinterTerminalFacts,
+    },
+    smartphone: { name: t.infoSmartphoneName, text: t.infoSmartphoneText, facts: t.infoSmartphoneFacts },
+    wristband: { name: t.infoWristbandName, text: t.infoWristbandText, facts: t.infoWristbandFacts },
     pc: { name: t.infoPcName, text: t.infoPcText, facts: t.infoPcFacts },
     tse: { name: t.infoTseName, text: t.infoTseText, facts: t.infoTseFacts },
     drawer: { name: t.infoDrawerName, text: t.infoDrawerText, facts: t.infoDrawerFacts },

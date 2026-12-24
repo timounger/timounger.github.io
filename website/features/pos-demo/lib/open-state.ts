@@ -6,7 +6,7 @@
  */
 import { type Openable } from "./box-model";
 
-/** All devices closed (the power cable out, the printer's holder on the box, the card terminal in its cradle, the kitchen printer's lid with its corner piece on its box, its paper cover shut, the routers' antennas folded down, the kitchen printer's mains cable stowed in its box, the TSE stick plugged into the mini PC, the dust cover folded in the box). */
+/** All devices closed (the power cable out, the printer's holder on the box, the card terminal in its cradle, the second one in its printer station, the kitchen printer's lid with its corner piece on its box, its paper cover shut, the routers' antennas folded down, the kitchen printer's mains cable stowed in its box, the TSE stick plugged into the mini PC, the dust cover folded in the box). */
 export const ALL_CLOSED: Record<Openable, boolean> = {
   printer: false,
   drawer: false,
@@ -14,6 +14,7 @@ export const ALL_CLOSED: Record<Openable, boolean> = {
   cable: false,
   holder: false,
   terminal: false,
+  printerTerminal: false,
   kitchenLid: false,
   kitchenPrinter: false,
   antenna: false,
@@ -21,6 +22,7 @@ export const ALL_CLOSED: Record<Openable, boolean> = {
   kitchenCorner: false,
   kitchenCable: false,
   tse: false,
+  panelPc: false,
   dustCover: false,
 };
 

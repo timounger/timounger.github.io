@@ -4,7 +4,14 @@
  * @module
  */
 import { describe, expect, it } from "vitest";
-import { BOX_PARTS, KITCHEN_PRINTER_PARTS } from "./box-model";
+import {
+  BOX_PARTS,
+  KITCHEN_PRINTER_PARTS,
+  PANEL_PC_PARTS,
+  SMARTPHONE_PARTS,
+  SOLO_PRINTER_PARTS,
+  WRISTBAND_PARTS,
+} from "./box-model";
 import { INFO_DEVICES, infoDeviceOf } from "./part-info";
 
 describe("infoDeviceOf", () => {
@@ -35,7 +42,15 @@ describe("infoDeviceOf", () => {
   });
 
   it("finds parts of every device in the 3D view", () => {
-    const found = new Set([...BOX_PARTS, ...KITCHEN_PRINTER_PARTS].map((part) => infoDeviceOf(part.name)));
+    const parts = [
+      ...BOX_PARTS,
+      ...KITCHEN_PRINTER_PARTS,
+      ...SOLO_PRINTER_PARTS,
+      ...SMARTPHONE_PARTS,
+      ...WRISTBAND_PARTS,
+      ...PANEL_PC_PARTS,
+    ];
+    const found = new Set(parts.map((part) => infoDeviceOf(part.name)));
     for (const device of INFO_DEVICES) expect(found.has(device)).toBe(true);
   });
 });
