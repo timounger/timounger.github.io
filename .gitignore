@@ -1,0 +1,32 @@
+# General
+*.log
+*.claude
+CLAUDE.md
+
+# Temporary drop folder for files handed over during development (photos, drawings)
+scratch/
+
+# Python
+__pycache__/
+*.pyc
+
+# Rust
+website/tools/excel-report-rs/target
+
+# website
+website/node_modules
+website/.next
+website/out
+website/build
+website/dist
+website/dist-app
+website/electron/bin
+website/.env*.local
+website/.env
+website/.vercel
+website/.DS_Store
+website/*.log
+website/*.tsbuildinfo
+website/next-env.d.ts
+website/AGENTS.md
+website/docs/api
