@@ -11,6 +11,7 @@
   "tasks": [
     {
       "label": "Website: Dev-Server starten",
+      "icon": { "id": "play" },
       "type": "process",
       "command": "${workspaceFolder}/start.bat",
       "options": {
@@ -29,6 +30,7 @@
     },
     {
       "label": "Website: Dev-Server starten (clean)",
+      "icon": { "id": "debug-restart" },
       "type": "process",
       "command": "${workspaceFolder}/start.bat",
       "args": ["clean"],
@@ -44,6 +46,7 @@
     },
     {
       "label": "Website: Code formatieren",
+      "icon": { "id": "wand" },
       "type": "shell",
       "command": "npm run format",
       "options": {
@@ -58,6 +61,7 @@
     },
     {
       "label": "Website: Format prüfen",
+      "icon": { "id": "checklist" },
       "type": "shell",
       "command": "npm run format:check",
       "options": {
@@ -73,6 +77,7 @@
     },
     {
       "label": "Website: Lint (ESLint)",
+      "icon": { "id": "search" },
       "type": "shell",
       "command": "npm run lint",
       "options": {
@@ -88,6 +93,7 @@
     },
     {
       "label": "Website: Lint + Fix (ESLint)",
+      "icon": { "id": "tools" },
       "type": "shell",
       "command": "npm run lint:fix",
       "options": {
@@ -102,6 +108,7 @@
     },
     {
       "label": "Website: Pakete prüfen (outdated)",
+      "icon": { "id": "versions" },
       "type": "shell",
       "command": "npm run deps:check",
       "options": {
@@ -116,6 +123,7 @@
     },
     {
       "label": "Website: Pakete aktualisieren (sicher)",
+      "icon": { "id": "cloud-download" },
       "type": "shell",
       "command": "npm run deps:update",
       "options": {
@@ -130,6 +138,7 @@
     },
     {
       "label": "Website: Pakete aktualisieren (Major / Breaking)",
+      "icon": { "id": "warning" },
       "type": "shell",
       "command": "npm run deps:upgrade",
       "options": {
@@ -144,6 +153,7 @@
     },
     {
       "label": "Website: API-Doku generieren (TypeDoc)",
+      "icon": { "id": "book" },
       "type": "shell",
       "command": "npm run docs",
       "options": {
