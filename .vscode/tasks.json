@@ -11,6 +11,7 @@
   "tasks": [
     {
       "label": "Website: Dev-Server starten",
+      "detail": "Startet http://localhost:3000 neu und öffnet den Browser",
       "icon": { "id": "play" },
       "type": "process",
       "command": "${workspaceFolder}/start.bat",
@@ -30,6 +31,7 @@
     },
     {
       "label": "Website: Dev-Server starten (clean)",
+      "detail": "Löscht vorher den .next-Cache, hilft bei seltsamen Darstellungen",
       "icon": { "id": "debug-restart" },
       "type": "process",
       "command": "${workspaceFolder}/start.bat",
@@ -46,6 +48,7 @@
     },
     {
       "label": "Website: Code formatieren",
+      "detail": "Formatiert alle Dateien mit Prettier",
       "icon": { "id": "wand" },
       "type": "shell",
       "command": "npm run format",
@@ -61,6 +64,7 @@
     },
     {
       "label": "Website: Format prüfen",
+      "detail": "Zeigt nur an, was nicht formatiert ist, ändert nichts",
       "icon": { "id": "checklist" },
       "type": "shell",
       "command": "npm run format:check",
@@ -77,6 +81,7 @@
     },
     {
       "label": "Website: Lint (ESLint)",
+      "detail": "Prüft die Code-Regeln, ändert nichts",
       "icon": { "id": "search" },
       "type": "shell",
       "command": "npm run lint",
@@ -93,6 +98,7 @@
     },
     {
       "label": "Website: Lint + Fix (ESLint)",
+      "detail": "Behebt, was ESLint selbst beheben kann, und zeigt den Rest an",
       "icon": { "id": "tools" },
       "type": "shell",
       "command": "npm run lint:fix",
@@ -108,6 +114,7 @@
     },
     {
       "label": "Website: Pakete prüfen (outdated)",
+      "detail": "Zeigt veraltete Pakete an, ändert nichts",
       "icon": { "id": "versions" },
       "type": "shell",
       "command": "npm run deps:check",
@@ -123,6 +130,7 @@
     },
     {
       "label": "Website: Pakete aktualisieren (sicher)",
+      "detail": "Nur Updates innerhalb der Versionen, die package.json erlaubt",
       "icon": { "id": "cloud-download" },
       "type": "shell",
       "command": "npm run deps:update",
@@ -138,6 +146,7 @@
     },
     {
       "label": "Website: Pakete aktualisieren (Major / Breaking)",
+      "detail": "Hebt alles auf die neueste Version, auch große Sprünge - danach testen",
       "icon": { "id": "warning" },
       "type": "shell",
       "command": "npm run deps:upgrade",
@@ -153,6 +162,7 @@
     },
     {
       "label": "Website: API-Doku generieren (TypeDoc)",
+      "detail": "Erzeugt die Doku in website/docs/api und öffnet sie im Browser",
       "icon": { "id": "book" },
       "type": "shell",
       "command": "npm run docs",
