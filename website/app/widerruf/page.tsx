@@ -117,7 +117,7 @@ export default function WiderrufPage(): ReactElement {
           <p className="mt-4">Anschrift des/der Verbraucher(s)</p>
           <p className="mt-4">Unterschrift des/der Verbraucher(s) (nur bei Mitteilung auf Papier)</p>
           <p className="mt-4">Datum</p>
-          <p className="mt-4 text-sm text-slate-500 dark:text-slate-500">(*) Unzutreffendes streichen.</p>
+          <p className="mt-4 text-sm text-slate-600 dark:text-slate-400">(*) Unzutreffendes streichen.</p>
         </div>
 
         <h2 className={headingClass}>Weitere Informationen</h2>

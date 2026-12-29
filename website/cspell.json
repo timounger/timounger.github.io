@@ -20,6 +20,7 @@
     "**/*.ini"
   ],
   "words": [
+    "llms",
     "meshopt",
     "meshoptimizer",
     "alica",

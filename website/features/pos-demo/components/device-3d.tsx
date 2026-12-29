@@ -107,6 +107,7 @@ import { meshSmooth, POINT_SIZE } from "../lib/smooth-mesh";
 import type { Round } from "../lib/festival-people";
 import { VIEW_DEPTH, nearPlane } from "../lib/view-depth";
 import { SKY, skySpot, skyStretch } from "../lib/festival-sky";
+import { shadowsDue } from "../lib/shadow-refresh";
 import { type Lang } from "../types";
 
 /** Props for the {@link Device3D} component. */
@@ -3614,6 +3615,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
+    // (drawn anew only when due, see the loop: they cost nearly as many draw calls as half the picture)
+    renderer.shadowMap.autoUpdate = false;
     renderer.domElement.style.touchAction = "none";
     container.appendChild(renderer.domElement);
 
@@ -4358,6 +4361,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     };
     for (const motion of Object.values(motions)) motion.show();
     let lastFrame = performance.now();
+    // when the shadows were last drawn: not yet
+    let lastShadows = -Infinity;
 
     const floorGeometry = new THREE.PlaneGeometry(FLOOR.size, FLOOR.size);
     geometries.push(floorGeometry);
@@ -5005,8 +5010,10 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       const now = performance.now();
       const elapsed = now - lastFrame;
       lastFrame = now;
+      let boxMoves = false;
       for (const motion of Object.values(motions)) {
         if (motion.open === motion.target) continue;
+        boxMoves = true;
         const step = elapsed / motion.durationMs;
         if (reducedMotion) motion.open = motion.target;
         else if (motion.target > motion.open) motion.open = Math.min(motion.target, motion.open + step);
@@ -5079,6 +5086,11 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       for (const led of tseLeds) {
         led.emissive.setHex(TSE_LED.on);
         led.emissiveIntensity = lit ? TSE_LED.intensity : 0;
+      }
+      const walkersAt = festival?.visible ? walkers.map((walker) => walker.body.position) : [];
+      if (shadowsDue(boxMoves, now - lastShadows, walkersAt)) {
+        renderer.shadowMap.needsUpdate = true;
+        lastShadows = now;
       }
       renderer.render(scene, camera);
       // the first picture is there: the loading screen can go

@@ -9,8 +9,11 @@ import { type ReactElement } from "react";
 import Reveal from "@/components/util/reveal";
 import TiltCard from "@/components/util/tilt-card";
 
+/** Net prices in euros: per box and day of use, and once for setting it up and explaining it. */
+export const PRICES = { perDay: 50, setup: 50 };
+
 /** Items included in the rental price, listed in the pricing card. */
-const includes = [
+export const includes = [
   "Konfiguration und Lieferung (Umkreis ca. 20 km)",
   "Persönliche Einweisung vor Ort",
   "Thermorollen in ausreichender Menge",
@@ -34,12 +37,14 @@ export default function Pricing(): ReactElement {
         <Reveal className="mx-auto mt-12 max-w-2xl">
           <TiltCard className="rounded-3xl bg-white p-8 shadow-xl ring-2 ring-slate-400 sm:p-10 dark:bg-slate-950 dark:ring-slate-800">
             <div className="flex items-baseline justify-center gap-2">
-              <span className="text-5xl font-bold tracking-tight text-slate-900 dark:text-white">50 €</span>
+              <span className="text-5xl font-bold tracking-tight text-slate-900 dark:text-white">
+                {PRICES.perDay} €
+              </span>
               <span className="text-slate-600 dark:text-slate-400">pro Box / Einsatztag</span>
             </div>
             <p className="mt-2 text-center text-sm text-slate-600 dark:text-slate-400">
-              zzgl. einmalig <strong>50 €</strong> für Konfiguration und Einweisung
-              <sup className="ml-0.5 font-normal text-slate-400 dark:text-slate-500">*</sup>
+              zzgl. einmalig <strong>{PRICES.setup} €</strong> für Konfiguration und Einweisung
+              <sup className="ml-0.5 font-normal text-slate-600 dark:text-slate-400">*</sup>
             </p>
 
             <ul className="mt-8 space-y-3">
@@ -53,7 +58,7 @@ export default function Pricing(): ReactElement {
               ))}
             </ul>
 
-            <p className="mt-8 text-center text-xs text-slate-500 dark:text-slate-500">
+            <p className="mt-8 text-center text-xs text-slate-600 dark:text-slate-400">
               * Alle Preise netto, zzgl. gesetzlicher Umsatzsteuer.
               <br />
               Transaktionsgebühren von SumUp erfolgen separat über den Anbieter.

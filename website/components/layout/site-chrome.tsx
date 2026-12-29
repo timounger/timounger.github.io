@@ -6,7 +6,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import Header from "./header";
 import Footer from "./footer";
 import AnimatedBackground from "./animated-background";
@@ -20,6 +20,8 @@ import BackToTop from "./back-to-top";
  */
 export default function SiteChrome({ children }: { children: React.ReactNode }): ReactElement {
   const pathname = usePathname();
+  // The page the visit began with is there at once; only those gone to from it fade in
+  const [firstPath] = useState(pathname);
   const isFullscreen = pathname?.startsWith("/demo") || pathname?.startsWith("/kiosk");
 
   if (isFullscreen) {
@@ -32,7 +34,7 @@ export default function SiteChrome({ children }: { children: React.ReactNode }):
       <div className="relative z-10 flex min-h-screen flex-col">
         <Header />
         {/* (a new page fades in: the key starts the animation anew) */}
-        <main key={pathname} className="anim-page flex-1">
+        <main key={pathname} className={pathname === firstPath ? "flex-1" : "anim-page flex-1"}>
           {children}
         </main>
         <Footer />

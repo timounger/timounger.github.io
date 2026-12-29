@@ -21,7 +21,7 @@ interface FaqItem {
 }
 
 /** Frequently asked questions with plain-text answers (also used for JSON-LD). */
-const faqs: FaqItem[] = [
+export const faqs: FaqItem[] = [
   {
     question: "Brauche ich Strom oder Internet?",
     answer:

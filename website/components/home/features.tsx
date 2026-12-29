@@ -17,7 +17,7 @@ interface FeatureLink {
 }
 
 /** Feature cards shown in the features grid (icon, title, description and maybe a link). */
-const features: { icon: typeof Printer; title: string; description: string; link?: FeatureLink }[] = [
+export const features: { icon: typeof Printer; title: string; description: string; link?: FeatureLink }[] = [
   {
     icon: Printer,
     title: "Individuelles Design",

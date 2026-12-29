@@ -44,6 +44,7 @@ website/
 │   ├── globals.css               # Tailwind + DayPicker-Styling
 │   ├── manifest.ts               # PWA-Manifest
 │   ├── robots.ts                 # robots.txt
+│   ├── llms.txt/route.ts         # llms.txt (Kurzfassung für KI-Assistenten)
 │   ├── sitemap.ts                # sitemap.xml (inkl. Image-Sitemap)
 │   ├── about/page.tsx            # Über mich
 │   ├── demo/page.tsx             # Live-Demo (Vollbild)

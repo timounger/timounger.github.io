@@ -48,10 +48,16 @@
   }
 }
 
-/* Entrances: the hero's parts rising in one after the other, a page fading in, the sent form's tick popping up */
+/* Entrances: the hero's parts sliding up one after the other, a page fading in, the sent form's tick popping up */
 @keyframes rise-in {
   from {
     opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+/* (the hero's parts are seen from the first picture on and only slide up: faded in, they would count as loaded late) */
+@keyframes lift-in {
+  from {
     transform: translateY(0.75rem);
   }
 }
@@ -73,6 +79,9 @@
 @layer utilities {
   .anim-rise {
     animation: rise-in 0.6s ease-out backwards;
+  }
+  .anim-lift {
+    animation: lift-in 0.6s ease-out backwards;
   }
   .anim-page {
     animation: page-in 0.3s ease-out;
@@ -96,6 +105,7 @@
   .anim-float-b,
   .anim-float-c,
   .anim-rise,
+  .anim-lift,
   .anim-page,
   .anim-pop {
     animation: none;

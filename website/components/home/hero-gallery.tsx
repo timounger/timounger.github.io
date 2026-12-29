@@ -66,8 +66,12 @@ export default function HeroGallery(): ReactElement {
   const autoScrollRaf = useRef<number | null>(null);
 
   useEffect(() => {
+    const strip = stripRef.current;
     const btn = thumbRefs.current[active];
-    btn?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+    // Only the strip is moved: scrollIntoView would also move the page, already while it loads on a phone
+    if (strip && btn) {
+      strip.scrollTo({ left: btn.offsetLeft - (strip.clientWidth - btn.clientWidth) / 2, behavior: "smooth" });
+    }
   }, [active]);
 
   /**
