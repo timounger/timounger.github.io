@@ -158,6 +158,27 @@ export type BoxMaterial =
   | "signFireStation"
   | "stationOrange"
   | "signCarWash"
+  | "signStation"
+  | "signMill"
+  | "houseGrey"
+  | "houseBlue"
+  | "fairPurple"
+  | "printGalaxy"
+  | "printGalaxyBooth"
+  | "printSaloonSign"
+  | "printSaloonInside"
+  | "printSnack"
+  | "printSnackHeader"
+  | "printFences"
+  | "fenceMesh"
+  | "ballMesh"
+  | "containerBlue"
+  | "leavesDark"
+  | "leavesCopper"
+  | "printBeerSide"
+  | "printBeerRear"
+  | "printSmallTrailer"
+  | "printCoolTrailer"
   | "washTilesPier"
   | "washTilesLintel"
   | "washFloor"
@@ -284,6 +305,18 @@ interface CylinderPart {
   position: Vec3;
 }
 
+/** A part of a picture, in shares of it: from the lower left (0, 0) to the upper right (1, 1). */
+export interface PictureClip {
+  /** Its left edge. */
+  left: number;
+  /** Its right edge. */
+  right: number;
+  /** Its lower edge. */
+  bottom: number;
+  /** Its upper edge. */
+  top: number;
+}
+
 /** A flat four-cornered face between any four points, seen from both sides (a housing's sloping side, a slot on it). */
 interface QuadPart {
   /** Marks the part as a four-cornered face. */
@@ -294,6 +327,10 @@ interface QuadPart {
   material: BoxMaterial;
   /** Its four corners in turn round it, relative to `position`. */
   points: Vec3[];
+  /** Shows its material's whole picture, its corners from the picture's lower left on anticlockwise. */
+  picture?: boolean;
+  /** Shows only this part of the picture. */
+  clip?: PictureClip;
   /** Offset of the corners. */
   position: Vec3;
 }

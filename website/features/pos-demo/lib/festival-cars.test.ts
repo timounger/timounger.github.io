@@ -14,16 +14,22 @@ import {
   FESTIVAL_TRAFFIC,
   type CarModel,
 } from "./festival-cars";
-import { FESTIVAL_CAROUSEL, FESTIVAL_OUTSIDE_PARTS } from "./festival-scene";
+import { FESTIVAL_FAIR_PARTS } from "./festival-fair";
+import { FESTIVAL_BANK, FESTIVAL_OUTSIDE_PARTS } from "./festival-scene";
+import { STREET_WIDTH, streetAt } from "./festival-survey";
 
 /** The car parks' grounds: every car stands wholly on one of them. */
-const GROUNDS = /^outside-(bays-\d+|car-park|bank-lot|petrol-bays|end-bays)$/;
+const GROUNDS = /^outside-(bays-\d+|car-park|bank-lot|petrol-bays|end-bays-\d+)$/;
 /** The car parks right before the tent: kept mostly free. */
 const BEFORE_TENT = /^outside-bays-\d+$/;
+/** The gravel bays along the lane's bend: one each. */
+const GRAVEL = /^outside-end-bays-/;
 /** The car parks with two rows of bays. */
 const TWO_ROWS = /^outside-(bays-\d+|bank-lot)$/;
 /** How close to a quarter turn the cars stand (radians). */
 const ASLANT = 0.05;
+/** How the bank's car park is turned (its cars stand in its own frame). */
+const BANK_TURN = FESTIVAL_BANK.at.turn ?? 0;
 /** How far a car's box may reach over its car park's edge (its corners, turned a little). */
 const OVER = 12;
 
@@ -39,11 +45,22 @@ function overlap(a: Bounds, b: Bounds): boolean {
 }
 
 describe("the parked cars", () => {
-  const grounds = FESTIVAL_OUTSIDE_PARTS.filter((p) => GROUNDS.test(p.name)).map((p) => ({
-    name: p.name,
-    box: partBounds(p),
-  }));
-  const boxes = FESTIVAL_CARS.map(carBounds);
+  const grounds = [...FESTIVAL_OUTSIDE_PARTS, ...FESTIVAL_BANK.parts]
+    .filter((p) => GROUNDS.test(p.name))
+    .map((p) => ({ name: p.name, box: partBounds(p) }));
+  // (the bank's cars turned back into its own frame, where its car park lies straight)
+  const straight = FESTIVAL_CARS.map((car) => {
+    const { at } = FESTIVAL_BANK;
+    const [dx, dz] = [car.at.x - at.x, car.at.z - at.z];
+    const back = {
+      x: dx * Math.cos(BANK_TURN) - dz * Math.sin(BANK_TURN),
+      y: car.at.y,
+      z: dx * Math.sin(BANK_TURN) + dz * Math.cos(BANK_TURN),
+      turn: (car.at.turn ?? 0) - BANK_TURN,
+    };
+    return car.at.x < -2000 ? { ...car, at: back } : car;
+  });
+  const boxes = straight.map(carBounds);
 
   it("has a file and a size for every model", () => {
     const models = Object.keys(CAR_FILES) as CarModel[];
@@ -56,7 +73,10 @@ describe("the parked cars", () => {
       (TWO_ROWS.test(g.name) ? 2 : 1) * Math.floor((g.box.max.z - g.box.min.z) / 250);
     const cars = (g: { box: Bounds }): number => boxes.filter((box) => overlap(box, g.box)).length;
     const before = grounds.filter((g) => BEFORE_TENT.test(g.name));
-    const others = grounds.filter((g) => !BEFORE_TENT.test(g.name));
+    const others = grounds.filter((g) => !BEFORE_TENT.test(g.name) && !GRAVEL.test(g.name));
+    const gravel = grounds.filter((g) => GRAVEL.test(g.name));
+    const onGravel = gravel.reduce((sum, g) => sum + (cars(g) > 0 ? 1 : 0), 0);
+    expect(onGravel).toBeGreaterThan(gravel.length / 3);
     expect(before).toHaveLength(2);
     const few = before.reduce((sum, g) => sum + cars(g), 0);
     expect(few).toBeGreaterThan(2);
@@ -68,23 +88,22 @@ describe("the parked cars", () => {
     expect(others.reduce((sum, g) => sum + cars(g), 0)).toBeLessThan(others.reduce((sum, g) => sum + bays(g), 0));
   });
 
-  it("leaves the bays between the tent and the carousel free", () => {
-    const wheel = FESTIVAL_CAROUSEL.parts.map(partBounds);
-    const from = Math.min(...wheel.map((b) => b.min.z));
-    const to = Math.max(...wheel.map((b) => b.max.z));
-    const beside = Math.min(...wheel.map((b) => b.min.x));
-    const near = boxes.filter(
-      (box) => box.max.x < beside + 100 && box.min.x > beside - 1000 && box.max.z > from - 100 && box.min.z < to + 100,
-    );
-    expect(near).toHaveLength(0);
-    // (the short block beside the carousel has none, the long one keeps its few)
+  it("leaves the ground free where the fair stands", () => {
+    const fair = FESTIVAL_FAIR_PARTS.map(partBounds);
+    boxes.forEach((box, i) => {
+      expect(
+        fair.some((b) => overlap(box, b)),
+        `car ${i}`,
+      ).toBe(false);
+    });
+    // (the short block, where the railway is, has none; the long one keeps its few)
     const [long, short] = [1, 2].map((k) => grounds.find((g) => g.name === `outside-bays-${k}`));
     expect(boxes.filter((box) => short !== undefined && overlap(box, short.box))).toHaveLength(0);
     expect(boxes.filter((box) => long !== undefined && overlap(box, long.box)).length).toBeGreaterThan(2);
   });
 
   it("stands every car on a car park, on its ground", () => {
-    FESTIVAL_CARS.forEach((car, i) => {
+    straight.forEach((car, i) => {
       const box = boxes[i];
       const ground = grounds.find(
         (g) =>
@@ -99,7 +118,7 @@ describe("the parked cars", () => {
   });
 
   it("stands the cars across their bays, some nose first and some backed in", () => {
-    for (const car of FESTIVAL_CARS) {
+    for (const car of straight) {
       expect(Math.abs(Math.abs(car.at.turn ?? 0) - Math.PI / 2)).toBeLessThan(ASLANT);
     }
     expect(FESTIVAL_CARS.some((car) => (car.at.turn ?? 0) > 0)).toBe(true);
@@ -149,7 +168,6 @@ describe("the parked cars", () => {
 
 describe("the traffic on the street", () => {
   const street = FESTIVAL_OUTSIDE_PARTS.filter((p) => p.name === "outside-street").map(partBounds)[0];
-  const middle = (street.min.z + street.max.z) / 2;
   /** The seconds looked at: several rounds of every car, in small steps. */
   const times = Array.from({ length: 4000 }, (_, k) => k / 10);
 
@@ -159,10 +177,10 @@ describe("the traffic on the street", () => {
     for (const car of FESTIVAL_TRAFFIC) {
       const half = CAR_MODELS[car.model].w / 2;
       // (driving towards +x, the right-hand side is towards +z; seen towards +z, +x is on the left)
-      if (car.way > 0) expect(car.z - half).toBeGreaterThan(middle);
-      else expect(car.z + half).toBeLessThan(middle);
-      expect(car.z - half).toBeGreaterThan(street.min.z);
-      expect(car.z + half).toBeLessThan(street.max.z);
+      if (car.way > 0) expect(car.off - half).toBeGreaterThan(STREET_WIDTH / 2);
+      else expect(car.off + half).toBeLessThan(STREET_WIDTH / 2);
+      expect(car.off - half).toBeGreaterThan(0);
+      expect(car.off + half).toBeLessThan(STREET_WIDTH);
     }
   });
 
@@ -178,9 +196,11 @@ describe("the traffic on the street", () => {
         expect(at.x).toBeGreaterThanOrEqual(street.min.x);
         expect(at.x).toBeLessThanOrEqual(street.max.x);
         expect(at.y).toBeCloseTo(street.max.y);
-        expect(at.z).toBe(car.z);
-        // (a quarter turn puts the front, +z, to +x)
-        expect(Math.sin(at.turn ?? 0)).toBeCloseTo(car.way);
+        // (in its lane all through the street's bend, looking along it: a quarter turn puts the front, +z, to +x)
+        expect(at.z - streetAt(at.x)).toBeCloseTo(car.off, 5);
+        expect(Math.sin(at.turn ?? 0) * car.way).toBeGreaterThan(0.95);
+        const slope = (streetAt(at.x + 300) - streetAt(at.x - 300)) / 600;
+        expect(Math.cos(at.turn ?? 0) / Math.sin(at.turn ?? 0)).toBeCloseTo(slope, 5);
       }
       // it moves the way it looks
       const first = drivingAt(car, -car.after + 1);

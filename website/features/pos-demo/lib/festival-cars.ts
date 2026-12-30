@@ -8,7 +8,9 @@
  * @module
  */
 import { partBounds, type Bounds } from "./box-model";
-import { FESTIVAL_CAROUSEL, FESTIVAL_OUTSIDE_PARTS, type Placement } from "./festival-scene";
+import { FESTIVAL_FAIR_PARTS } from "./festival-fair";
+import { FESTIVAL_BANK, FESTIVAL_OUTSIDE_PARTS, type Placement, type TurnedParts } from "./festival-scene";
+import { STREET_WIDTH, streetAt } from "./festival-survey";
 
 /** The cars' models. */
 export type CarModel = "saloon" | "hatchback" | "suv" | "coupe" | "sports";
@@ -36,25 +38,22 @@ export const CAR_MODELS: Record<CarModel, { w: number; h: number; l: number }> =
 
 /**
  * How the cars are spread: of every bay `filled` are taken (by chance, but
- * the same on every visit: see `chance`; right before the tent only `few`:
- * those bays are kept free for the festival - and none between the tent and
- * the carousel, nor a bay's width to either side of that); a car stands off its bay's middle
+ * the same on every visit: see `chance`; right before the tent only `few`,
+ * and none where the fair stands); a car stands off its bay's middle
  * by up to `play` of the room it has, turned up to `aslant` (radians) off
  * the bay; `models` and `paints` are drawn from as often as they are named
  * (`often`).
  */
 const PARKING = {
   filled: 0.72,
-  few: 0.2,
-  // no cars this far from the carousel towards the tent
-  near: 1100,
+  few: 0.5,
   play: 0.6,
   aslant: 0.03,
   // a bay is the room between two lines at most this much further apart than the bays' own width
   slack: 1.2,
   // the gravel bays without lines: this wide each
   bay: 250,
-  chance: { seed: 20261218, times: 1664525, plus: 1013904223, of: 4294967296 },
+  chance: { seed: 20261237, times: 1664525, plus: 1013904223, of: 4294967296 },
   models: [
     { model: "saloon", often: 3 },
     { model: "hatchback", often: 4 },
@@ -79,14 +78,15 @@ const PARKING = {
  * Where the bays are: the parts whose names match `lines` are a car park's
  * white lines across (a bay between each two neighbours), `rows` cars deep;
  * a part matching `ground` is a car park without lines, cut into bays;
- * `filled` of its bays are taken.
+ * `filled` of its bays are taken; `on` the turned parts it belongs to (those
+ * straight along the tent when left out).
  */
-const CAR_PARKS: { lines?: RegExp; ground?: RegExp; rows: number; filled: number }[] = [
+const CAR_PARKS: { lines?: RegExp; ground?: RegExp; rows: number; filled: number; on?: TurnedParts }[] = [
   { lines: /^outside-bays-\d+-line-\d+$/, rows: 2, filled: PARKING.few },
   { lines: /^outside-car-park-line-\d+$/, rows: 1, filled: PARKING.filled },
-  { lines: /^outside-bank-lot-line-\d+-\d+$/, rows: 1, filled: PARKING.filled },
-  { lines: /^outside-petrol-bays-line-\d+$/, rows: 1, filled: PARKING.filled },
-  { ground: /^outside-end-bays$/, rows: 1, filled: PARKING.filled },
+  { lines: /^outside-bank-lot-line-\d+-\d+$/, rows: 1, filled: PARKING.filled, on: FESTIVAL_BANK },
+  { ground: /^outside-petrol-bays$/, rows: 1, filled: PARKING.filled },
+  { ground: /^outside-end-bays-\d+$/, rows: 1, filled: PARKING.filled },
 ];
 
 /** A parking bay: its middle on the ground, how `deep` (across the tent, the way the cars stand) and how `wide`. */
@@ -102,6 +102,9 @@ interface Bay {
   /** The room for a car's width. */
   wide: number;
 }
+
+/** The frame of all that is straight along the tent. */
+const STRAIGHT: Placement = { x: 0, y: 0, z: 0, turn: 0 };
 
 /** A parked car. */
 export interface ParkedCar {
@@ -158,14 +161,14 @@ function baysOn(ground: Bounds): Bay[] {
 /**
  * All the parking bays round the tent.
  *
- * @returns the bays, each with how many of its car park's bays are taken
+ * @returns the bays, each with how many of its car park's bays are taken and the frame it lies in
  */
-function parkingBays(): (Bay & { filled: number })[] {
-  return CAR_PARKS.flatMap(({ lines, ground, rows, filled }) => {
+function parkingBays(): (Bay & { filled: number; frame: Placement })[] {
+  return CAR_PARKS.flatMap(({ lines, ground, rows, filled, on }) => {
     // (each car park's lines by their name without the last number)
     const parks = new Map<string, Bounds[]>();
     const grounds: Bounds[] = [];
-    for (const part of FESTIVAL_OUTSIDE_PARTS) {
+    for (const part of on?.parts ?? FESTIVAL_OUTSIDE_PARTS) {
       if (lines?.test(part.name)) {
         const park = part.name.replace(/-\d+$/, "");
         parks.set(park, [...(parks.get(park) ?? []), partBounds(part)]);
@@ -173,7 +176,7 @@ function parkingBays(): (Bay & { filled: number })[] {
       if (ground?.test(part.name)) grounds.push(partBounds(part));
     }
     const bays = [...[...parks.values()].flatMap((own) => baysBetween(own, rows)), ...grounds.flatMap(baysOn)];
-    return bays.map((bay) => ({ ...bay, filled }));
+    return bays.map((bay) => ({ ...bay, filled, frame: on?.at ?? STRAIGHT }));
   });
 }
 
@@ -210,33 +213,50 @@ function drawn<T extends { often: number }>(entries: readonly T[], at: number): 
   return found ?? entries[entries.length - 1];
 }
 
+/** Which word of a fair part's name says whose it is (`outside-fair-saloon-...`). */
+const FAIR_RIDE = 2;
+
 /** The cars parked round the tent: across their bays, some nose first, some backed in. */
 export const FESTIVAL_CARS: readonly ParkedCar[] = (() => {
   const next = chance();
-  // the carousel's box: the bays between it and the tent (and one more to either side) stay free
-  const wheel = FESTIVAL_CAROUSEL.parts.map(partBounds);
-  const clear = {
-    x: Math.min(...wheel.map((b) => b.min.x)),
-    from: Math.min(...wheel.map((b) => b.min.z)) - PARKING.bay,
-    to: Math.max(...wheel.map((b) => b.max.z)) + PARKING.bay,
-  };
+  // the ground each of the fair's rides and booths takes
+  const rides = new Map<string, Bounds[]>();
+  for (const part of FESTIVAL_FAIR_PARTS) {
+    const ride = part.name.split("-")[FAIR_RIDE];
+    rides.set(ride, [...(rides.get(ride) ?? []), partBounds(part)]);
+  }
+  const fair = [...rides.values()].map((boxes) => ({
+    min: { x: Math.min(...boxes.map((b) => b.min.x)), z: Math.min(...boxes.map((b) => b.min.z)) },
+    max: { x: Math.max(...boxes.map((b) => b.max.x)), z: Math.max(...boxes.map((b) => b.max.z)) },
+  }));
+  const free = (bay: Bay): boolean =>
+    fair.every(
+      ({ min, max }) =>
+        bay.x + bay.deep / 2 <= min.x ||
+        bay.x - bay.deep / 2 >= max.x ||
+        bay.z + bay.wide / 2 <= min.z ||
+        bay.z - bay.wide / 2 >= max.z,
+    );
   return parkingBays().flatMap((bay): ParkedCar[] => {
     // (the numbers are drawn for such a bay all the same: the other bays keep their cars)
-    const taken =
-      next() < bay.filled &&
-      !(bay.x < clear.x && bay.x > clear.x - PARKING.near && bay.z > clear.from && bay.z < clear.to);
+    const taken = next() < bay.filled && free(bay);
     const { model } = drawn(PARKING.models, next());
     const { paint } = drawn(PARKING.paints, next());
     const size = CAR_MODELS[model];
     const play = (room: number): number => ((room * PARKING.play) / 2) * (2 * next() - 1);
+    const x = bay.x + play(bay.deep - size.l);
+    const z = bay.z + play(bay.wide - size.w);
+    const turn = (next() < 1 / 2 ? 1 : -1) * (Math.PI / 2) + PARKING.aslant * (2 * next() - 1);
+    const { frame } = bay;
+    const round = frame.turn ?? 0;
     const car: ParkedCar = {
       model,
       paint,
       at: {
-        x: bay.x + play(bay.deep - size.l),
-        y: bay.y,
-        z: bay.z + play(bay.wide - size.w),
-        turn: (next() < 1 / 2 ? 1 : -1) * (Math.PI / 2) + PARKING.aslant * (2 * next() - 1),
+        x: frame.x + x * Math.cos(round) + z * Math.sin(round),
+        y: frame.y + bay.y,
+        z: frame.z - x * Math.sin(round) + z * Math.cos(round),
+        turn: turn + round,
       },
     };
     return taken ? [car] : [];
@@ -312,8 +332,8 @@ export interface DrivingCar {
   to: number;
   /** The street's surface. */
   y: number;
-  /** Its lane's middle (along the tent). */
-  z: number;
+  /** Its lane's middle: how far off the street's kerb on the tent's side. */
+  off: number;
 }
 
 /** The cars driving along the street: on the right, both ways. */
@@ -330,11 +350,14 @@ export const FESTIVAL_TRAFFIC: readonly DrivingCar[] = (() => {
         to: b.max.x,
         y: b.max.y,
         // (driving towards +x, the right-hand side is towards +z)
-        z: (b.min.z + b.max.z) / 2 + (way * (b.max.z - b.min.z)) / (2 * 2),
+        off: STREET_WIDTH / 2 + (way * STREET_WIDTH) / (2 * 2),
       })),
     ),
   );
 })();
+
+/** How far (cm) before and behind a driving car the street's bend is looked at. */
+const BEND_AHEAD = 300;
 
 /**
  * Where a driving car is at a time.
@@ -346,8 +369,9 @@ export const FESTIVAL_TRAFFIC: readonly DrivingCar[] = (() => {
 export function drivingAt(car: DrivingCar, seconds: number): Placement | null {
   const round = (((seconds + car.after) % car.every) + car.every) % car.every;
   const gone = round * car.speed;
-  const on = gone <= car.to - car.from;
-  return on
-    ? { x: car.way > 0 ? car.from + gone : car.to - gone, y: car.y, z: car.z, turn: (car.way * Math.PI) / 2 }
-    : null;
+  const x = car.way > 0 ? car.from + gone : car.to - gone;
+  // (it follows the street's bend, looking where that leads a little further on)
+  const ahead = streetAt(x + BEND_AHEAD) - streetAt(x - BEND_AHEAD);
+  const turn = Math.atan2(car.way * 2 * BEND_AHEAD, car.way * ahead);
+  return gone <= car.to - car.from ? { x, y: car.y, z: streetAt(x) + car.off, turn } : null;
 }

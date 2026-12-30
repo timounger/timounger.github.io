@@ -8,29 +8,23 @@
 export {
   FESTIVAL_BOX_RISE,
   FESTIVAL_CAMERA_REACH,
-  FESTIVAL_CAROUSEL,
-  FESTIVAL_CAROUSEL_SPIN,
   FESTIVAL_FLOOR,
   FESTIVAL_FRAME_PARTS,
   FESTIVAL_FRYER_BASKET,
   FESTIVAL_GRILL_SAUSAGE,
   FESTIVAL_GROUND,
-  FESTIVAL_HOME,
   FESTIVAL_KITCHEN_PRINTER,
   FESTIVAL_OUTSIDE_PARTS,
   FESTIVAL_PAN,
   FESTIVAL_PARTS,
-  FESTIVAL_PITCH,
-  FESTIVAL_PLAY,
   FESTIVAL_POWER_PARTS,
   FESTIVAL_REPEATS,
-  FESTIVAL_RIVER,
   FESTIVAL_SHADOW_CASTERS,
   FESTIVAL_SPIN,
   FESTIVAL_SPITS,
   FESTIVAL_START_VIEW,
   floorRise,
-  holdCameraInTent,
+  holdCameraOnMap,
 } from "../lib/festival-scene";
 export {
   basketLift,
@@ -46,6 +40,10 @@ export {
   WALK,
   WORKER_ROUTES,
 } from "../lib/festival-people";
+export { FESTIVAL_CAROUSEL, FESTIVAL_CAROUSEL_SPIN, FESTIVAL_FAIR_PARTS } from "../lib/festival-fair";
+export { FESTIVAL_FENCE_PARTS } from "../lib/festival-fences";
+export { FESTIVAL_GROUNDS_PARTS } from "../lib/festival-grounds";
+export { FESTIVAL_TURNED } from "../lib/festival-turned";
 export { CAR_FILES, drivingAt, FESTIVAL_CARS, FESTIVAL_TRAFFIC, type DrivingCar } from "../lib/festival-cars";
 export { INSTRUMENT_FILES, INSTRUMENT_MODEL } from "../lib/instrument-model";
 export { armPose, CLIP_FILES, PERSON_FILES } from "../lib/person-model";

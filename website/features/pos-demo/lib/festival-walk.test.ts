@@ -5,7 +5,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { modelBounds, partBounds, type Vec3 } from "./box-model";
-import { FESTIVAL_FLOOR, FESTIVAL_OUTSIDE_PARTS, FESTIVAL_WALK_START } from "./festival-scene";
+import { FESTIVAL_FENCE_PARTS } from "./festival-fences";
+import { FESTIVAL_BANK, FESTIVAL_FLOOR, FESTIVAL_GROUNDS_SPOTS, FESTIVAL_WALK_START } from "./festival-scene";
+import { turnedBounds } from "./festival-turned";
 import { copies, group, part } from "./festival-test-helpers";
 import { festivalWalkWorld, WALKER, walkWorld } from "./festival-walk";
 
@@ -87,12 +89,20 @@ describe("walking through the festival tent", () => {
     const among = places.filter((p) => tables.some((table) => inside(p, table, -WALKER.radius)));
     expect(among.map((p) => `${p.x},${p.z}`)).toEqual([]);
     // nobody stands on a table: the only heights reached above a step are the stage and what lies on it, and
-    // the terrace up the steps before the bank
+    // the terrace up the steps before the bank, and the higher ground up the embankment
     const deck = partBounds(part("stage-deck"));
     const stage = group("stage-");
-    const terrace = modelBounds(FESTIVAL_OUTSIDE_PARTS.filter((p) => /^outside-bank-(terrace|step-)/.test(p.name)));
+    const steps = FESTIVAL_BANK.parts.filter((p) => /^outside-bank-(terrace|step-)/.test(p.name));
+    const terrace = turnedBounds({ ...FESTIVAL_BANK, parts: steps });
+    const { foot } = FESTIVAL_GROUNDS_SPOTS.bank;
+    // (and the low pile of boards in the yard behind the stage)
+    const boards = modelBounds(FESTIVAL_FENCE_PARTS.filter((p) => p.name.startsWith("outside-fence-board-")));
     const high = places.filter((p) => p.y > FESTIVAL_FLOOR + WALKER.step);
-    expect(high.filter((p) => !inside(p, stage) && !inside(p, terrace)).map((p) => `${p.x},${p.y},${p.z}`)).toEqual([]);
+    expect(
+      high
+        .filter((p) => !inside(p, stage) && !terrace.some((b) => inside(p, b)) && !inside(p, boards) && p.x < foot)
+        .map((p) => `${p.x},${p.y},${p.z}`),
+    ).toEqual([]);
     expect(Math.max(...high.map((p) => p.y))).toBeLessThan(deck.max.y + WALKER.step);
   });
 

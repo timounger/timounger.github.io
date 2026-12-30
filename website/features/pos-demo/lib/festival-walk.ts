@@ -8,16 +8,20 @@
  */
 import { partBounds, type Bounds, type BoxPart, type Vec3 } from "./box-model";
 import { carBounds, FESTIVAL_CARS } from "./festival-cars";
+import { FESTIVAL_FAIR_PARTS } from "./festival-fair";
+import { FESTIVAL_FENCE_PARTS } from "./festival-fences";
+import { FESTIVAL_GROUNDS_PARTS } from "./festival-grounds";
 import { FESTIVAL_PEOPLE_REPEATS } from "./festival-people";
 import {
   FESTIVAL_FLOOR,
-  FESTIVAL_HOME,
+  FESTIVAL_GROUND,
+  FESTIVAL_GROUNDS_SPOTS,
   FESTIVAL_OUTSIDE_PARTS,
   FESTIVAL_PARTS,
-  FESTIVAL_PLAY,
   FESTIVAL_REPEATS,
-  type Placement,
 } from "./festival-scene";
+import { HOME_GROUND_FROM, homeRiseAt } from "./festival-home-ground";
+import { FESTIVAL_TURNED_SOLIDS, placed, turnedBounds } from "./festival-turned";
 
 /**
  * Someone walking through the tent: `radius` round and `height` high, the
@@ -70,79 +74,134 @@ export interface WalkWorld {
   move: (from: Vec3, by: Spot) => Vec3;
 }
 
+/** How far (cm) a long level thing standing aslant reaches in one box at most, both across and along. */
+const PIECE = 40;
+
+/**
+ * The boxes round a straight stretch between two points, piece by piece where
+ * it runs aslant (a fence is no block as wide as it is long); one that rises
+ * is a single box, no stairs.
+ *
+ * @param from - where it begins
+ * @param to - where it ends
+ * @param r - how far it reaches out all round
+ * @param rise - how much higher than its points it reaches
+ * @returns the boxes
+ */
+function stretch(from: Vec3, to: Vec3, r: number, rise: number): Bounds[] {
+  const aslant = Math.min(Math.abs(to.x - from.x), Math.abs(to.z - from.z));
+  const count = from.y === to.y ? Math.max(1, Math.ceil(aslant / PIECE)) : 1;
+  const at = (k: number): Vec3 => ({
+    x: from.x + ((to.x - from.x) * k) / count,
+    y: from.y + ((to.y - from.y) * k) / count,
+    z: from.z + ((to.z - from.z) * k) / count,
+  });
+  return Array.from({ length: count }, (_, k) => {
+    const [a, b] = [at(k), at(k + 1)];
+    return {
+      min: { x: Math.min(a.x, b.x) - r, y: Math.min(a.y, b.y) - r, z: Math.min(a.z, b.z) - r },
+      max: { x: Math.max(a.x, b.x) + r, y: Math.max(a.y, b.y) + r + rise, z: Math.max(a.z, b.z) + r },
+    };
+  });
+}
+
 /**
  * The boxes round a part's solid pieces: a tube stretch by stretch (a rail
- * running up a slope is not a wall), every other part as a whole.
+ * running up a slope is not a wall), an upright picture (a banner, a fence's
+ * wire) along its lower edge, every other part as a whole.
  *
  * @param part - the part
  * @returns the boxes
  */
 function solidsOf(part: BoxPart): Bounds[] {
   let solids = [partBounds(part)];
+  const moved = (p: Vec3): Vec3 => ({
+    x: p.x + part.position.x,
+    y: p.y + part.position.y,
+    z: p.z + part.position.z,
+  });
   if (part.kind === "tube" && part.points.length > 1) {
     const r = Math.max(part.radius, ...(part.radii ?? []));
-    const { x, y, z } = part.position;
-    solids = part.points.slice(1).map((end, k) => {
-      const start = part.points[k];
-      return {
-        min: {
-          x: x + Math.min(start.x, end.x) - r,
-          y: y + Math.min(start.y, end.y) - r,
-          z: z + Math.min(start.z, end.z) - r,
-        },
-        max: {
-          x: x + Math.max(start.x, end.x) + r,
-          y: y + Math.max(start.y, end.y) + r,
-          z: z + Math.max(start.z, end.z) + r,
-        },
-      };
-    });
+    solids = part.points.slice(1).flatMap((end, k) => stretch(moved(part.points[k]), moved(end), r, 0));
+  } else if (part.kind === "quad" && part.picture) {
+    const [left, right, , upper] = part.points;
+    solids = stretch(moved(left), moved(right), 0, upper.y - left.y);
   }
   return solids;
 }
 
 /**
- * A box of a repeat's part where one of its copies stands: turned round the
- * upright axis and moved there.
- *
- * @param b - the box round the origin
- * @param at - where the copy stands
- * @returns the box round the turned one
+ * The embankment's parts and the ground before the home: walked on as high as
+ * the ground is there (see `embankmentSolids`), not on the boxes round its
+ * aslant paving; nor does anyone stand on its plants.
  */
-function placed(b: Bounds, at: Placement): Bounds {
-  const turn = at.turn ?? 0;
-  const corners = [b.min.x, b.max.x].flatMap((x) =>
-    [b.min.z, b.max.z].map((z) => ({
-      x: x * Math.cos(turn) + z * Math.sin(turn),
-      z: -x * Math.sin(turn) + z * Math.cos(turn),
-    })),
-  );
-  const xs = corners.map((c) => c.x + at.x);
-  const zs = corners.map((c) => c.z + at.z);
-  return {
-    min: { x: Math.min(...xs), y: b.min.y + at.y, z: Math.min(...zs) },
-    max: { x: Math.max(...xs), y: b.max.y + at.y, z: Math.max(...zs) },
+const EMBANKMENT = /^outside-(embankment|home-)/;
+
+/** How long (cm) the pieces along the tent are in which the ground before the home is followed. */
+const SLOPE_PIECE = 50;
+
+/** The slope as low steps this wide (cm) at least: wide enough to stand on, each lower than a step. */
+const SLOPE_STEP = 28;
+
+/** Ground no more than this (cm) higher or lower is level. */
+const LEVEL = 0.01;
+
+/**
+ * The embankment as boxes: its slope as a flight of low steps, behind that the
+ * higher ground; before the home, piece by piece along the tent, the ramp, the
+ * beds, the stairs and the walk as high as they are there.
+ *
+ * @returns the boxes
+ */
+function embankmentSolids(): Bounds[] {
+  const { bank, ground: low } = FESTIVAL_GROUNDS_SPOTS;
+  const { min, max } = FESTIVAL_GROUND;
+  const count = Math.ceil((max.x - bank.foot) / SLOPE_STEP);
+  const slice = (from: number, to: number): Bounds[] => {
+    const boxes: Bounds[] = [];
+    for (let i = 0; i < count; i++) {
+      const left = bank.foot + i * SLOPE_STEP;
+      const up = low + homeRiseAt(left + SLOPE_STEP / 2, (from + to) / 2, bank);
+      const last = boxes.at(-1);
+      // (what is level is one box)
+      if (last && Math.abs(last.max.y - up) < LEVEL) last.max.x = left + SLOPE_STEP;
+      else boxes.push({ min: { x: left, y: low, z: from }, max: { x: left + SLOPE_STEP, y: up, z: to } });
+    }
+    return boxes.filter((b) => b.max.y > low + LEVEL);
   };
+  const pieces = Math.ceil((HOME_GROUND_FROM - min.z) / SLOPE_PIECE);
+  return [
+    ...slice(HOME_GROUND_FROM, bank.near),
+    ...Array.from({ length: pieces }, (_, i) =>
+      slice(HOME_GROUND_FROM - (i + 1) * SLOPE_PIECE, HOME_GROUND_FROM - i * SLOPE_PIECE),
+    ).flat(),
+  ];
 }
 
 /**
  * Everything solid in and round the festival tent, as boxes: the scene's
- * parts, the copies of what is set up many times, the senior citizens' home
- * and the wobble bridge standing aslant, the parked cars, the people sitting
+ * parts, the copies of what is set up many times, the houses and trailers
+ * standing aslant, the parked cars, the people sitting
  * and standing (not those walking about); without what is over a walker's head.
  *
  * @returns the boxes
  */
 export function festivalSolids(): Bounds[] {
-  const single = [...FESTIVAL_PARTS, ...FESTIVAL_OUTSIDE_PARTS].flatMap(solidsOf);
+  const single = [
+    ...FESTIVAL_PARTS,
+    ...FESTIVAL_OUTSIDE_PARTS,
+    ...FESTIVAL_FAIR_PARTS,
+    ...FESTIVAL_FENCE_PARTS,
+    ...FESTIVAL_GROUNDS_PARTS,
+  ]
+    .filter((part) => !EMBANKMENT.test(part.name))
+    .flatMap(solidsOf);
   const copies = [...FESTIVAL_REPEATS, ...FESTIVAL_PEOPLE_REPEATS].flatMap((repeat) => {
     const own = repeat.parts.flatMap(solidsOf);
     return repeat.at.flatMap((at) => own.map((b) => placed(b, at)));
   });
-  const home = [FESTIVAL_HOME, FESTIVAL_PLAY].flatMap((turned) =>
-    turned.parts.flatMap(solidsOf).map((b) => placed(b, turned.at)),
-  );
-  return [...single, ...copies, ...home, ...FESTIVAL_CARS.map(carBounds)].filter(
+  const turned = FESTIVAL_TURNED_SOLIDS.flatMap((group) => turnedBounds(group, solidsOf));
+  return [...single, ...embankmentSolids(), ...copies, ...turned, ...FESTIVAL_CARS.map(carBounds)].filter(
     (b) => b.min.y < FESTIVAL_FLOOR + WALKER.clear,
   );
 }

@@ -32,6 +32,9 @@ import { VIEW_3D_SIZE } from "./view-3d-size";
 import type { WalkControls } from "./walk-controls";
 import { currentDemoRoute, writeDemoRoute } from "./use-demo-route";
 import type { DrivingCar, FestivalKit } from "./festival-kit";
+import { createTrailerPrints, type TrailerPrints } from "./trailer-prints";
+import { createFairPrints, type FairPrints } from "./fair-prints";
+import { createFencePrints, type FencePrints } from "./fence-prints";
 import { createTubeGeometry, roundSegments, tubePath } from "./tube-geometry";
 import { View3DLoading } from "./view-3d-loading";
 import * as THREE from "three";
@@ -86,6 +89,7 @@ import {
   type FlatPart,
   type ReliefPart,
   type Openable,
+  type PictureClip,
   type PrinterState,
   type RoundedPlatePart,
   type SectionPart,
@@ -883,6 +887,18 @@ function withVarnish(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
 /** How many numbers a picture point of a four-cornered face has. */
 const UV_SIZE = 2;
 
+/** Where a four-cornered face's corners lie on its material's picture: all over it. */
+const QUAD_PICTURE = [
+  [0, 0],
+  [1, 0],
+  [1, 1],
+  [0, 1],
+];
+/** The same for a plain face: all at one point. */
+const QUAD_PLAIN = QUAD_PICTURE.map(() => [0, 0]);
+/** A picture shown as a whole. */
+const WHOLE_PICTURE: PictureClip = { left: 0, right: 1, bottom: 0, top: 1 };
+
 /**
  * Builds the shape of one part (see {@link createGeometry}).
  *
@@ -908,12 +924,20 @@ function createShape(part: BoxPart): THREE.BufferGeometry {
     const [a, b, c, d] = part.points;
     const turn = [a, b, c, a, c, d];
     const corners = [...turn, ...[...turn].reverse()];
+    // the picture's corners, in the order of the points
+    const { left, right, bottom, top } = part.clip ?? WHOLE_PICTURE;
+    const [lowerLeft, lowerRight, upperRight, upperLeft] = (part.picture ? QUAD_PICTURE : QUAD_PLAIN).map(([u, v]) => [
+      left + u * (right - left),
+      bottom + v * (top - bottom),
+    ]);
+    const shown = [lowerLeft, lowerRight, upperRight, lowerLeft, upperRight, upperLeft];
+    const uvs = [...shown, ...[...shown].reverse()].flat();
     const quad = new THREE.BufferGeometry();
     quad.setAttribute(
       "position",
       new THREE.BufferAttribute(new Float32Array(corners.flatMap((p) => [p.x, p.y, p.z])), POINT_SIZE),
     );
-    quad.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(corners.flatMap(() => [0, 0])), UV_SIZE));
+    quad.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uvs), UV_SIZE));
     quad.computeVertexNormals();
     return quad;
   }
@@ -1285,6 +1309,25 @@ const CAR_WASH_SIGN: Lettering = {
   color: "#1a1a1a",
   runs: [{ text: "Autowäsche", font: "bold 60px Arial, sans-serif" }],
   fit: 0.9,
+};
+
+/** The station's name in black letters on the white front of the petrol station's canopy. */
+const STATION_SIGN: Lettering = {
+  width: 256,
+  height: 80,
+  plate: "#f4f4f1",
+  color: "#1a1a1a",
+  runs: [{ text: "bft", font: "italic 900 84px Arial, sans-serif" }],
+};
+
+/** The mill's name on the white sign by the crossing before the petrol station. */
+const MILL_SIGN: Lettering = {
+  width: 256,
+  height: 640,
+  plate: "#eceae4",
+  color: "#2a2a2c",
+  runs: [{ text: "Zeller Mühle", font: "bold 40px Arial, sans-serif" }],
+  fit: 0.86,
 };
 
 /**
@@ -2848,6 +2891,14 @@ interface Textures {
   fuelPrices: THREE.Texture;
   /** "Autowäsche" over the petrol station's car wash. */
   carWashSign: THREE.Texture;
+  stationSign: THREE.Texture;
+  millSign: THREE.Texture;
+  /** What is printed on the trailers behind the festival tent. */
+  trailerPrints: TrailerPrints;
+  /** What is printed on the fair's rides and booths. */
+  fairPrints: FairPrints;
+  /** The banners on the fences outside, the fences' wire. */
+  fencePrints: FencePrints;
   /** The tiles on the car wash's piers. */
   washTilesPier: THREE.Texture;
   /** The tiles over the car wash's bay. */
@@ -3063,6 +3114,7 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     // the little linden trees at the stage's corners: bark and leaves
     barkBrown: new THREE.MeshStandardMaterial({ color: 0x6b4a2e, roughness: 0.95 }),
     lindenLeaves: new THREE.MeshStandardMaterial({ color: 0x5f9a3a, roughness: 0.85 }),
+    leavesDark: new THREE.MeshStandardMaterial({ color: 0x4a7d30, roughness: 0.9 }),
     // the drum kit's cymbals
     brass: new THREE.MeshStandardMaterial({ color: 0xc8a040, metalness: 0.7, roughness: 0.35 }),
     // the people in the tent: the band's grey jackets and red vests, the guests' shirts, Lederhosen, hair
@@ -3109,6 +3161,42 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     // the petrol station across the street: the orange stripe round its canopy, the sign over its car wash
     stationOrange: new THREE.MeshStandardMaterial({ color: 0xef7d1a, roughness: 0.7 }),
     signCarWash: new THREE.MeshStandardMaterial({ map: textures.carWashSign, roughness: 0.7 }),
+    signStation: new THREE.MeshStandardMaterial({ map: textures.stationSign, roughness: 0.7 }),
+    // round it: the mill's sign, the neighbours' plastered house with its staircase tower, the copper beech
+    signMill: new THREE.MeshStandardMaterial({ map: textures.millSign, roughness: 0.7 }),
+    houseGrey: new THREE.MeshStandardMaterial({ color: 0xc3ccd2, roughness: 0.95 }),
+    houseBlue: new THREE.MeshStandardMaterial({ color: 0x74869c, roughness: 0.9 }),
+    leavesCopper: new THREE.MeshStandardMaterial({ color: 0x4b2a33, roughness: 0.9 }),
+    // the brewery's print on the beer trailer behind the tent, the red one on the smaller trailer beside it
+    printBeerSide: new THREE.MeshStandardMaterial({ map: textures.trailerPrints.beerSide, roughness: 0.5 }),
+    printBeerRear: new THREE.MeshStandardMaterial({ map: textures.trailerPrints.beerRear, roughness: 0.5 }),
+    printSmallTrailer: new THREE.MeshStandardMaterial({ map: textures.trailerPrints.small, roughness: 0.5 }),
+    printCoolTrailer: new THREE.MeshStandardMaterial({ map: textures.trailerPrints.cool, roughness: 0.5 }),
+    // the fair on the car park: the carousel's purple banners, what is printed on the rides and booths
+    fairPurple: new THREE.MeshStandardMaterial({ color: 0x3a2a66, roughness: 0.8 }),
+    printGalaxy: new THREE.MeshStandardMaterial({ map: textures.fairPrints.galaxy, roughness: 0.6 }),
+    printGalaxyBooth: new THREE.MeshStandardMaterial({ map: textures.fairPrints.galaxyBooth, roughness: 0.6 }),
+    printSaloonSign: new THREE.MeshStandardMaterial({ map: textures.fairPrints.saloonSign, roughness: 0.6 }),
+    printSaloonInside: new THREE.MeshStandardMaterial({ map: textures.fairPrints.saloonInside, roughness: 0.6 }),
+    printSnack: new THREE.MeshStandardMaterial({ map: textures.fairPrints.snack, roughness: 0.6 }),
+    printSnackHeader: new THREE.MeshStandardMaterial({ map: textures.fairPrints.snackHeader, roughness: 0.6 }),
+    // the fences round the festival: the banners on them, the wire of the construction fences and the ball fence
+    printFences: new THREE.MeshStandardMaterial({ map: textures.fencePrints.banners, roughness: 0.75 }),
+    fenceMesh: new THREE.MeshStandardMaterial({
+      color: 0xb4babd,
+      alphaMap: textures.fencePrints.wire,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.6,
+    }),
+    ballMesh: new THREE.MeshStandardMaterial({
+      color: 0x1f5a41,
+      alphaMap: textures.fencePrints.ballWire,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.7,
+    }),
+    containerBlue: new THREE.MeshStandardMaterial({ color: 0x2b3a5c, roughness: 0.55 }),
     // the car wash's front of white tiles, the reddish floor of its bay
     washTilesPier: new THREE.MeshStandardMaterial({ map: textures.washTilesPier, roughness: 0.35 }),
     washTilesLintel: new THREE.MeshStandardMaterial({ map: textures.washTilesLintel, roughness: 0.35 }),
@@ -3282,19 +3370,28 @@ function placedGeometry(part: BoxPart): THREE.BufferGeometry {
  *
  * @param parts - the parts
  * @param castsShadow - names of the parts that cast shadows
+ * @param turned - more parts, each group in a frame of its own, set where that lies
  * @returns a geometry for each look
  */
 function mergeByLook(
   parts: readonly BoxPart[],
   castsShadow: ReadonlySet<string>,
+  turned: FestivalKit["FESTIVAL_TURNED"] = [],
 ): { material: BoxMaterial; castShadow: boolean; geometry: THREE.BufferGeometry }[] {
   const batches = new Map<string, { material: BoxMaterial; castShadow: boolean; pieces: THREE.BufferGeometry[] }>();
-  for (const part of parts) {
+  const add = (part: BoxPart, frame?: THREE.Matrix4): void => {
     const castShadow = castsShadow.has(part.name);
     const key = `${part.material}:${castShadow}`;
     const batch = batches.get(key) ?? { material: part.material, castShadow, pieces: [] };
     batches.set(key, batch);
-    batch.pieces.push(placedGeometry(part));
+    const piece = placedGeometry(part);
+    if (frame) piece.applyMatrix4(frame);
+    batch.pieces.push(piece);
+  };
+  for (const part of parts) add(part);
+  for (const { parts: own, at } of turned) {
+    const frame = new THREE.Matrix4().makeRotationY(at.turn ?? 0).setPosition(at.x, at.y, at.z);
+    for (const part of own) add(part, frame);
   }
   return [...batches.values()].map(({ material, castShadow, pieces }) => {
     const geometry = mergeGeometries(pieces);
@@ -3325,9 +3422,10 @@ const TOUCH_FIRST = "(pointer: coarse)";
 
 /**
  * How fast the keys move the view's middle (centimeters a second), and faster
- * with Shift: through the tent, and - much slower - round the box alone.
+ * with Shift: through the tent, and - much slower - round the box alone. From
+ * farther away than `near` (cm) they move it faster by as much.
  */
-const PAN_KEY_SPEED = { tent: { normal: 800, fast: 1800 }, box: { normal: 40, fast: 100 } };
+const PAN_KEY_SPEED = { near: 2000, tent: { normal: 800, fast: 1800 }, box: { normal: 40, fast: 100 } };
 
 /** The camera's near plane while walking through the tent: close, so nothing near the eyes is cut open. */
 const WALK_NEAR = 4;
@@ -3346,7 +3444,7 @@ interface Framing {
   panMax: THREE.Vector3;
   /** Farthest the camera may be from the target. */
   reach: number;
-  /** Where the camera may be, for one it would move to (in the festival tent: inside it). */
+  /** Where the camera may be, for one it would move to (with the festival tent: on its map). */
   hold: (p: Vec3) => Vec3;
   /** Where the camera starts instead, looking at what (in the festival tent: down the hall). */
   view?: { from: Vec3; at: Vec3 };
@@ -3656,6 +3754,11 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const barSign = createLetteringTexture(BAR_SIGN);
     const fuelPrices = createFuelPricesTexture();
     const carWashSign = createLetteringTexture(CAR_WASH_SIGN);
+    const stationSign = createLetteringTexture(STATION_SIGN);
+    const millSign = createLetteringTexture(MILL_SIGN);
+    const trailerPrints = createTrailerPrints();
+    const fairPrints = createFairPrints();
+    const fencePrints = createFencePrints();
     const washTilesPier = createTilesTexture(CAR_WASH_TILES.pier);
     const washTilesLintel = createTilesTexture(CAR_WASH_TILES.lintel);
     const fireStationSign = createLetteringTexture(FIRE_STATION_SIGN);
@@ -3737,6 +3840,11 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       barSign,
       fuelPrices,
       carWashSign,
+      stationSign,
+      millSign,
+      trailerPrints,
+      fairPrints,
+      fencePrints,
       washTilesPier,
       washTilesLintel,
       fireStationSign,
@@ -4419,23 +4527,23 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         CLIP_FILES,
         FESTIVAL_BOX_RISE,
         FESTIVAL_CAROUSEL,
+        FESTIVAL_FAIR_PARTS,
+        FESTIVAL_FENCE_PARTS,
         FESTIVAL_CASHIER,
         FESTIVAL_FIGURE_REPEATS,
         FESTIVAL_FLOOR,
         FESTIVAL_FRYER_BASKET,
         FESTIVAL_GRILL_SAUSAGE,
-        FESTIVAL_HOME,
+        FESTIVAL_GROUNDS_PARTS,
         FESTIVAL_MUSICIANS,
         FESTIVAL_OUTSIDE_PARTS,
         FESTIVAL_PARTS,
         FESTIVAL_PEOPLE_REPEATS,
-        FESTIVAL_PITCH,
-        FESTIVAL_PLAY,
         FESTIVAL_POWER_PARTS,
         FESTIVAL_REPEATS,
-        FESTIVAL_RIVER,
         FESTIVAL_SHADOW_CASTERS,
         FESTIVAL_SPITS,
+        FESTIVAL_TURNED,
         FESTIVAL_WALKERS,
         INSTRUMENT_FILES,
         INSTRUMENT_MODEL,
@@ -4708,22 +4816,15 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       bandToLoad = () => {
         for (const load of sharpen) load();
       };
-      // what is outside, seen through the open entrances, and the carousel turning there
-      for (const { material, geometry } of mergeByLook(FESTIVAL_OUTSIDE_PARTS, new Set())) {
+      // what is outside, seen through the open entrances, with the trees, the fences and the fair, its carousel
+      // turning; and what stands aslant there (the stream, the football pitch, the houses across the street, ...)
+      for (const { material, geometry } of mergeByLook(
+        [...FESTIVAL_OUTSIDE_PARTS, ...FESTIVAL_FAIR_PARTS, ...FESTIVAL_FENCE_PARTS, ...FESTIVAL_GROUNDS_PARTS],
+        new Set(),
+        FESTIVAL_TURNED,
+      )) {
         geometries.push(geometry);
         group.add(new THREE.Mesh(geometry, materials[material]));
-      }
-      // the stream behind the site trailer, aslant to the tent, and the football pitch along it; the senior
-      // citizens' home with its road, aslant the other way; the wobble bridge at the car park's far end
-      for (const aslant of [FESTIVAL_RIVER, FESTIVAL_PITCH, FESTIVAL_HOME, FESTIVAL_PLAY]) {
-        const turned = new THREE.Group();
-        for (const { material, geometry } of mergeByLook(aslant.parts, new Set())) {
-          geometries.push(geometry);
-          turned.add(new THREE.Mesh(geometry, materials[material]));
-        }
-        turned.position.set(aslant.at.x, aslant.at.y, aslant.at.z);
-        turned.rotation.y = aslant.at.turn ?? 0;
-        group.add(turned);
       }
       // the parked cars: each model's file loaded after the people's, all its cars drawn from it
       const carMaterials = tent.createCarMaterials();
@@ -4803,8 +4904,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
 
     /**
      * Puts the camera at the start angle, just far enough away to show the whole
-     * box (in the festival tent at its start view, looking down the hall, held
-     * inside the tent). Portrait screens are limited by the horizontal field of
+     * box (in the festival tent at its start view, looking down the hall).
+     * Portrait screens are limited by the horizontal field of
      * view, so the narrower of both angles decides.
      */
     const placeCamera = (): void => {
@@ -4815,7 +4916,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       camera.position.copy(framing.direction).multiplyScalar(distance).add(framing.target);
       controls.target.copy(framing.target);
       controls.minDistance = distance * ORBIT.minZoom;
-      // in the festival tent as far as the tent allows (the camera is held inside it)
+      // with the festival tent as far as its map allows (the camera is held on it)
       controls.maxDistance = Number.isFinite(framing.reach) ? framing.reach : distance * ORBIT.maxZoom;
       if (framing.view) {
         camera.position.set(framing.view.from.x, framing.view.from.y, framing.view.from.z);
@@ -4845,7 +4946,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         panForward.normalize();
         panRight.crossVectors(panForward, camera.up).normalize();
         const speed = festivalOn ? PAN_KEY_SPEED.tent : PAN_KEY_SPEED.box;
-        const far = (move.fast ? speed.fast : speed.normal) * Math.min(seconds, 1);
+        // (the farther away the view, the faster: over the map as well as through the tent)
+        const pace = Math.max(1, camera.position.distanceTo(controls.target) / PAN_KEY_SPEED.near);
+        const far = (move.fast ? speed.fast : speed.normal) * pace * Math.min(seconds, 1);
         const by = panForward
           .multiplyScalar(move.forward)
           .addScaledVector(panRight, move.right)
@@ -4935,7 +5038,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
               tent.FESTIVAL_FRAME_PARTS,
               CAMERA.festivalDirection,
               tent.FESTIVAL_CAMERA_REACH,
-              tent.holdCameraInTent,
+              tent.holdCameraOnMap,
               tent.FESTIVAL_PAN,
               tent.FESTIVAL_START_VIEW,
             );
@@ -5068,7 +5171,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         panWithKeys(elapsed / MS_PER_SECOND);
         controls.target.clamp(framing.panMin, framing.panMax);
         controls.update();
-        // in the festival tent the camera stays inside it
+        // with the festival tent the camera stays on its map
         const held = framing.hold(camera.position);
         camera.position.set(held.x, held.y, held.z);
         // the near plane out with the distance, so thin layers far away (signs' lettering, screens) do not flicker
@@ -5152,6 +5255,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       barSign.dispose();
       fuelPrices.dispose();
       carWashSign.dispose();
+      stationSign.dispose();
+      millSign.dispose();
+      Object.values({ ...trailerPrints, ...fairPrints, ...fencePrints }).forEach((print) => print.dispose());
       washTilesPier.dispose();
       washTilesLintel.dispose();
       fireStationSign.dispose();

@@ -12,10 +12,10 @@
 
 /**
  * The near plane at its nearest (for close-ups of the box), its share of the
- * camera's distance from the view's middle, and the far plane (the stage at
- * the far end of the festival tent).
+ * camera's distance from the view's middle, and the far plane (the far
+ * corner of the festival tent's map).
  */
-export const VIEW_DEPTH = { near: 0.5, share: 0.025, far: 6000 };
+export const VIEW_DEPTH = { near: 0.5, share: 0.025, far: 24000 };
 
 /** The depth buffer's bits. */
 const DEPTH_BITS = 24;
