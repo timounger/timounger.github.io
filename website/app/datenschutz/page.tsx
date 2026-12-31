@@ -8,6 +8,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { type ReactElement } from "react";
 import MusicConsentRevoke from "@/features/pos-demo/components/music-consent-revoke";
+import { FUEL_PRICES_ON } from "@/features/pos-demo/lib/fuel-prices";
 
 /** Page-specific metadata for the privacy policy page (noindex). */
 export const metadata: Metadata = {
@@ -136,6 +137,28 @@ export default function DatenschutzPage(): ReactElement {
         <p className={textClass}>
           <MusicConsentRevoke />
         </p>
+        {FUEL_PRICES_ON && (
+          <>
+            <h3 className={subheadingClass}>5.3 Spritpreise in der Festzelt-Ansicht (Tankerkönig)</h3>
+            <p className={textClass}>
+              In der Festzelt-Ansicht zeigt die Tankstelle ihre aktuellen Spritpreise. Beim Einblenden des Festzelts
+              ruft Ihr Browser diese Preise direkt bei <strong>Tankerkönig</strong> ab, einem Dienst der Tankerkönig UG
+              (haftungsbeschränkt), Niederhöfen 5, 87484 Nesselwang. Dabei werden technisch bedingt Ihre IP-Adresse und
+              die üblichen Verbindungsdaten Ihres Browsers übertragen; Cookies werden dabei nicht mitgesendet.
+              Rechtsgrundlage ist das berechtigte Interesse an einer aktuellen Darstellung (Art. 6 Abs. 1 lit. f DSGVO).
+              Weitere Informationen finden Sie in der{" "}
+              <a
+                href="https://www.tankerkoenig.de/datenschutz"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={linkClass}
+              >
+                Datenschutzerklärung von Tankerkönig
+              </a>
+              .
+            </p>
+          </>
+        )}
 
         <h2 className={headingClass}>6. Reichweitenmessung (GoatCounter)</h2>
         <p className={textClass}>

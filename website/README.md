@@ -224,6 +224,28 @@ als Conversion (im Dashboard unter Events).
 Ohne gesetzte Variable ist das Tracking aus (z. B. lokal). Hinweise zur Verarbeitung
 stehen in der [Datenschutzerklärung](https://timounger.github.io/datenschutz).
 
+## Spritpreise im Festzelt (Tankerkönig)
+
+Die Preistafel der Tankstelle in der 3D-Ansicht zeigt die aktuellen Preise (Diesel, E10,
+Super). Der Browser des Besuchers fragt sie beim Einblenden des Festzelts bei
+[Tankerkönig](https://creativecommons.tankerkoenig.de) ab.
+
+**Einrichten (einmalig):**
+
+1. Schlüssel beantragen: <https://onboarding.tankerkoenig.de>, Kategorie „öffentliche Website".
+2. Nummer der Tankstelle suchen: im Browser
+   `https://creativecommons.tankerkoenig.de/json/list.php?lat=…&lng=…&rad=2&type=all&apikey=…`
+   mit den Koordinaten der Tankstelle öffnen und dort ihre `id` kopieren.
+3. Im Repo unter **Settings → Secrets and variables → Actions** eintragen:
+   - Reiter **„Secrets"**: `NEXT_PUBLIC_TANKERKOENIG_KEY` = der Schlüssel (als Secret, damit er
+     nicht in den öffentlichen Build-Protokollen steht)
+   - Reiter **„Variables"**: `NEXT_PUBLIC_TANKERKOENIG_STATION` = die Nummer
+4. Neu nach `working` pushen (Deploy baut neu).
+
+Der Schlüssel darf nicht im Repo stehen. In der fertigen Webseite ist er im Browser sichtbar.
+Ohne die beiden Werte, bei geschlossener Tankstelle oder ohne Antwort bleiben die gezeichneten
+Preise stehen. Der Abschnitt in der Datenschutzerklärung erscheint nur, wenn beide Werte gesetzt sind.
+
 ## Nützliche Tools
 
 ### Bilder für Web komprimieren

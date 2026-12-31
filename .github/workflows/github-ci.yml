@@ -41,6 +41,9 @@ jobs:
     env:
       HUSKY: "0"
       NEXT_PUBLIC_GOATCOUNTER: ${{ vars.NEXT_PUBLIC_GOATCOUNTER }}
+      # Current fuel prices in the 3D view: the key is a secret, so the public logs do not show it
+      NEXT_PUBLIC_TANKERKOENIG_KEY: ${{ secrets.NEXT_PUBLIC_TANKERKOENIG_KEY }}
+      NEXT_PUBLIC_TANKERKOENIG_STATION: ${{ vars.NEXT_PUBLIC_TANKERKOENIG_STATION }}
     defaults:
       run:
         working-directory: ./website
