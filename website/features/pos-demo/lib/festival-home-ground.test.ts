@@ -7,9 +7,9 @@
 import { describe, expect, it } from "vitest";
 import { modelBounds, partBounds, type Vec3 } from "./box-model";
 import { HOME_GROUND_FROM, homeRiseAt } from "./festival-home-ground";
+import { FESTIVAL_HOME } from "./festival-home";
 import {
   FESTIVAL_GROUNDS_SPOTS,
-  FESTIVAL_HOME,
   FESTIVAL_HOME_STAIRS,
   FESTIVAL_HOME_STEPS,
   FESTIVAL_OUTSIDE_PARTS,
@@ -51,8 +51,8 @@ describe("the ground before the home", () => {
     expect(rise(4650, -5500)).toBe(0);
     // the walk along the home's front: up at the stairs, down at its far end
     expect(rise(5450, -5000)).toBeCloseTo(bank.h, 5);
-    expect(rise(5600, -6075)).toBeCloseTo(bank.h / 2, 5);
-    expect(rise(5700, -6760)).toBeCloseTo(0, 5);
+    expect(rise(5550, -5850)).toBeCloseTo(bank.h / 2, 5);
+    expect(rise(5600, -6310)).toBeCloseTo(0, 5);
   });
 
   it("builds the stairs of six even steps between two concrete walls, a handrail beside them", () => {

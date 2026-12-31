@@ -15,7 +15,7 @@
  * camera's distance from the view's middle, and the far plane (the far
  * corner of the festival tent's map).
  */
-export const VIEW_DEPTH = { near: 0.5, share: 0.025, far: 24000 };
+export const VIEW_DEPTH = { near: 0.5, share: 0.025, far: 26000 };
 
 /** The depth buffer's bits. */
 const DEPTH_BITS = 24;

@@ -11,7 +11,7 @@ import * as THREE from "three";
 import { type Openable } from "../lib/box-model";
 
 /** A press counts as a click (not a drag) up to this far and this long. */
-const CLICK = { maxMovePx: 6, maxMs: 600 };
+export const CLICK = { maxMovePx: 6, maxMs: 600 };
 /** Glow of the clickable parts under the mouse pointer. */
 const HIGHLIGHT = { color: 0x3b82f6, intensity: 0.45 };
 

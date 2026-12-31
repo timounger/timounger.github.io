@@ -1,6 +1,7 @@
 /**
  * Draws the festival tent's floors onto repeating canvases: the wood of the
- * floor laid along the food side and the bar, and the gravel everywhere else. Their
+ * floor laid along the food side and the bar, the gravel everywhere else, and the
+ * concrete of the fences' feet outside. Their
  * coordinates are centimeters, like the wood grain's (along the boards across
  * the image).
  *
@@ -23,11 +24,31 @@ const PLANKS = {
   streaks: { count: 500, color: "#66513c", alpha: 0.12, length: { min: 30, max: 140 } },
 };
 
+/** Ground made of little stones (canvas pixels for `cm` centimeters, repeating). */
+interface Stones {
+  /** The canvas's width and height. */
+  size: number;
+  /** The centimeters it stands for. */
+  cm: number;
+  /** What the random places start from. */
+  seed: number;
+  /** The color between the stones. */
+  base: string;
+  /** How many stones. */
+  stones: number;
+  /** Their colors. */
+  colors: string[];
+  /** How big they are (radius). */
+  r: { min: number; max: number };
+  /** Their shadows. */
+  shadow: { color: string; alpha: number; offset: number };
+}
+
 /**
  * The gravel (canvas pixels for `cm` centimeters, repeating): a `base` of
  * fine grit and `stones` pebbles in grey and beige tones, `r` round.
  */
-const GRAVEL = {
+const GRAVEL: Stones = {
   size: 256,
   cm: 40,
   seed: 5,
@@ -36,6 +57,18 @@ const GRAVEL = {
   colors: ["#a8a39a", "#77736d", "#b9b2a4", "#65615c", "#9c968b", "#c4beb2"],
   r: { min: 1.2, max: 3.4 },
   shadow: { color: "#4f4b46", alpha: 0.35, offset: 0.8 },
+};
+
+/** The rough concrete of the construction fences' feet, light grey: likewise, of much finer grains with a few pores. */
+const ROUGH_CONCRETE: Stones = {
+  size: 256,
+  cm: 24,
+  seed: 13,
+  base: "#bfbfc0",
+  stones: 5200,
+  colors: ["#cbcbcc", "#b4b4b6", "#d6d6d7", "#c2c2c3", "#a9a9ab", "#c8c7c5", "#8f8f92"],
+  r: { min: 0.5, max: 1.7 },
+  shadow: { color: "#77777a", alpha: 0.3, offset: 0.5 },
 };
 
 /**
@@ -79,13 +112,32 @@ export function drawPlanks(): { canvas: HTMLCanvasElement; cm: number } {
 }
 
 /**
- * Draws the gravel: pebbles of different sizes and tones, each with a little
- * shadow, wrapping round the edges so the texture repeats without seams.
+ * Draws the gravel.
  *
  * @returns the canvas and the centimeters it stands for
  */
 export function drawGravel(): { canvas: HTMLCanvasElement; cm: number } {
-  const { size, cm, seed, base, stones, colors, r, shadow } = GRAVEL;
+  return drawStones(GRAVEL);
+}
+
+/**
+ * Draws the rough concrete of the construction fences' feet.
+ *
+ * @returns the canvas and the centimeters it stands for
+ */
+export function drawRoughConcrete(): { canvas: HTMLCanvasElement; cm: number } {
+  return drawStones(ROUGH_CONCRETE);
+}
+
+/**
+ * Draws little stones of different sizes and tones, each with a little
+ * shadow, wrapping round the edges so the texture repeats without seams.
+ *
+ * @param look - how they look
+ * @returns the canvas and the centimeters it stands for
+ */
+function drawStones(look: Stones): { canvas: HTMLCanvasElement; cm: number } {
+  const { size, cm, seed, base, stones, colors, r, shadow } = look;
   const { canvas, context } = squareCanvas(size);
   if (!context) return { canvas, cm };
   const random = seededRandom(seed);

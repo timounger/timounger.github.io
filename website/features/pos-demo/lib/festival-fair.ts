@@ -148,9 +148,6 @@ const SNACK = {
   board: { x: -150, z: 285, w: 60, h: 100, t: 4 },
 };
 
-/** The yellow ramps over the cables across the ways (cm). */
-const RAMP = { w: 14, h: 4 };
-
 /** A quarter: of a turn, of a wagon. */
 const QUARTER = 0.25;
 
@@ -836,12 +833,4 @@ function snackBar(): BoxPart[] {
 }
 
 /** The fair's parts that stand still (the carousel's turning part: {@link FESTIVAL_CAROUSEL}). */
-export const FESTIVAL_FAIR_PARTS: readonly BoxPart[] = [
-  ...carouselStand(),
-  ...railway(),
-  ...saloon(),
-  ...snackBar(),
-  ...FESTIVAL_FAIR_SPOTS.ramps.map((ends, k) =>
-    beam(`outside-fair-ramp-${k + 1}`, "pennantYellow", ends, GROUND, RAMP.h, RAMP.w),
-  ),
-];
+export const FESTIVAL_FAIR_PARTS: readonly BoxPart[] = [...carouselStand(), ...railway(), ...saloon(), ...snackBar()];

@@ -90,7 +90,7 @@ describe("the grounds round the festival tent", () => {
   it("stands the young trees between the parked cars and the rides, the pots beside the entrance", () => {
     const taken = [...FESTIVAL_CARS.map(carBounds), ...FESTIVAL_FAIR_PARTS.map(partBounds)];
     const green = parts(/^outside-(young-tree|pot)-/);
-    expect(parts(/^outside-young-tree-.*-trunk$/)).toHaveLength(2);
+    expect(parts(/^outside-young-tree-.*-trunk$/)).toHaveLength(3);
     for (const p of green)
       expect(
         taken.some((b) => overlap(partBounds(p), b)),
@@ -118,7 +118,8 @@ describe("the grounds round the festival tent", () => {
   });
 
   it("lays the forecourt on the higher ground before the home, the stairs up to it from the car park", () => {
-    const court = modelBounds(parts(/^outside-forecourt-(\d+|stripe-\d+)$/));
+    // (its far fields are level, the others run down towards the street)
+    const court = modelBounds(parts(/^outside-forecourt-(stripe-)?[1-7]$/));
     const stairs = modelBounds(parts(/^outside-stairs-/));
     expect(court.min.y).toBeCloseTo(ground + bank.h, 5);
     expect(court.min.x).toBeGreaterThan(bank.edge);
@@ -155,9 +156,14 @@ describe("the grounds round the festival tent", () => {
 
   it("leaves the way from the entrance to the street free", () => {
     const x = way.to - 45;
+    const world = festivalWalkWorld();
     const from = { x, y: ground, z: entrance.z };
-    const street = streetAt(x) + 100;
-    const end = festivalWalkWorld().move(from, { x: 0, z: street - from.z });
+    // up to the barriers, round them over the car park's corner and its verge
+    const before = world.move(from, { x: 0, z: 560 - from.z });
+    const beside = world.move(before, { x: way.to + 230 - x, z: 0 });
+    const street = streetAt(beside.x) + 100;
+    const end = world.move(beside, { x: 0, z: street - beside.z });
+    expect(end.x).toBeCloseTo(way.to + 230, 0);
     expect(Math.abs(end.z - street)).toBeLessThan(5);
   });
 });

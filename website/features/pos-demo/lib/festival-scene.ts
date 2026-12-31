@@ -31,7 +31,6 @@ import {
   LAMPS,
   LANE,
   CROSSING_PAVING,
-  GUIDE_STRIPS,
   laneEdgeAt,
   lineAt,
   PARK_WALK,
@@ -46,8 +45,9 @@ import {
   streetAt,
   WAY_CORNER,
 } from "./festival-survey";
+import { guidePaving } from "./festival-guide-paving";
 import { homeGround, homeRiseAt, homeStairs, HOME_STAIRS } from "./festival-home-ground";
-import { bar, beam } from "./festival-shapes";
+import { bar, beam, coverFace } from "./festival-shapes";
 import type { SmoothShape } from "./smooth-mesh";
 
 /** Height of a beer table (76 cm): its top is the box's floor, so the tent floor lies this far below. */
@@ -2611,8 +2611,8 @@ function tentCanvas(): BoxPart[] {
 /**
  * One half of a side wall's tarp in a field (see `TENT.sideTarp`, as in the
  * photo), round the origin, its width along x, its outside towards +z: the
- * white sheet from the floor to just under the pipe (plain outside, as in the
- * aerial photos, faint stripes inside), and along its top the rings
+ * white sheet from the floor to just under the pipe, its stripes (dark green
+ * outside, showing through only faintly inside), and along its top the rings
  * round the pipe, each through an eyelet in a dark patch.
  *
  * @returns its parts
@@ -2631,13 +2631,18 @@ function sideTarpHalf(): BoxPart[] {
   return [
     block("tent-wall-sheet", "tentCanvas", { x: 0, y: middle, z: 0 }, { w: half, h: SIDE_TARP_TOP, d: TENT.canvas }),
     ...Array.from({ length: stripe.count }, (_, i) =>
-      block(
-        `tent-wall-stripe-${i + 1}-inside`,
-        "tentStripeFaint",
-        { x: -half / 2 + i * pitch + grey / 2, y: middle, z: -(TENT.canvas + stripe.proud) / 2 },
-        { w: grey, h: SIDE_TARP_TOP, d: stripe.proud },
+      [
+        { name: `tent-wall-stripe-${i + 1}`, material: "tentStripe" as const, way: 1 },
+        { name: `tent-wall-stripe-${i + 1}-inside`, material: "tentStripeFaint" as const, way: -1 },
+      ].map(({ name, material, way }) =>
+        block(
+          name,
+          material,
+          { x: -half / 2 + i * pitch + grey / 2, y: middle, z: (way * (TENT.canvas + stripe.proud)) / 2 },
+          { w: grey, h: SIDE_TARP_TOP, d: stripe.proud },
+        ),
       ),
-    ),
+    ).flat(),
     ...Array.from({ length: ring.count }, (_, i): BoxPart[] => {
       const x = -half / 2 + (i + 1 / 2) * every;
       return [
@@ -2679,9 +2684,9 @@ function sideTarpClosure(): BoxPart[] {
   const { overlap, edge, proud, every, staple, eyelet, tab } = closure;
   const from = FESTIVAL_FLOOR + closure.up;
   const to = FESTIVAL_FLOOR + SIDE_TARP_TOP - closure.below;
-  // the flap lies on the other half; the inner tarp's face is that far inside, with its stripes
-  const under = TENT.canvas / 2;
-  const face = -under - stripe.proud;
+  // the flap lies on the other half's stripes; the inner tarp's face (with its stripes) is as far inside
+  const under = TENT.canvas / 2 + stripe.proud;
+  const face = -under;
   const tall = { y: FESTIVAL_FLOOR + SIDE_TARP_TOP / 2, h: SIDE_TARP_TOP };
   // the fasteners up the overlap, beside the band along the inner tarp's edge
   const x = -(edge + overlap) / 2;
@@ -4644,6 +4649,58 @@ function fireStation(): BoxPart[] {
       const side = i < count / 2 ? -1 : 1;
       return fireExtinguisher(`fire-extinguisher-${i + 1}`, { x: x + (i - (count - 1) / 2) * apart, z }, side);
     }).flat(),
+  ];
+}
+
+/** Which way (radians) an extinguisher and its sign are turned to face each side of the tent: as built, towards the stage. */
+const FACING = { stage: 0, stream: Math.PI / 2, carPark: -Math.PI / 2 };
+
+/**
+ * The places of the other fire extinguishers, as marked in the plan of the
+ * festival (measured there from the tent's posts): one at each, `at` its foot,
+ * its `sign` on what stands behind it (the middle of the sign's back). By the
+ * chicken grill at the end wall's post, beside the sink with its wooden
+ * wall, behind the drinks bar at the side wall, in the wooden bar at the side
+ * wall too (there it really stands, not at the bar's corner as in the plan), and
+ * at the emergency exit by the stage's stairs.
+ */
+const FIRE_POINTS: readonly { at: FloorSpot; sign: FloorSpot; turn: number }[] = [
+  { at: { x: 880, z: 444 }, sign: { x: 845.4, z: 457.8 }, turn: FACING.stage },
+  { at: { x: -130, z: 299 }, sign: { x: -140.5, z: 325 }, turn: FACING.carPark },
+  { at: { x: -628, z: -1395 }, sign: { x: -654, z: -1395 }, turn: FACING.carPark },
+  { at: { x: -628, z: -2440 }, sign: { x: -654, z: -2440 }, turn: FACING.carPark },
+  { at: { x: 1303, z: -3045 }, sign: { x: 1325.2, z: -3024 }, turn: FACING.stream },
+];
+
+/**
+ * The extinguishers at the {@link FIRE_POINTS} and the signs over them, the
+ * same as behind the food counter.
+ *
+ * @returns them, each drawn once and repeated at its places
+ */
+function firePoints(): FestivalRepeat[] {
+  const { sign } = LAYOUT.kitchen.fire;
+  const y = FESTIVAL_FLOOR + sign.up + sign.w / 2;
+  const name = "fire-point-sign";
+  return [
+    {
+      name: "fire-point",
+      parts: fireExtinguisher("fire-point", { x: 0, z: 0 }, 1),
+      at: FIRE_POINTS.map(({ at, turn }) => ({ ...at, y: 0, turn })),
+    },
+    {
+      name,
+      parts: [
+        block(name, "sumupWhite", { x: 0, y, z: -sign.t / 2 }, { w: sign.w, h: sign.w, d: sign.t }),
+        block(
+          `${name}-face`,
+          "fireSign",
+          { x: 0, y, z: -sign.t - sign.print / 2 },
+          { w: sign.w, h: sign.w, d: sign.print },
+        ),
+      ],
+      at: FIRE_POINTS.map(({ sign: spot, turn }) => ({ ...spot, y: 0, turn })),
+    },
   ];
 }
 
@@ -8097,6 +8154,7 @@ export const FESTIVAL_REPEATS: readonly FestivalRepeat[] = (() => {
     },
     { name: "waiter-register", parts: WAITER_REGISTER_PARTS, at: waiterRegisters() },
     { name: "bar-glass-crate", parts: glassCrate(), at: glassCrates() },
+    ...firePoints(),
   ];
   return [
     ...furniture.map((repeat) => ({ ...repeat, at: repeat.at.map(onFloor) })),
@@ -8110,7 +8168,8 @@ export const FESTIVAL_REPEATS: readonly FestivalRepeat[] = (() => {
 /**
  * What is outside the tent, seen through its open entrances by the counter (cm): `grass` all round (`margin` beyond
  * the tent, the whole ground `shift`ed towards the street: the tent stands that much further from the street than
- * from the ground's far end, `sink` below its floor); behind the site trailer, at the tap counter, the brewery's
+ * from the ground's far end, `sink` below its floor; beyond the street it reaches `beyond` further, past the bank
+ * and the houses there `west` further); behind the site trailer, at the tap counter, the brewery's
  * drawbar trailer with the kegs of beer (`beerTrailer`, as in the aerial photos: along the wall, `gap` from it,
  * beginning `from` the tent's kitchen end, white, `l` × `w`, its box `h` high, `lift` above the ground on a dark
  * `frame` (`h` high, `in` from its sides), an axle `from` each of its ends (`wheel`s `r` round, `w` wide), at its
@@ -8164,7 +8223,7 @@ export const FESTIVAL_REPEATS: readonly FestivalRepeat[] = (() => {
  * and `crown`, `in` from the street beside the tent, `z` along it); by the tree (`entryPower`, as in the photo, each
  * `in` from the street beside the tent and `z` off the group's own `z`): right at the tent's corner a car `charger`
  * (a grey post `w` square and `h` high, on it a yellow box `w` × `h` × `d` with a dark `screen`), about at the middle
- * of the tent's width a grey network `cabinet` (`w` along the street, `d` × `h`, on a `plinth` this high) and, a
+ * of the tent's width a white network `cabinet` (`w` along the street, `d` × `h`, on a `plinth` this high) and, a
  * little apart behind it, the transformer `house` (`w` × `d` × `h`, a `cap` this high and `out` over it); before the
  * left entrance a site trailer (`siteTrailer`: `gap` from the wall, dark brown, `l` long along it, `w` wide, its body
  * `h` high with an arched roof `arch` high (`roof`: see `archedRoof`; a `trim` under it across both ends), clad with
@@ -8186,17 +8245,15 @@ export const FESTIVAL_REPEATS: readonly FestivalRepeat[] = (() => {
  * the ground); joined to it the `carPark` (`w` deep, `d` long, its `lines` `every` apart and `l` long from the
  * driveway) with the `fair` on it and on the bays before it (as in the aerial photos; the rides themselves:
  * festival-fair.ts; all `z` from the stage's end wall towards the kitchen): the `carousel`'s axis so far `before` the
- * car park, on the lane, a ring `r` round it, the others `in` from the bays' edge towards the tent, and yellow
- * `ramps` over the cables, straight across the street beside the tent (`in` from its end) and the way through the
- * bays (`off` their edge); the tarmac is the street, the parking bays are paved, level with it (all of it as high;
+ * car park, on the lane, a ring `r` round it, the others `in` from the bays' edge towards the tent; the tarmac is the street, the parking bays are paved, level with it (all of it as high;
  * `carPark.h` is only the paving's thickness), laid out as on the map: beside the tent the wide street (`bays.gap`),
  * then two `blocks` of `bays` deep enough for two cars one behind the other (`w` deep, each `from` .. `to` along the
  * tent from the stage's end wall towards the kitchen, a way through between the two, lines like the car park's and
  * one along their middle), then a lane, then the car park (`from` .. `to` likewise), only a narrow row of bays at the
  * lane; from the bays' end a paved footpath `out` to the pavement (at `x`, `w` wide); behind it grass again and,
  * `embankment.gap` on, an `embankment` up to ground `h` higher, rising at `slope` degrees, tapering off along the
- * ramp before the home (that ground: see `festival-home-ground`); towards the street it ends at `near`, steeply
- * within `end`; a concrete `kerb` (`w` wide, flush: only `over` the paving) along the paving's edges at the tarmac;
+ * ramp before the home (that ground: see `festival-home-ground`); towards the street it runs gently down to the
+ * pavement, from `end` before it to `near`; a concrete `kerb` (`w` wide, flush: only `over` the paving) along the paving's edges at the tarmac;
  * on the left, behind the site trailer, a stream lower than the ground, aslant to the tent (`river`: its middle
  * `near` from the side wall at the tent's kitchen end and `far` from it at the stage's, up to its `bend` under the
  * bridge at `z`, from there turned by `turn`, both reaches `over` the bend, and behind the street, at its `further`
@@ -8219,19 +8276,8 @@ export const FESTIVAL_REPEATS: readonly FestivalRepeat[] = (() => {
  * it, the verge `opens` further on): a concrete `deck` this thick under the tarmac and two blue steel `rails` (each
  * `from` .. `to`, as measured), of them each `railing` as in the photo (`h` high, a top rail and a `low` one this far
  * over the paving, `r` round, between them upright `bars` - each `r` round, at most `every` apart -, its `post`s this
- * thick, square, at most `every` apart); beyond the bridge, on the stream's far bank across the street from the tent,
- * the fire station (`fireStation`, as in the photo, its front towards the street): a flat-roofed block `w` wide and
- * `d` deep, the corner of its footpath at `side`, turned by `turn`, a tarmac `yard` this deep between it and the
- * pavement; its vehicle `hall` `h` high with `gates` (`count` of them, each `w` × `h`, plastered pillars between
- * them; red, `t` thick, each of `leaves` leaves with `rows` panes one over the other above a closed `foot`, a `frame`
- * round each pane), over the gates a concrete `fascia` (`h` high, `out` before the wall), the `upper` floor `h` high
- * with one group of `windows` over each gate (`w` × `h`, `up` from the floor, white, `t` thick: `columns` panes, over
- * each a `top` light, a `frame` round each) and over them the red `sign` "FEUERWEHR" (`w` × `h`, `up` from the floor,
- * `t` thick); round the roof a `parapet` cap (`h` high, `out` over the walls); at its side towards the stream a small
- * low `wing` (`w` wide, `h` high, `d` deep, flush with the gates, in its front a `window` `w` × `h`, `up` from the
- * ground, `t` thick), before its corner a red and white `bollard` (`r` round, `h` high, of `stripes` rings, `before`
- * the front), beyond the wing a paved footpath (`path`, `w` wide) from the pavement back to the ground's edge; on the
- * same side of the street before the bridge, on the stream's near bank, the petrol station (`petrol`, measured from
+ * thick, square, at most `every` apart); on the
+ * other side of the street before the bridge, on the stream's near bank, the petrol station (`petrol`, measured from
  * two aerial photos and one from the street; its ground's outlines: see `PETROL_YARD`): the middle of its canopy `at`
  * a place, all of it turned by `turn` round that and given from there; at the street, `from` the way's opening on, a
  * narrow green `verge`, then a paved `path` (both this deep; the path runs on along the street to the ground's edge;
@@ -8266,42 +8312,10 @@ export const FESTIVAL_REPEATS: readonly FestivalRepeat[] = (() => {
  * and `h` high, `gap` between them, `off` the walls); in the strip at `x`, `z` the price `pylon` (as in the photo:
  * two posts `w` × `d` × `h`, between them the red `panel` `w` wide across the street and `h` high, `up` from the
  * ground, `t` thick, on both its sides the sign's face - the station's name, the prices, the cash machine's strip -,
- * read driving along the street either way, each face `print` thick and `in` from the panel's edges); across the
- * street from the fire station, on the tent's side beyond the stream, the `bank` (as in the photo): at the pavement,
- * a `verge` off it, its corner at `side`, turned by `turn`, a tarmac car park (`lot`: `w` wide, `d` deep away from
- * the street, a row of bays along each of its sides, the cars standing across, the lane between them from the street
- * back, lines as the car park's; its entrance in the lane's width over the verge, tarmac up to the pavement, which
- * runs on across it), beside it, a `gap` further from the stream and `back` from the car park's front, the white
- * building `w` × `d`, its front towards the street, flat-roofed, of two `floor`s (each `h` high): in the ground floor
- * a glass `door` (`w` × `h`) in its middle and `windows` each side (`count` a side, each `w` × `h`, `up` from the
- * floor, `apart`), along the upper floor a `balcony` (`out` before the wall, its parapet `h` high and `t` thick on a
- * slab `slab` thick) and the same windows behind it as doors (`tall` this high from the balcony's floor), a `roof`
- * slab (`h` thick, `out` over the walls) and on it, set back, an `attic` (`w` × `d` × `h`, `back` from the front, its
- * own roof slab on it); the building stands higher than its paved forecourt, which reaches from its front to the
- * pavement: before the door a concrete `terrace` (`w` × `d`) and round it `steps` up (`count` of them, each `rise`
- * high and `tread` deep); before the steps (a `gap` off them) a tree (`trunk`, `crown`) in a small round `bed` of
- * soil (`r` round, `h` over the paving), a `gap` before that a small concrete wall (`planter`: `w` × `d` × `h`) and a
- * small `hedge` (`w` × `d` × `h`) at its front; left of the steps low `hedges` (each `w` × `d`, `h` high on a
- * concrete `wall` this high, its middle `x` from the building's and `z` before its front), right of them a concrete
- * `wall` (the same measures) with round `bushes` behind it (each `r` round, `h` high, at `x`, `z` before the front),
- * a `flag` pole (`r` round, `h` high, a blue `banner` `w` × `h`, `t` thick at its top) and beside the small wall a
- * small `sign` on a post (`r`, `h`; its white `panel` `w` × `h`, `t` thick); on the roof's edge at the front a row of
- * `solar` panels (`count`, each `w` × `h`, `t` thick, `apart`, the first's middle `from` the building's, `in` from
- * the edge); on the higher ground beyond the car park, at the map's end beyond the stage (meadow between it and the
- * street), the `seniorHome` (as in the photo and on the map): a white flat-roofed block `l` long along the tent and
- * `d` deep, its near `corner` where it was measured, turned by `turn`; of a ground floor and three more (`floor.h`
- * each), the top one `top.short` shorter at the end towards the street; along the side towards the tent the ground
- * floor is grey (`ground`: this `t` thick, down to the yard at its far end, a glass `door` `w` × `h` at each place
- * `from` the street end: the second one is the main entrance up the stairs; `windows` `w` × `h`, `up` from the floor,
- * one in each other bay), in its end towards the street a `gable` door between two wide windows (each `at` from the
- * middle), and each upper floor has a `balcony` (`out` before the wall on a slab `slab` thick, its grey parapet `h`
- * high and `t` thick, yellow `panels` on it: each `l` long and `t` thick, at these parts `at` of the floor's length,
- * different on each floor), split into `bay`s this long by white fins (`fin.t` thick), a glass door onto it in each
- * (`door`: `w` × `h`, `t` thick); in the end towards the street a window on each floor (`end`: `w` × `h`, `up`, `t`
- * thick); a `roof` slab on each roof (`h` thick, `out` over the walls).
+ * read driving along the street either way, each face `print` thick and `in` from the panel's edges).
  */
 const OUTSIDE = {
-  grass: { margin: 4000, shift: 150, beyond: 3100, sink: 1, h: 1 },
+  grass: { margin: 4000, shift: 150, beyond: 3100, west: 3400, sink: 1, h: 1 },
   // the tent's gravel reaches this far out past its walls, all round: the posts' concrete pads lie in it, not
   // in the street or the grass
   gravel: { out: 55 },
@@ -8360,7 +8374,7 @@ const OUTSIDE = {
     second: { x: -2700, z: -233 },
   },
   coolTrailer: {
-    at: { x: -525, z: 762 },
+    at: { x: -525, z: 722 },
     turn: -0.145,
     l: 280,
     w: 160,
@@ -8373,7 +8387,7 @@ const OUTSIDE = {
     print: 0.4,
     roof: 3,
   },
-  entryTree: { in: 485, z: 720, trunk: { r: 18, h: 260 }, crown: { r: 330, h: 640 } },
+  entryTree: { in: 485, z: 720, trunk: { r: 18, h: 260 }, crown: { r: 205, h: 560 } },
   entryPower: {
     z: 719,
     charger: {
@@ -8383,7 +8397,7 @@ const OUTSIDE = {
       box: { w: 34, h: 50, d: 20 },
       screen: { w: 14, h: 22, t: 0.5, up: 18 },
     },
-    cabinet: { in: 900, z: 0, w: 150, d: 45, h: 120, plinth: 15 },
+    cabinet: { in: 756, z: -120, w: 132, d: 74, h: 120, plinth: 15 },
     house: { in: 1060, z: 0, w: 250, d: 200, h: 190, cap: { h: 10, out: 6 } },
   },
   pad: { l: 750, h: 0.2 },
@@ -8453,7 +8467,7 @@ const OUTSIDE = {
     r: 6,
     under: { in: 30, off: 200, drop: 20 },
     leave: { out: 25, off: 130, up: 30 },
-    lid: { r: 34, h: 2, rim: 6 },
+    lid: { r: 34, h: 2, over: 0.2 },
     // (the first one is where the pipe ends)
     lids: [
       { out: 395, on: 553 },
@@ -8463,6 +8477,12 @@ const OUTSIDE = {
       { out: 632, on: 314 },
       { out: 433, on: 249 },
       { out: 779, on: 5 },
+      // (the row beside the toilet trailer)
+      { out: 455, on: -170 },
+      { out: 455, on: -330 },
+      { out: 455, on: -490 },
+      { out: 455, on: -640 },
+      { out: 446, on: -1000 },
     ],
   },
   river: {
@@ -8504,11 +8524,21 @@ const OUTSIDE = {
     hedge: { r: 300, w: 60, h: 120 },
     steps: 24,
   },
-  street: { gap: 800, verge: 215, w: STREET_WIDTH, h: 0.5, walk: 195, lines: { w: 14, h: 0.1 } },
+  street: {
+    gap: 800,
+    verge: 215,
+    w: STREET_WIDTH,
+    h: 0.5,
+    walk: 195,
+    lines: { w: 14, h: 0.1 },
+    gutter: { w: 28, h: 0.05 },
+    edging: 8,
+  },
   bridge: {
     deck: 40,
     from: -2250,
     to: -980,
+    widens: -810,
     opens: -400,
     walk: 130,
     rails: [
@@ -8516,23 +8546,6 @@ const OUTSIDE = {
       { from: { x: -2080, z: 2400 }, to: { x: -840, z: 2200 } },
     ],
     railing: { h: 100, low: 12, r: 2.5, every: 200, post: 6, bars: { r: 0.8, every: 12 } },
-  },
-  fireStation: {
-    w: 1450,
-    d: 830,
-    side: -2100,
-    turn: 0.24,
-    yard: 830,
-    hall: { h: 430 },
-    gates: { count: 3, w: 420, h: 400, t: 6, leaves: 4, rows: 3, foot: 90, frame: 9, pane: 4 },
-    fascia: { h: 55, out: 50 },
-    upper: { h: 400 },
-    windows: { w: 330, h: 200, up: 105, t: 5, columns: 3, top: 55, frame: 7, pane: 4 },
-    sign: { w: 520, h: 72, up: 314, t: 4 },
-    parapet: { h: 18, out: 8 },
-    wing: { w: 220, h: 270, d: 300, window: { w: 130, h: 100, up: 110, t: 4 } },
-    bollard: { r: 6, h: 100, stripes: 5, before: 40 },
-    path: { w: 200 },
   },
   petrol: {
     at: { x: 2213, z: 3204 },
@@ -8637,76 +8650,6 @@ const OUTSIDE = {
     },
     pylon: { x: 62, z: -879, w: 12, d: 10, h: 450, panel: { w: 122, h: 268, up: 175, t: 10, print: 0.5, in: 4 } },
   },
-  bank: {
-    side: -2420,
-    turn: 0.21,
-    verge: 100,
-    lot: { w: 1500, d: 1300 },
-    gap: 1420,
-    back: 900,
-    w: 1700,
-    d: 900,
-    floor: { h: 300 },
-    door: { w: 200, h: 230 },
-    windows: { count: 2, w: 260, h: 170, up: 70, apart: 380, tall: 215, t: 4 },
-    balcony: { out: 130, h: 100, t: 10, slab: 18 },
-    roof: { h: 45, out: 150 },
-    attic: { w: 900, d: 500, h: 250, back: 250 },
-    terrace: { w: 800, d: 200 },
-    steps: { count: 4, rise: 15, tread: 35 },
-    planter: {
-      w: 260,
-      d: 40,
-      h: 90,
-      gap: 60,
-      bed: { r: 60, h: 1, gap: 30 },
-      trunk: { r: 9, h: 230 },
-      crown: { r: 150, h: 300 },
-      hedge: { w: 110, d: 70, h: 60 },
-    },
-    hedges: [
-      { x: -680, z: 270, w: 300, d: 80, wall: 45, h: 50 },
-      { x: -600, z: 560, w: 460, d: 90, wall: 10, h: 55 },
-    ],
-    wall: { x: 700, z: 215, w: 280, d: 25, h: 70 },
-    bushes: { r: 60, h: 90, z: 110, at: [{ x: 600 }, { x: 760 }] },
-    flag: { x: 780, z: 330, r: 4, h: 700, banner: { w: 90, h: 300, t: 1 } },
-    sign: { x: 190, z: 520, r: 3, h: 150, panel: { w: 45, h: 70, t: 4 } },
-    solar: { count: 4, w: 160, h: 90, t: 6, apart: 175, from: -780, in: 20 },
-  },
-  seniorHome: {
-    l: 4200,
-    d: 1500,
-    corner: { x: 5080, z: -2830 },
-    turn: -0.222,
-    floor: { h: 300 },
-    top: { short: 600 },
-    ground: {
-      t: 4,
-      door: { w: 400, h: 240, at: [{ from: 700 }, { from: 1795 }] },
-      windows: { w: 220, h: 150, up: 90 },
-    },
-    balcony: { out: 160, slab: 20, h: 105, t: 8 },
-    panels: {
-      l: 520,
-      t: 2,
-      at: [
-        [{ at: 0.12 }, { at: 0.55 }, { at: 0.9 }],
-        [{ at: 0.3 }, { at: 0.72 }],
-        [{ at: 0.1 }, { at: 0.5 }, { at: 0.85 }],
-      ],
-    },
-    bay: 600,
-    fin: { t: 20 },
-    door: { w: 320, h: 220, t: 4 },
-    end: { w: 130, h: 150, up: 90, t: 4 },
-    gable: [
-      { at: -405, w: 360, h: 230, up: 25 },
-      { at: 0, w: 130, h: 255, up: 0 },
-      { at: 375, w: 360, h: 230, up: 25 },
-    ],
-    roof: { h: 30, out: 30 },
-  },
   driveway: { w: 2294.6, h: 0.4 },
   parkEnd: {
     trough: { x: 3460, z: -3940, s: 130, h: 55, shrub: { r: 80, h: 130 } },
@@ -8743,7 +8686,7 @@ const OUTSIDE = {
     },
   },
   carPark: { w: 515, from: -246, to: 4169, h: 0.6, lines: { every: 250, l: 480, w: 10, h: 0.1, from: 0 } },
-  embankment: { gap: 35, h: 100, slope: 22.6, near: 735, end: 40 },
+  embankment: { gap: 35, h: 100, slope: 22.6, near: 695, end: 1530 },
   bays: {
     gap: 657.6,
     w: 1034,
@@ -8759,7 +8702,6 @@ const OUTSIDE = {
     railway: { in: 557, z: 3484 },
     saloon: { in: 137, z: 1589 },
     snack: { in: 342, z: 2334 },
-    ramps: { in: 40, off: 70 },
   },
 };
 
@@ -9188,8 +9130,8 @@ function wastePipe(): BoxPart[] {
     ...lids.flatMap((at, i): BoxPart[] => {
       const spot = { x: TENT.side - at.out, z: stageEnd + at.on };
       return [
-        post(`outside-manhole-${i + 1}-rim`, "concrete", spot, GROUND, GROUND + lid.h / 2, lid.r),
-        post(`outside-manhole-${i + 1}-lid`, "crateGrey", spot, GROUND, GROUND + lid.h, lid.r - lid.rim),
+        post(`outside-manhole-${i + 1}-rim`, "walkTarmac", spot, GROUND, GROUND + lid.h, lid.r),
+        coverFace(`outside-manhole-${i + 1}-lid`, spot, lid.r, GROUND + lid.h + lid.over),
       ];
     }),
   ];
@@ -9380,7 +9322,7 @@ function toiletTrailer(): BoxPart[] {
  * the caterer's name and a white roof on one axle,
  * the rear door towards the tent, on its front end towards the street the
  * cooling unit and under that the drawbar with its jockey wheel, the
- * coupling ending at the pavement's edge.
+ * coupling ending before the fence at the pavement's edge.
  *
  * @returns its parts
  */
@@ -9626,7 +9568,7 @@ export interface TurnedParts {
  * @param to - where that point comes to lie (where it is when left out)
  * @returns the turned parts
  */
-function turnedRound(parts: readonly BoxPart[], pivot: FloorSpot, turn: number, to = pivot): TurnedParts {
+export function turnedRound(parts: readonly BoxPart[], pivot: FloorSpot, turn: number, to = pivot): TurnedParts {
   return {
     parts,
     at: {
@@ -9658,7 +9600,7 @@ function farKerbAt(x: number): number {
  */
 function walkInnerAt(x: number): number {
   const { street, bridge } = OUTSIDE;
-  const share = Math.min(Math.max((x - bridge.to) / (bridge.opens - bridge.to), 0), 1);
+  const share = Math.min(Math.max((x - bridge.to) / (bridge.widens - bridge.to), 0), 1);
   const off = bridge.walk + share * (street.verge + street.walk - bridge.walk);
   return x < DRIVEWAY.from + OUTSIDE.bays.gap ? streetAt(x) - off : lineAt(PARK_WALK.inner, x);
 }
@@ -9684,7 +9626,13 @@ function shifted(line: (x: number) => number, by: number): (x: number) => number
  * @param h - how thick it is
  * @returns the part
  */
-function plot(name: string, material: BoxMaterial, outline: readonly FloorSpot[], from: number, h: number): BoxPart {
+export function plot(
+  name: string,
+  material: BoxMaterial,
+  outline: readonly FloorSpot[],
+  from: number,
+  h: number,
+): BoxPart {
   return {
     kind: "flat",
     name,
@@ -9692,22 +9640,6 @@ function plot(name: string, material: BoxMaterial, outline: readonly FloorSpot[]
     thickness: h,
     outline: [...outline],
     position: { x: 0, y: from + h / 2, z: 0 },
-  };
-}
-
-/**
- * Where a place in a turned frame lies.
- *
- * @param at - where that frame's origin lies and how it is turned
- * @param x - the place in it (across)
- * @param z - the place in it (along)
- * @returns the place in the scene
- */
-function placeIn(at: Placement, x: number, z: number): FloorSpot {
-  const turn = at.turn ?? 0;
-  return {
-    x: at.x + x * Math.cos(turn) + z * Math.sin(turn),
-    z: at.z - x * Math.sin(turn) + z * Math.cos(turn),
   };
 }
 
@@ -9720,13 +9652,15 @@ const DRIVEWAY = (() => {
 /**
  * The slope up to the higher ground beside the car park (see
  * `OUTSIDE.embankment`): where across the tent its `foot` and its upper `edge`
- * are, and how high (`h`) it comes.
+ * are, how high (`h`) it comes, and from where to where it runs gently down to
+ * the pavement at the `street`.
  */
 const SLOPE = (() => {
   const { carPark, embankment } = OUTSIDE;
   const foot = DRIVEWAY.park + carPark.w + embankment.gap;
   const steep = Math.tan((embankment.slope * Math.PI) / HALF_TURN);
-  return { foot, edge: foot + embankment.h / steep, h: embankment.h };
+  const street = { foot: embankment.near, edge: embankment.near - embankment.end };
+  return { foot, edge: foot + embankment.h / steep, h: embankment.h, street };
 })();
 
 /**
@@ -9740,7 +9674,7 @@ export const FESTIVAL_GROUND: { min: { x: number; z: number }; max: { x: number;
   const d = TENT.d + 2 * grass.margin;
   const middle = { x: TENT_MIDDLE.x, z: TENT_MIDDLE.z + grass.shift };
   return {
-    min: { x: middle.x - w / 2, z: middle.z - d / 2 },
+    min: { x: middle.x - w / 2 - grass.west, z: middle.z - d / 2 },
     max: { x: middle.x + w / 2, z: middle.z + d / 2 + grass.beyond },
   };
 })();
@@ -9768,7 +9702,7 @@ export function holdCameraOnMap(p: Vec3): Vec3 {
   const clamp = (v: number, low: number, high: number): number => Math.min(Math.max(v, low), high);
   const x = clamp(p.x, min.x + CAMERA_CLEARANCE, max.x - CAMERA_CLEARANCE);
   const z = clamp(p.z, min.z + CAMERA_CLEARANCE, max.z - CAMERA_CLEARANCE);
-  // how high the ground is there beside the car park and before the home (that ends before the pavement)
+  // how high the ground is there beside the car park and before the home (it comes down to the pavement)
   const up = z < embankment.near + CAMERA_CLEARANCE ? homeRiseAt(x, z, SLOPE) : 0;
   const low = FESTIVAL_FLOOR + CAMERA_CLEARANCE + up;
   return outOfTrailer({ x, y: clamp(p.y, low, FESTIVAL_FLOOR + FESTIVAL_CAMERA_REACH), z });
@@ -9778,30 +9712,19 @@ export function holdCameraOnMap(p: Vec3): Vec3 {
  * Where the fair stands on the car park (see `OUTSIDE.fair`, as in the aerial
  * photos), and the height of its ground: the carousel's axis and the ring
  * round it, the middle of the railway, of the "Western Saloon"'s front and of
- * the snack bar, the ends of the yellow ramps over the cables.
+ * the snack bar.
  */
 export const FESTIVAL_FAIR_SPOTS = (() => {
-  const { fair, bays, carPark, gravel } = OUTSIDE;
+  const { fair, bays, carPark } = OUTSIDE;
   const stageEnd = TENT.end - TENT.d;
   const block0 = DRIVEWAY.from + bays.gap;
-  const [long, short] = bays.blocks;
   const spot = (from: number, z: number): FloorSpot => ({ x: block0 + from, z: stageEnd + z });
-  // (the first one straight across the street beside the tent)
-  const rampZ = TENT.end - fair.ramps.in;
-  const ramps: [FloorSpot, FloorSpot][] = [
-    [
-      { x: DRIVEWAY.from + gravel.out, z: rampZ },
-      { x: block0, z: rampZ },
-    ],
-    [spot(fair.ramps.off, short.from), spot(fair.ramps.off, long.to)],
-  ];
   return {
     ground: GROUND + carPark.h,
     carousel: { x: DRIVEWAY.park - fair.carousel.before, z: stageEnd + fair.carousel.z, r: fair.carousel.r },
     railway: spot(fair.railway.in, fair.railway.z),
     saloon: spot(fair.saloon.in, fair.saloon.z),
     snack: spot(fair.snack.in, fair.snack.z),
-    ramps,
   };
 })();
 
@@ -10148,20 +10071,28 @@ export const FESTIVAL_FENCE_SPOTS = (() => {
  * What the greenery and the forecourt are set up by (see `festival-grounds`):
  * the ground's height and the paving's, the tent's right wall and its first
  * entrance there, the way in from the street, the slope up to the higher
- * ground (from its foot to its upper edge, how high, where it ends before the
+ * ground (from its foot to its upper edge, how high, where it comes down to the
  * pavement), and the stream: half its trench, where a place in the frame of its
  * reach above the bridge lies, and how far down its bank is so far in.
  */
 export const FESTIVAL_GROUNDS_SPOTS = (() => {
-  const { bays, carPark, embankment, kerb, river, gravel } = OUTSIDE;
+  const { bays, carPark, kerb, river, gravel, street } = OUTSIDE;
   return {
     ground: GROUND,
     paved: GROUND + carPark.h + kerb.over,
     wall: DRIVEWAY.from,
     entrance: { z: TENT.end - (OPEN_FIELDS[0] + 1 / 2) * TENT.binder.step, w: TENT.binder.step },
     way: { from: DRIVEWAY.from + gravel.out, to: DRIVEWAY.from + bays.gap },
-    bank: { ...SLOPE, near: embankment.near - embankment.end },
+    bank: SLOPE,
     stream: { half: river.top / 2, world: STREAM.world, depth: bankDepth },
+    // the paving beside the street: how thick, its lines, the verge beside it, the pavements' edges away from the street either side
+    street: {
+      h: street.h,
+      line: street.lines.h,
+      verge: street.verge,
+      inner: walkInnerAt,
+      far: shifted(farKerbAt, street.walk),
+    },
   };
 })();
 
@@ -10203,6 +10134,14 @@ export const FESTIVAL_PITCH: { parts: readonly BoxPart[]; at: Placement } = (() 
       points: points.map(([across, up, out]) => ({ ...place(across, out), y: floor + up })),
       position: ORIGIN,
     });
+    const net = (which: string, corners: [number, number, number][]): BoxPart => ({
+      kind: "quad",
+      name: name(`${part}-net-${which}`),
+      material: "fenceMesh",
+      picture: true,
+      points: corners.map(([across, up, out]) => ({ ...place(across, out), y: floor + up })),
+      position: ORIGIN,
+    });
     const half = goal.w / 2;
     return [
       ...[-half, half].flatMap((x, k) => [
@@ -10224,6 +10163,27 @@ export const FESTIVAL_PITCH: { parts: readonly BoxPart[]; at: Placement } = (() 
         [-half, goal.r, goal.back],
         [half, goal.r, goal.back],
       ]),
+      // its net: over the top, down the back and either side
+      net("top", [
+        [-half, goal.h, 0],
+        [half, goal.h, 0],
+        [half, goal.h, goal.top],
+        [-half, goal.h, goal.top],
+      ]),
+      net("back", [
+        [-half, goal.r, goal.back],
+        [half, goal.r, goal.back],
+        [half, goal.h, goal.top],
+        [-half, goal.h, goal.top],
+      ]),
+      ...[-half, half].map((x, k) =>
+        net(`side-${k + 1}`, [
+          [x, goal.r, 0],
+          [x, goal.r, goal.back],
+          [x, goal.h, goal.top],
+          [x, goal.h, 0],
+        ]),
+      ),
     ];
   };
   return {
@@ -10335,195 +10295,6 @@ function streetBridge(): BoxPart[] {
         })),
       ];
     }),
-  ];
-}
-
-/** Where the corner of the fire station's annex towards the stream stands, at its front: it is turned round it. */
-const FIRE_CORNER: FloorSpot = (() => {
-  const { side, path, yard } = OUTSIDE.fireStation;
-  const x = side - path.w;
-  return { x, z: farKerbAt(x) + yard };
-})();
-
-/**
- * The fire station beyond the bridge (see `OUTSIDE.fireStation`, as in the
- * photos), straight along the tent (see {@link FESTIVAL_FIRE_STATION} for how
- * it is turned): its flat-roofed block, the red glazed gates of its vehicle hall
- * towards the street, the concrete fascia over them, the upper floor's
- * windows and "FEUERWEHR" on its wall, the tarmac yard before the gates up
- * to the pavement; at its side towards the stream a small low annex with a
- * window, flush with the gates, a red and white bollard before its corner,
- * and beyond the annex a paved footpath from the pavement back past the
- * building.
- *
- * @returns its parts
- */
-function fireHouse(): BoxPart[] {
-  const { w, d, hall, gates, fascia, upper, windows, sign, parapet, wing } = OUTSIDE.fireStation;
-  const { bollard } = OUTSIDE.fireStation;
-  const name = (part: string): string => `outside-fire-station-${part}`;
-  // its front towards the street; from the stream: the small annex, then the block
-  const front = FIRE_CORNER.z;
-  const back = front + d;
-  const wingX = FIRE_CORNER.x - wing.w / 2;
-  const stripeH = bollard.h / bollard.stripes;
-  const right = wingX - wing.w / 2;
-  const x = right - w / 2;
-  const top = GROUND + hall.h + fascia.h + upper.h;
-  const upperFloor = GROUND + hall.h + fascia.h;
-  const pillar = (w - gates.count * gates.w) / (gates.count + 1);
-  const gateX = (i: number): number => right - w + pillar + gates.w / 2 + i * (gates.w + pillar);
-  const leaf = gates.w / gates.leaves;
-  const paneH = (gates.h - gates.foot - gates.frame) / gates.rows;
-  const light = windows.w / windows.columns;
-  const windowY = upperFloor + windows.up + windows.h / 2;
-  return [
-    block(name("body"), "plaster", { x, y: (GROUND + top) / 2, z: (front + back) / 2 }, { w, h: top - GROUND, d }),
-    block(
-      name("parapet"),
-      "concrete",
-      { x, y: top + parapet.h / 2, z: (front + back) / 2 },
-      { w: w + 2 * parapet.out, h: parapet.h, d: d + 2 * parapet.out },
-    ),
-    block(
-      name("fascia"),
-      "concrete",
-      { x, y: GROUND + hall.h + fascia.h / 2, z: front - fascia.out / 2 },
-      { w: w + 2 * parapet.out, h: fascia.h, d: fascia.out },
-    ),
-    // the small low annex at the side towards the stream, flush with the gates: a window in its front
-    block(
-      name("wing"),
-      "plaster",
-      { x: wingX, y: GROUND + wing.h / 2, z: front + wing.d / 2 },
-      { w: wing.w, h: wing.h, d: wing.d },
-    ),
-    block(
-      name("wing-parapet"),
-      "concrete",
-      { x: wingX, y: GROUND + wing.h + parapet.h / 2, z: front + wing.d / 2 },
-      { w: wing.w + 2 * parapet.out, h: parapet.h, d: wing.d + 2 * parapet.out },
-    ),
-    block(
-      name("wing-window"),
-      "tentWindow",
-      { x: wingX, y: GROUND + wing.window.up + wing.window.h / 2, z: front - wing.window.t / 2 },
-      { w: wing.window.w, h: wing.window.h, d: wing.window.t },
-    ),
-    // a red and white bollard before the annex's corner towards the gates
-    ...Array.from({ length: bollard.stripes }, (_, k) =>
-      post(
-        name(`bollard-${k + 1}`),
-        k % 2 === 0 ? "tagRed" : "sumupWhite",
-        { x: wingX - wing.w / 2, z: front - bollard.before },
-        GROUND + k * stripeH,
-        GROUND + (k + 1) * stripeH,
-        bollard.r,
-      ),
-    ),
-    // the gates: red, each leaf's panes one over the other above its closed foot
-    ...Array.from({ length: gates.count }, (_, i): BoxPart[] => [
-      block(
-        name(`gate-${i + 1}`),
-        "tagRed",
-        { x: gateX(i), y: GROUND + gates.h / 2, z: front - gates.t / 2 },
-        { w: gates.w, h: gates.h, d: gates.t },
-      ),
-      ...Array.from({ length: gates.leaves * gates.rows }, (_, k): BoxPart => {
-        const column = k % gates.leaves;
-        const row = Math.floor(k / gates.leaves);
-        return block(
-          name(`gate-${i + 1}-pane-${k + 1}`),
-          "tentWindow",
-          {
-            x: gateX(i) - gates.w / 2 + (column + 1 / 2) * leaf,
-            y: GROUND + gates.foot + (row + 1 / 2) * paneH,
-            z: front - gates.t - gates.pane / 2,
-          },
-          { w: leaf - gates.frame, h: paneH - gates.frame, d: gates.pane },
-        );
-      }),
-    ]).flat(),
-    // over each gate a group of windows: white, each pane with a top light over it
-    ...Array.from({ length: gates.count }, (_, i): BoxPart[] => [
-      block(
-        name(`window-${i + 1}`),
-        "sumupWhite",
-        { x: gateX(i), y: windowY, z: front - windows.t / 2 },
-        { w: windows.w, h: windows.h, d: windows.t },
-      ),
-      ...Array.from({ length: windows.columns }, (_, k): BoxPart[] => {
-        const paneX = gateX(i) - windows.w / 2 + (k + 1 / 2) * light;
-        const z = front - windows.t - windows.pane / 2;
-        const lower = windows.h - windows.top;
-        return [
-          block(
-            name(`window-${i + 1}-pane-${k + 1}`),
-            "tentWindow",
-            { x: paneX, y: windowY - windows.h / 2 + lower / 2, z },
-            { w: light - windows.frame, h: lower - windows.frame, d: windows.pane },
-          ),
-          block(
-            name(`window-${i + 1}-top-${k + 1}`),
-            "tentWindow",
-            { x: paneX, y: windowY + windows.h / 2 - windows.top / 2, z },
-            { w: light - windows.frame, h: windows.top - windows.frame, d: windows.pane },
-          ),
-        ];
-      }).flat(),
-    ]).flat(),
-    block(
-      name("sign"),
-      "signFireStation",
-      { x, y: upperFloor + sign.up + sign.h / 2, z: front - sign.t / 2 },
-      { w: sign.w, h: sign.h, d: sign.t },
-    ),
-  ];
-}
-
-/** The fire station (see {@link fireHouse}), turned to the street as in the photos. */
-export const FESTIVAL_FIRE_STATION: TurnedParts = turnedRound(fireHouse(), FIRE_CORNER, OUTSIDE.fireStation.turn);
-
-/**
- * The fire station's ground: the tarmac yard from the gates to the pavement,
- * and the footpath beyond the annex from the pavement back to the ground's
- * edge.
- *
- * @returns their parts
- */
-function fireGround(): BoxPart[] {
-  const { street, carPark } = OUTSIDE;
-  const { w, d, wing, path } = OUTSIDE.fireStation;
-  const { at } = FESTIVAL_FIRE_STATION;
-  const walk = shifted(farKerbAt, street.walk);
-  const right = FIRE_CORNER.x - wing.w;
-  const front = [right - w, right].map((x) => placeIn(at, x, FIRE_CORNER.z));
-  // (the footpath: off the annex, on in its line past the ground's edge)
-  const pathEnd = FIRE_CORNER.z + d + 2 * wing.d;
-  const sides = [FIRE_CORNER.x, FIRE_CORNER.x + path.w];
-  const begins = sides.map((x) => placeIn(at, x, FIRE_CORNER.z));
-  return [
-    plot(
-      "outside-fire-station-yard",
-      "asphalt",
-      [...front, ...[...front].reverse().map(({ x }) => ({ x, z: walk(x) }))],
-      GROUND,
-      street.h,
-    ),
-    plot(
-      "outside-fire-station-path",
-      "paving",
-      [...begins.map(({ x }) => ({ x, z: walk(x) })), ...[...begins].reverse()],
-      GROUND,
-      carPark.h,
-    ),
-    plot(
-      "outside-fire-station-path-back",
-      "paving",
-      [...begins, ...[...sides].reverse().map((x) => placeIn(at, x, pathEnd))],
-      GROUND,
-      carPark.h,
-    ),
   ];
 }
 
@@ -11025,9 +10796,9 @@ function petrolGround(): BoxPart[] {
   return [
     plot(name("forecourt"), "concrete", forecourt, GROUND, street.h),
     // the path along the street, on to the ground's edge
-    ribbon(name("path"), "paving", [from, FESTIVAL_GROUND.max.x], walkLine, GROUND, carPark.h),
-    // across the way's wide opening only a narrow band of paving in the path's line, on the tarmac
-    ribbon(name("path-crossing"), "paving", [corner.x, from], walkLine, GROUND, carPark.h),
+    ribbon(name("path"), "walkTarmac", [from, FESTIVAL_GROUND.max.x], walkLine, GROUND, carPark.h),
+    // across the way's wide opening only a narrow band of it in the path's line, on the tarmac
+    ribbon(name("path-crossing"), "walkTarmac", [corner.x, from], walkLine, GROUND, carPark.h),
     // the entrance: tarmac over the verge and up to the forecourt, the path on across it
     plot(
       name("entrance-verge"),
@@ -11077,387 +10848,6 @@ function petrolGround(): BoxPart[] {
     ),
   ];
 }
-
-/** The corner of the bank's car park at the street towards the stream: the bank is turned round it. */
-const BANK_CORNER: FloorSpot = (() => {
-  const { side, verge } = OUTSIDE.bank;
-  return { x: side, z: walkInnerAt(side) - verge };
-})();
-
-/**
- * The bank across the street from the fire station (see `OUTSIDE.bank`, as
- * in the photos): the tarmac car park at the pavement with its two rows of
- * bays, and beside it, well back from the street, the white flat-roofed
- * building: glass door and windows in its ground floor, the balcony along its
- * upper floor, the roof slab far over the walls with solar panels on its
- * edge, the attic set back on it. Before it the paved forecourt: steps up to
- * the terrace at the door, a tree in a round bed, a small wall and a hedge before
- * them, low hedges on the left, a wall with bushes and a flag on the right.
- *
- * @returns its parts
- */
-function bankHouse(): BoxPart[] {
-  const { street, carPark } = OUTSIDE;
-  const { verge, lot, gap, back, w, d, floor, door, windows, balcony, roof, attic } = OUTSIDE.bank;
-  const { terrace, steps, planter, hedges, wall, bushes, flag, sign, solar } = OUTSIDE.bank;
-  const { lines } = carPark;
-  const name = (part: string): string => `outside-bank-${part}`;
-  // the car park at the pavement, reaching back from the street
-  const lotFront = BANK_CORNER.z;
-  const lotBack = lotFront - lot.d;
-  const lotX = BANK_CORNER.x - lot.w / 2;
-  // the building beside it, further from the stream, set back from the street a little more
-  const front = lotFront - back;
-  const x = lotX - lot.w / 2 - gap - w / 2;
-  const top = GROUND + street.h;
-  // the building's floor: up the steps from the forecourt
-  const floorY = GROUND + steps.count * steps.rise;
-  const upper = floorY + floor.h;
-  const eaves = floorY + 2 * floor.h;
-  const z = front - d / 2;
-  const treeZ = front + terrace.d + (steps.count - 1) * steps.tread + planter.gap + planter.bed.r;
-  const planterZ = treeZ + planter.bed.r + planter.bed.gap + planter.d / 2;
-  const bays = Math.floor(lot.d / lines.every);
-  // the windows' middles either side of the door
-  const windowX = [-1, 1].flatMap((way) =>
-    Array.from({ length: windows.count }, (_, k) => x + way * (door.w / 2 + windows.apart * (k + 1 / 2))),
-  );
-  const glassZ = front + windows.t / 2;
-  return [
-    block(
-      name("lot"),
-      "asphalt",
-      { x: lotX, y: GROUND + street.h / 2, z: (lotFront + lotBack) / 2 },
-      { w: lot.w, h: street.h, d: lot.d },
-    ),
-    // its entrance: tarmac over the verge in the lane's width, up to the pavement
-    block(
-      name("entrance"),
-      "asphalt",
-      { x: lotX, y: GROUND + street.h / 2, z: lotFront + verge / 2 },
-      { w: lot.w - 2 * lines.l, h: street.h, d: verge },
-    ),
-    // a row of bays along each of its sides: the cars stand across, the lane between them
-    ...[-1, 1].flatMap((way, row) =>
-      Array.from({ length: bays + 1 }, (_, k) =>
-        block(
-          name(`lot-line-${row + 1}-${k + 1}`),
-          "sumupWhite",
-          {
-            x: lotX + way * (lot.w / 2 - lines.l / 2),
-            y: top + lines.h / 2,
-            z: lotBack + lines.w / 2 + (k * (lot.d - lines.w)) / bays,
-          },
-          { w: lines.l, h: lines.h, d: lines.w },
-        ),
-      ),
-    ),
-    // the forecourt: paved from the building's front to the pavement
-    block(
-      name("forecourt"),
-      "paving",
-      { x, y: GROUND + street.h / 2, z: (front + lotFront + verge) / 2 },
-      { w, h: street.h, d: lotFront + verge - front },
-    ),
-    // the terrace before the door and the steps round it, each lower one further out
-    ...Array.from({ length: steps.count }, (_, k) =>
-      block(
-        name(k === 0 ? "terrace" : `step-${k}`),
-        "concrete",
-        { x, y: (GROUND + floorY - k * steps.rise) / 2, z: front + (terrace.d + k * steps.tread) / 2 },
-        { w: terrace.w + 2 * k * steps.tread, h: floorY - k * steps.rise - GROUND, d: terrace.d + k * steps.tread },
-      ),
-    ),
-    // before the steps the tree in its round bed of soil, before that a small wall, a small hedge at its front
-    post(name("tree-bed"), "barkBrown", { x, z: treeZ }, GROUND, GROUND + street.h + planter.bed.h, planter.bed.r),
-    block(
-      name("tree-wall"),
-      "concrete",
-      { x, y: GROUND + planter.h / 2, z: planterZ },
-      { w: planter.w, h: planter.h, d: planter.d },
-    ),
-    ...outsideTree(name("tree"), { x, z: treeZ }, planter.trunk, planter.crown),
-    block(
-      name("tree-wall-hedge"),
-      "hedge",
-      { x, y: GROUND + planter.hedge.h / 2, z: planterZ + planter.d / 2 + planter.hedge.d / 2 },
-      { w: planter.hedge.w, h: planter.hedge.h, d: planter.hedge.d },
-    ),
-    // left of the steps: low hedges on their concrete walls
-    ...hedges.flatMap((hedge, k) => [
-      block(
-        name(`hedge-wall-${k + 1}`),
-        "concrete",
-        { x: x + hedge.x, y: GROUND + hedge.wall / 2, z: front + hedge.z },
-        { w: hedge.w, h: hedge.wall, d: hedge.d },
-      ),
-      block(
-        name(`hedge-${k + 1}`),
-        "hedge",
-        { x: x + hedge.x, y: GROUND + hedge.wall + hedge.h / 2, z: front + hedge.z },
-        { w: hedge.w, h: hedge.h, d: hedge.d },
-      ),
-    ]),
-    // right of them: a concrete wall, round bushes behind it, the flag
-    block(
-      name("wall"),
-      "concrete",
-      { x: x + wall.x, y: GROUND + wall.h / 2, z: front + wall.z },
-      { w: wall.w, h: wall.h, d: wall.d },
-    ),
-    ...bushes.at.map((bush, k) =>
-      ellipsoid(name(`bush-${k + 1}`), "hedge", { x: x + bush.x, y: GROUND, z: front + bushes.z }, bushes.r, bushes.h),
-    ),
-    post(name("flag-pole"), "stainless", { x: x + flag.x, z: front + flag.z }, GROUND, GROUND + flag.h, flag.r),
-    block(
-      name("flag"),
-      "tagBlue",
-      { x: x + flag.x - flag.r - flag.banner.w / 2, y: GROUND + flag.h - flag.banner.h / 2, z: front + flag.z },
-      { w: flag.banner.w, h: flag.banner.h, d: flag.banner.t },
-    ),
-    // beside the small wall a small sign on its post
-    post(name("sign-post"), "stainless", { x: x + sign.x, z: front + sign.z }, GROUND, GROUND + sign.h, sign.r),
-    block(
-      name("sign"),
-      "sumupWhite",
-      { x: x + sign.x, y: GROUND + sign.h - sign.panel.h / 2, z: front + sign.z + sign.r + sign.panel.t / 2 },
-      { w: sign.panel.w, h: sign.panel.h, d: sign.panel.t },
-    ),
-    block(name("body"), "sumupWhite", { x, y: (GROUND + eaves) / 2, z }, { w, h: eaves - GROUND, d }),
-    // solar panels along the roof's edge at the front
-    ...Array.from({ length: solar.count }, (_, k) =>
-      block(
-        name(`solar-${k + 1}`),
-        "charcoal",
-        {
-          x: x + solar.from + k * solar.apart,
-          y: eaves + roof.h + solar.h / 2,
-          z: front + roof.out - solar.in - solar.t / 2,
-        },
-        { w: solar.w, h: solar.h, d: solar.t },
-      ),
-    ),
-    block(
-      name("roof"),
-      "sumupWhite",
-      { x, y: eaves + roof.h / 2, z },
-      { w: w + 2 * roof.out, h: roof.h, d: d + 2 * roof.out },
-    ),
-    block(
-      name("attic"),
-      "sumupWhite",
-      { x, y: eaves + roof.h + attic.h / 2, z: front - attic.back - attic.d / 2 },
-      { w: attic.w, h: attic.h, d: attic.d },
-    ),
-    block(
-      name("attic-roof"),
-      "concrete",
-      { x, y: eaves + roof.h + attic.h + roof.h / 2, z: front - attic.back - attic.d / 2 },
-      { w: attic.w + 2 * roof.out, h: roof.h, d: attic.d + 2 * roof.out },
-    ),
-    // the ground floor: the glass door in its middle, windows each side
-    block(name("door"), "tentWindow", { x, y: floorY + door.h / 2, z: glassZ }, { w: door.w, h: door.h, d: windows.t }),
-    ...windowX.flatMap((at, k) => [
-      block(
-        name(`window-${k + 1}`),
-        "tentWindow",
-        { x: at, y: floorY + windows.up + windows.h / 2, z: glassZ },
-        { w: windows.w, h: windows.h, d: windows.t },
-      ),
-      // (behind the balcony: doors onto it)
-      block(
-        name(`window-upper-${k + 1}`),
-        "tentWindow",
-        { x: at, y: upper + windows.tall / 2, z: glassZ },
-        { w: windows.w, h: windows.tall, d: windows.t },
-      ),
-    ]),
-    // the balcony along the upper floor: its slab and its parapet
-    block(
-      name("balcony"),
-      "concrete",
-      { x, y: upper - balcony.slab / 2, z: front + balcony.out / 2 },
-      { w, h: balcony.slab, d: balcony.out },
-    ),
-    block(
-      name("balcony-parapet"),
-      "sumupWhite",
-      { x, y: upper + balcony.h / 2, z: front + balcony.out - balcony.t / 2 },
-      { w, h: balcony.h, d: balcony.t },
-    ),
-  ];
-}
-
-/** The bank (see {@link bankHouse}), turned to the street as in the photos. */
-export const FESTIVAL_BANK: TurnedParts = turnedRound(bankHouse(), BANK_CORNER, OUTSIDE.bank.turn);
-
-/**
- * The senior citizens' home on the higher ground beyond the car park (see
- * `OUTSIDE.seniorHome`, as in the photo), at the map's end beyond the stage:
- * its white flat-roofed block, the top floor shorter, the grey ground floor
- * with its entrance, and along each upper floor towards the tent a balcony
- * with a grey parapet and yellow panels, split by white fins. Round the
- * middle of its front (see {@link FESTIVAL_HOME}): its long side along z,
- * its front towards -x.
- *
- * @returns its parts
- */
-function seniorHome(): BoxPart[] {
-  const { embankment } = OUTSIDE;
-  const { l, d, floor, top, ground, balcony, panels, bay, fin, door, end, gable, roof } = OUTSIDE.seniorHome;
-  const name = (part: string): string => `outside-senior-home-${part}`;
-  const front = 0;
-  const x = front + d / 2;
-  const far = -l / 2;
-  const base = GROUND + embankment.h;
-  const upperFloors = panels.at.length;
-  // each floor: how long it is (the top one shorter at the street's end) and where it begins
-  const lengthOf = (k: number): number => (k === upperFloors ? l - top.short : l);
-  const full = base + upperFloors * floor.h;
-  const roofTop = full + floor.h;
-  const groundBays = Math.floor(l / bay);
-  const entrances = ground.door.at.map(({ from }) => far + l - from);
-  return [
-    block(name("body"), "sumupWhite", { x, y: (base + full) / 2, z: far + l / 2 }, { w: d, h: full - base, d: l }),
-    block(
-      name("body-top"),
-      "sumupWhite",
-      { x, y: full + floor.h / 2, z: far + lengthOf(upperFloors) / 2 },
-      { w: d, h: floor.h, d: lengthOf(upperFloors) },
-    ),
-    block(
-      name("roof"),
-      "concrete",
-      { x, y: roofTop + roof.h / 2, z: far + lengthOf(upperFloors) / 2 },
-      { w: d + 2 * roof.out, h: roof.h, d: lengthOf(upperFloors) + 2 * roof.out },
-    ),
-    block(
-      name("roof-terrace"),
-      "concrete",
-      { x, y: full + roof.h / 2, z: far + l - top.short / 2 },
-      { w: d + 2 * roof.out, h: roof.h, d: top.short + roof.out },
-    ),
-    // the ground floor towards the tent: grey, down to the yard at its far end; an entrance near the street's end
-    // and the main one up the stairs, a window in each other bay
-    block(
-      name("ground"),
-      "concrete",
-      { x: front - ground.t / 2, y: (GROUND + base + floor.h) / 2, z: far + l / 2 },
-      { w: ground.t, h: base + floor.h - GROUND, d: l },
-    ),
-    ...entrances.map((z, i) =>
-      block(
-        name(`entrance-${i + 1}`),
-        "tentWindow",
-        { x: front - ground.t - door.t / 2, y: base + ground.door.h / 2, z },
-        { w: door.t, h: ground.door.h, d: ground.door.w },
-      ),
-    ),
-    // in the end towards the street the ground floor is grey too, a door between two wide windows in it
-    block(
-      name("gable"),
-      "concrete",
-      { x: front + d / 2, y: base + floor.h / 2, z: far + l + ground.t / 2 },
-      { w: d, h: floor.h, d: ground.t },
-    ),
-    ...gable.map(({ at, w, h, up }, i) =>
-      block(
-        name(`gable-glass-${i + 1}`),
-        "tentWindow",
-        { x: front + d / 2 + at, y: base + up + h / 2, z: far + l + ground.t + door.t / 2 },
-        { w, h, d: door.t },
-      ),
-    ),
-    ...Array.from({ length: groundBays }, (_, i) => far + ((i + 1 / 2) * l) / groundBays)
-      .filter((z) => entrances.every((at) => Math.abs(z - at) > (ground.door.w + ground.windows.w) / 2))
-      .map((z, i) =>
-        block(
-          name(`ground-window-${i + 1}`),
-          "tentWindow",
-          { x: front - ground.t - door.t / 2, y: base + ground.windows.up + ground.windows.h / 2, z },
-          { w: door.t, h: ground.windows.h, d: ground.windows.w },
-        ),
-      ),
-    // each upper floor: its balcony towards the tent (slab, grey parapet, yellow panels), split into bays by
-    // fins, a glass door onto it in each
-    ...panels.at.flatMap((yellow, f): BoxPart[] => {
-      const k = f + 1;
-      const length = lengthOf(k);
-      const floorY = base + k * floor.h;
-      const bays = Math.floor(length / bay);
-      const middle = far + length / 2;
-      return [
-        block(
-          name(`balcony-${k}`),
-          "concrete",
-          { x: front - balcony.out / 2, y: floorY - balcony.slab / 2, z: middle },
-          { w: balcony.out, h: balcony.slab, d: length },
-        ),
-        block(
-          name(`balcony-${k}-parapet`),
-          "concrete",
-          { x: front - balcony.out + balcony.t / 2, y: floorY + balcony.h / 2, z: middle },
-          { w: balcony.t, h: balcony.h, d: length },
-        ),
-        ...yellow.map((panel, i) =>
-          block(
-            name(`balcony-${k}-panel-${i + 1}`),
-            "pennantYellow",
-            {
-              x: front - balcony.out - panels.t / 2,
-              y: floorY + balcony.h / 2,
-              z: far + panels.l / 2 + panel.at * (length - panels.l),
-            },
-            { w: panels.t, h: balcony.h, d: panels.l },
-          ),
-        ),
-        ...Array.from({ length: bays + 1 }, (_, i) =>
-          block(
-            name(`balcony-${k}-fin-${i + 1}`),
-            "sumupWhite",
-            {
-              x: front - balcony.out / 2,
-              y: floorY + (floor.h - balcony.slab) / 2,
-              z: far + fin.t / 2 + (i * (length - fin.t)) / bays,
-            },
-            { w: balcony.out, h: floor.h - balcony.slab, d: fin.t },
-          ),
-        ),
-        ...Array.from({ length: bays }, (_, i) =>
-          block(
-            name(`balcony-${k}-door-${i + 1}`),
-            "tentWindow",
-            { x: front - door.t / 2, y: floorY + door.h / 2, z: far + ((i + 1 / 2) * length) / bays },
-            { w: door.t, h: door.h, d: door.w },
-          ),
-        ),
-        // in the end towards the street a window
-        block(
-          name(`end-window-${k}`),
-          "tentWindow",
-          { x, y: floorY + end.up + end.h / 2, z: far + length + end.t / 2 },
-          { w: end.w, h: end.h, d: end.t },
-        ),
-      ];
-    }),
-  ];
-}
-
-/**
- * The senior citizens' home (see
- * `OUTSIDE.seniorHome`, as on the map): on the higher ground off the
- * embankment's upper edge, aslant to the tent - the other way than the
- * stream. Its parts round the middle of the home's front, `at` where that
- * lies and how it is turned.
- */
-export const FESTIVAL_HOME: TurnedParts = (() => {
-  const { l, corner, turn } = OUTSIDE.seniorHome;
-  return {
-    parts: seniorHome(),
-    // (the corner at the front's end towards the street stands where it was measured)
-    at: { x: corner.x - (l / 2) * Math.sin(turn), y: 0, z: corner.z - (l / 2) * Math.cos(turn), turn },
-  };
-})();
 
 /** The stairs from the yard up to the home's main entrance, their walls and their steps (see `festival-home-ground`). */
 const HOME_STAIRS_PARTS = homeStairs(GROUND, OUTSIDE.embankment.h);
@@ -11618,7 +11008,7 @@ function entryPower(): BoxPart[] {
     ),
     block(
       name("cabinet"),
-      "crateGrey",
+      "sumupWhite",
       { x: cabinetX, y: GROUND + cabinet.plinth + (cabinet.h - cabinet.plinth) / 2, z: middle + cabinet.z },
       { w: cabinet.d, h: cabinet.h - cabinet.plinth, d: cabinet.w },
     ),
@@ -11638,11 +11028,33 @@ function entryPower(): BoxPart[] {
 }
 
 /**
+ * A street lamp: its pole and the flat head on its arm.
+ *
+ * @param name - the start of its parts' names
+ * @param at - where it stands
+ * @param foot - how high the ground lies there
+ * @param side - which way across the tent its head reaches out
+ * @returns its parts
+ */
+export function streetLamp(name: string, at: FloorSpot, foot = GROUND, side: -1 | 1 = -1): BoxPart[] {
+  const { h, r, arm, head } = OUTSIDE.parkEnd.lamp;
+  return [
+    post(`${name}-pole`, "stainless", at, foot, foot + h, r),
+    block(
+      `${name}-head`,
+      "crateGrey",
+      { x: at.x + (side * arm) / 2, y: foot + h + head.t / 2, z: at.z },
+      { w: arm + head.w, h: head.t, d: head.d },
+    ),
+  ];
+}
+
+/**
  * What is outside the tent (see {@link OUTSIDE}) straight along it or at its
  * measured place, all but the fair and what is turned (see `festival-turned`).
  */
 export const FESTIVAL_OUTSIDE_PARTS: readonly BoxPart[] = (() => {
-  const { grass, driveway, carPark, street, bays, kerb, embankment, gravel, river, parkEnd, bridge } = OUTSIDE;
+  const { grass, driveway, carPark, street, bays, kerb, gravel, river, parkEnd, bridge, petrol } = OUTSIDE;
   const { min, max } = FESTIVAL_GROUND;
   const gravelY = FESTIVAL_FLOOR - TENT.sink - TENT.floor;
   const raised = carPark.h + kerb.over;
@@ -11741,14 +11153,56 @@ export const FESTIVAL_OUTSIDE_PARTS: readonly BoxPart[] = (() => {
     ...STREET_LINES.map(({ ends, w }, k) =>
       beam(`outside-street-line-${k + 1}`, "sumupWhite", ends, GROUND + street.h, street.lines.h, w),
     ),
+    // along both its kerbs a gutter of light small setts
+    ...[0, street.w - street.gutter.w].map((off, k) =>
+      ribbon(
+        `outside-street-gutter-${k + 1}`,
+        "setts",
+        [min.x, max.x],
+        [shifted(streetAt, off), shifted(streetAt, off + street.gutter.w)],
+        GROUND + street.h,
+        street.gutter.h,
+      ),
+    ),
+    // the edging stones along the pavements' edges away from the street
+    ...[
+      ...walks.map(({ across }) => ({ across, line: walkInnerAt })),
+      { across: [min.x, CROSSING_PAVING[0].x], line: shifted(farKerbAt, street.walk - street.edging) },
+      ...[petrol.verge, petrol.verge + petrol.path - street.edging].map((off) => ({
+        across: [petrol.entrance.to, max.x],
+        line: shifted(farKerbAt, off),
+      })),
+    ].map(({ across, line }, k) =>
+      ribbon(
+        `outside-street-edging-${k + 1}`,
+        "concrete",
+        across as [number, number],
+        [line, shifted(line, street.edging)],
+        GROUND,
+        carPark.h + street.gutter.h,
+      ),
+    ),
+    // on the bridge the pavements are of light concrete
+    ...[
+      [walkInnerAt, shifted(streetAt, -kerb.w)] as const,
+      [shifted(farKerbAt, kerb.w), shifted(farKerbAt, street.walk)] as const,
+    ].map(([near, far], k) =>
+      ribbon(
+        `outside-bridge-walk-${k + 1}`,
+        "concrete",
+        [bridge.from, bridge.to],
+        [near, far],
+        GROUND + carPark.h,
+        street.gutter.h,
+      ),
+    ),
     ...streetBridge(),
-    ...fireGround(),
     ...petrolGround(),
     // the pavement along the street's other side: over the bridge and past the fire station up to the petrol
     // station's way; its kerb at the street
     ribbon(
       "outside-pavement-far",
-      "paving",
+      "walkTarmac",
       farWalk,
       [shifted(farKerbAt, kerb.w), shifted(farKerbAt, street.walk)],
       GROUND,
@@ -11758,7 +11212,7 @@ export const FESTIVAL_OUTSIDE_PARTS: readonly BoxPart[] = (() => {
     // behind it at the crossing more paving, up to the rounded corner of the petrol station's way
     plot(
       "outside-crossing-far",
-      "paving",
+      "walkTarmac",
       [
         ...CROSSING_PAVING,
         ...[...WAY_CORNER].reverse().slice(1),
@@ -11865,15 +11319,7 @@ export const FESTIVAL_OUTSIDE_PARTS: readonly BoxPart[] = (() => {
       parkEnd.pot.r - parkEnd.pot.rim,
     ),
     // the street lamps round the grounds
-    ...LAMPS.flatMap((at, k): BoxPart[] => [
-      post(`outside-lamp-${k + 1}-pole`, "stainless", at, GROUND, GROUND + parkEnd.lamp.h, parkEnd.lamp.r),
-      block(
-        `outside-lamp-${k + 1}-head`,
-        "crateGrey",
-        { x: at.x - parkEnd.lamp.arm / 2, y: GROUND + parkEnd.lamp.h + parkEnd.lamp.head.t / 2, z: at.z },
-        { w: parkEnd.lamp.arm + parkEnd.lamp.head.w, h: parkEnd.lamp.head.t, d: parkEnd.lamp.head.d },
-      ),
-    ]),
+    ...LAMPS.flatMap((at, k) => streetLamp(`outside-lamp-${k + 1}`, at)),
     // along the lane's bend, towards the meadow, the gravel where cars stand across: its bays step along the bend
     plot("outside-end-gravel", "gravel", GRAVEL_BAYS, GROUND, carPark.h),
     ...Array.from({ length: parkEnd.bays.count }, (_, k) => {
@@ -11918,7 +11364,14 @@ export const FESTIVAL_OUTSIDE_PARTS: readonly BoxPart[] = (() => {
       carPark.h,
     ),
     ...walks.flatMap(({ across, outer, verge }, k): BoxPart[] => [
-      ribbon(`outside-pavement-${k + 1}`, "paving", across, [walkInnerAt, shifted(outer, -kerb.w)], GROUND, carPark.h),
+      ribbon(
+        `outside-pavement-${k + 1}`,
+        "walkTarmac",
+        across,
+        [walkInnerAt, shifted(outer, -kerb.w)],
+        GROUND,
+        carPark.h,
+      ),
       ribbon(`outside-pavement-kerb-${k + 1}`, "concrete", across, [shifted(outer, -kerb.w), outer], GROUND, raised),
       // the kerb between the verge and the street
       ...(verge
@@ -11947,10 +11400,8 @@ export const FESTIVAL_OUTSIDE_PARTS: readonly BoxPart[] = (() => {
       GROUND,
       raised,
     ),
-    // the white guide strips on the pavements at the crossing
-    ...GUIDE_STRIPS.map(({ ends, w }, k) =>
-      beam(`outside-guide-strip-${k + 1}`, "sumupWhite", ends, parkTop, street.lines.h, w),
-    ),
+    // the white paving for the blind on the pavements at the crossing
+    ...guidePaving(parkTop),
     // the street beside the tent running on out to the street across, through the green strip and the pavement
     ribbon("outside-driveway-exit", "asphalt", [wayIn.from, wayIn.to], [() => TENT.end, streetAt], GROUND, driveway.h),
     ...kerbs.map((at, k) =>
@@ -11961,14 +11412,9 @@ export const FESTIVAL_OUTSIDE_PARTS: readonly BoxPart[] = (() => {
         { w: kerb.w, h: raised, d: at.d },
       ),
     ),
-    // behind the narrow row the slope up to the higher ground, and that with the ground before the home; it ends
-    // steeply before the pavement
-    ...homeGround(
-      GROUND,
-      SLOPE,
-      { foot: embankment.near, edge: embankment.near - embankment.end },
-      FESTIVAL_GROUND.max.x,
-    ),
+    // behind the narrow row the slope up to the higher ground, and that with the ground before the home; towards
+    // the street it runs gently down to the pavement
+    ...homeGround(GROUND, SLOPE, FESTIVAL_GROUND.max.x),
     block(
       "outside-car-park",
       "paving",

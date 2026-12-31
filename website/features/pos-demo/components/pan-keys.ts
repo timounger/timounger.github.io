@@ -1,10 +1,11 @@
 /**
- * Moving the view's middle with the keys (W A S D, Shift for faster), as an
+ * Moving the view's middle with the keys (W A S D, faster with Shift), as an
  * alternative to dragging with the right mouse button: which keys are held,
  * read with every picture.
  *
  * @module
  */
+import { createHeldKeys } from "./held-keys";
 
 /** The keys: which way each moves the view (forward, to the right). */
 const KEYS: Record<string, { forward?: number; right?: number }> = {
@@ -13,9 +14,6 @@ const KEYS: Record<string, { forward?: number; right?: number }> = {
   KeyA: { right: -1 },
   KeyD: { right: 1 },
 };
-
-/** The keys to move faster with. */
-const FAST_KEYS = ["ShiftLeft", "ShiftRight"];
 
 /** Which way the held keys move the view. */
 export interface PanMove {
@@ -57,14 +55,14 @@ function typing(target: EventTarget | null): boolean {
  * @returns the keys
  */
 export function createPanKeys(): PanKeys {
-  const held = new Set<string>();
+  const held = createHeldKeys(Object.keys(KEYS));
   let listening = false;
   const onKeyDown = (event: KeyboardEvent): void => {
-    const known = event.code in KEYS || FAST_KEYS.includes(event.code);
-    if (known && !typing(event.target) && !event.ctrlKey && !event.metaKey && !event.altKey) held.add(event.code);
+    const known = held.knows(event.code);
+    if (known && !typing(event.target) && !event.ctrlKey && !event.metaKey && !event.altKey) held.press(event.code);
   };
   const onKeyUp = (event: KeyboardEvent): void => {
-    held.delete(event.code);
+    held.release(event.code);
   };
   const onBlur = (): void => held.clear();
   return {
@@ -81,11 +79,11 @@ export function createPanKeys(): PanKeys {
     read: () => {
       let forward = 0;
       let right = 0;
-      for (const code of held) {
-        forward += KEYS[code]?.forward ?? 0;
-        right += KEYS[code]?.right ?? 0;
+      for (const code of held.moving()) {
+        forward += KEYS[code].forward ?? 0;
+        right += KEYS[code].right ?? 0;
       }
-      return { forward, right, fast: FAST_KEYS.some((code) => held.has(code)) };
+      return { forward, right, fast: held.fast() };
     },
   };
 }

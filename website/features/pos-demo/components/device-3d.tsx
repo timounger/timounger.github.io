@@ -23,15 +23,18 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { clearMusicConsent, readMusicConsent, saveMusicConsent } from "../lib/music-consent";
+import { createDragCursor } from "./drag-cursor";
+import { dragButtons, keepMenuClosed } from "./mouse-drag";
 import { createPanKeys } from "./pan-keys";
 import { createTentMusic, type TentMusic } from "./tent-music";
 import { createInfoPicker, type InfoHover } from "./info-picker";
 import { createTogglePicker, type ToggleHover, type ToggleMesh } from "./toggle-picker";
 import { infoDeviceOf, type InfoDevice } from "../lib/part-info";
 import { VIEW_3D_SIZE } from "./view-3d-size";
+import type { SignalButton } from "./signal-button";
 import type { WalkControls } from "./walk-controls";
 import { currentDemoRoute, writeDemoRoute } from "./use-demo-route";
-import type { DrivingCar, FestivalKit } from "./festival-kit";
+import type { DrivingCar, FestivalKit, RollingCar, Traffic } from "./festival-kit";
 import { createTrailerPrints, type TrailerPrints } from "./trailer-prints";
 import { createFairPrints, type FairPrints } from "./fair-prints";
 import { createFencePrints, type FencePrints } from "./fence-prints";
@@ -102,7 +105,12 @@ import { fitScale } from "../lib/lettering";
 import { type Axis, cutAcrossGrain, grainAxis, varnished } from "../lib/wood-grain";
 import { createMonitorScreen } from "./monitor-screen-texture";
 import { drawSymbol, PRINTER_SYMBOLS, SYMBOL_LINE } from "../lib/printer-symbols";
-import { drawGravel, drawPlanks } from "./floor-canvas";
+import { drawCableBridge } from "./cable-bridge-canvas";
+import { drawManholeCover, drawTableNet } from "./cast-iron-canvas";
+import { drawStreetDrain } from "./street-drain-canvas";
+import { drawGuideRibs, drawGuideStuds } from "./guide-plate-canvas";
+import { drawStandingFigure, drawWalkingFigure } from "./signal-figure-canvas";
+import { drawGravel, drawPlanks, drawRoughConcrete } from "./floor-canvas";
 import { drawGrain, GLAZED_SPRUCE, type Grain, SPRUCE } from "./wood-grain-canvas";
 import { CUSTOMER_DISPLAY_COLUMNS, CUSTOMER_DISPLAY_TOTAL, customerDisplayLines } from "../lib/customer-display";
 import { CARD_TERMINAL_AMOUNT } from "../lib/card-terminal";
@@ -825,14 +833,16 @@ function createGeometry(part: BoxPart): THREE.BufferGeometry {
   if ((part.kind === undefined || part.kind === "cuboid") && part.pictureTurns) {
     withPictureTurned(geometry, part.pictureTurns);
   }
-  // Wood shows its grain, along the way it runs; the tent's floors (boards, gravel) theirs in centimeters too
+  // Wood shows its grain, along the way it runs; the tent's floors (boards, gravel) and the fences' feet
+  // theirs in centimeters too
   const wood =
     part.material === "wood" ||
     part.material === "spruce" ||
     part.material === "varnished" ||
     part.material === "tableWood" ||
     part.material === "floorBoards" ||
-    part.material === "gravel";
+    part.material === "gravel" ||
+    part.material === "roughConcrete";
   const grained = wood ? withGrain(geometry, grainAxis(part), part.sharesGrain ? part.position : undefined) : geometry;
   if (part.material === "coverFabric") withCloth(geometry);
   return part.material === "varnished" ? withVarnish(grained) : grained;
@@ -1301,6 +1311,53 @@ const FIRE_STATION_SIGN: Lettering = {
   fit: 0.98,
 };
 
+/** The fire station's address in red letters over the window of its low wing, on the wing's plaster. */
+const FIRE_ADDRESS_SIGN: Lettering = {
+  width: 512,
+  height: 88,
+  plate: "#c3ccd2",
+  color: "#b3262b",
+  runs: [{ text: "Bachstraße 1", font: "bold 72px Arial, sans-serif" }],
+  fit: 0.92,
+};
+
+/** The senior citizens' home's name in grey letters on its white end, nothing round them (the plaster shows). */
+const RESIDENCE_SIGN: Lettering = {
+  width: 1024,
+  height: 124,
+  plate: "rgba(0, 0, 0, 0)",
+  color: "#5d666e",
+  runs: [{ text: "Amalien-Residenz", font: "bold 110px Arial, sans-serif" }],
+  fit: 0.98,
+};
+
+/** What the small signs by the bridge say in black letters on white: the 30 zone, the lane, the way to the depot. */
+const BRIDGE_SIGNS = {
+  signZone: {
+    width: 130,
+    height: 90,
+    plate: "#f4f4f1",
+    color: "#1a1a1a",
+    runs: [{ text: "30", font: "bold 96px Arial, sans-serif" }],
+  },
+  signMeadowLane: {
+    width: 512,
+    height: 102,
+    plate: "#f4f4f1",
+    color: "#1a1a1a",
+    runs: [{ text: "Brunnenwiesenweg", font: "bold 60px Arial, sans-serif" }],
+    fit: 0.92,
+  },
+  signDepot: {
+    width: 384,
+    height: 128,
+    plate: "#f4f4f1",
+    color: "#1a1a1a",
+    runs: [{ text: "◄ BAUHOF", font: "bold 70px Arial, sans-serif" }],
+    fit: 0.9,
+  },
+} satisfies Record<string, Lettering>;
+
 /** "Autowäsche" in black letters on the salmon sign over the petrol station's car wash. */
 const CAR_WASH_SIGN: Lettering = {
   width: 512,
@@ -1326,7 +1383,7 @@ const MILL_SIGN: Lettering = {
   height: 640,
   plate: "#eceae4",
   color: "#2a2a2c",
-  runs: [{ text: "Zeller Mühle", font: "bold 40px Arial, sans-serif" }],
+  runs: [{ text: "Zinser Mühle", font: "bold 40px Arial, sans-serif" }],
   fit: 0.86,
 };
 
@@ -1769,6 +1826,59 @@ function createFireSignTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+/** The white "P" on the blue sign at the car park. */
+const PARKING_SIGN: Lettering = {
+  width: 128,
+  height: 128,
+  plate: "#1f5fae",
+  color: "#ffffff",
+  runs: [{ text: "P", font: "bold 110px Arial, sans-serif" }],
+};
+
+/** The bus stop sign's face (canvas pixels): a yellow disc `r` round in a square, on it the green ring and the "H". */
+const BUS_STOP_SIGN = {
+  size: 256,
+  r: 126,
+  yellow: "#f2c500",
+  green: "#0b6b3a",
+  ring: { r: 108, w: 24 },
+  letter: { text: "H", font: "bold 150px Arial, sans-serif", down: 8 },
+};
+
+/**
+ * Draws the bus stop sign's face (see {@link BUS_STOP_SIGN}), nothing round
+ * the disc.
+ *
+ * @returns the texture
+ */
+function createBusStopSignTexture(): THREE.CanvasTexture {
+  const { size, r, yellow, green, ring, letter } = BUS_STOP_SIGN;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  const middle = size / 2;
+  if (context) {
+    context.fillStyle = yellow;
+    context.beginPath();
+    context.arc(middle, middle, r, 0, 2 * Math.PI);
+    context.fill();
+    context.strokeStyle = green;
+    context.lineWidth = ring.w;
+    context.beginPath();
+    context.arc(middle, middle, ring.r, 0, 2 * Math.PI);
+    context.stroke();
+    context.fillStyle = green;
+    context.font = letter.font;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(letter.text, middle, middle + letter.down);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 /** The "Safescan" label on the drawer: silver plate, "Safe" bold and "scan" regular. */
 const SAFESCAN_LABEL: Lettering = {
   width: 256,
@@ -2159,6 +2269,37 @@ function createPrinterSymbolTexture(symbol: keyof typeof PRINTER_SYMBOLS): THREE
  * (`intensity`) while it is lit.
  */
 const TSE_LED = { off: 0x1f4a2a, on: 0x35ff6c, intensity: 2.5 };
+
+/** The traffic light's lamps: their colors, how brightly they shine, and how much of its color a dark one shows. */
+const SIGNAL = { red: 0xff2414, yellow: 0xffb000, green: 0x00e07a, intensity: 1, dark: 0.16 };
+
+/** The lamps of the traffic light that go on and off. */
+const SIGNAL_LAMPS = [
+  "signalCarsRed",
+  "signalCarsYellow",
+  "signalCarsGreen",
+  "signalWalkRed",
+  "signalWalkGreen",
+  "signalWaiting",
+] as const satisfies readonly BoxMaterial[];
+
+/**
+ * Makes a lamp of the traffic light, switched off.
+ *
+ * @param color - the color it shines in
+ * @param figure - the figure that shines, all round it dark (the whole lamp if not given)
+ * @returns its material
+ */
+function signalLamp(color: number, figure: THREE.Texture | null = null): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color: new THREE.Color(color).multiplyScalar(SIGNAL.dark),
+    map: figure,
+    emissive: color,
+    emissiveMap: figure,
+    emissiveIntensity: 0,
+    roughness: 0.4,
+  });
+}
 
 /**
  * The print lasered into the TSE stick's metal (photos of the real one), each
@@ -2893,6 +3034,26 @@ interface Textures {
   carWashSign: THREE.Texture;
   stationSign: THREE.Texture;
   millSign: THREE.Texture;
+  /** The "H" on the bus stop's sign. */
+  busStopSign: THREE.Texture;
+  /** The "P" on the car park's sign. */
+  parkingSign: THREE.Texture;
+  /** The manhole covers' face, nothing round it. */
+  manholeCover: THREE.Texture;
+  /** A street drain seen from above, the kerb on top. */
+  streetDrain: THREE.Texture;
+  /** The plates for the blind with studs, repeating. */
+  guideStuds: THREE.Texture;
+  /** The plates for the blind with ribs, repeating. */
+  guideRibs: THREE.Texture;
+  /** The figure that stands in the traffic light for people on foot. */
+  standingFigure: THREE.Texture;
+  /** The figure that walks there. */
+  walkingFigure: THREE.Texture;
+  /** A cable bridge seen from above. */
+  cableBridge: THREE.Texture;
+  /** The steel net of the table tennis table, nothing where it is punched through. */
+  tableNet: THREE.Texture;
   /** What is printed on the trailers behind the festival tent. */
   trailerPrints: TrailerPrints;
   /** What is printed on the fair's rides and booths. */
@@ -2905,6 +3066,9 @@ interface Textures {
   washTilesLintel: THREE.Texture;
   /** "FEUERWEHR" on the fire station's wall. */
   fireStationSign: THREE.Texture;
+  fireAddressSign: THREE.Texture;
+  residenceSign: THREE.Texture;
+  bridgeSigns: Record<keyof typeof BRIDGE_SIGNS, THREE.Texture>;
   /** The glass crates' lattice sides. */
   crateLattice: THREE.Texture;
   /** The emergency exit signs' face. */
@@ -2913,6 +3077,8 @@ interface Textures {
   fireSign: THREE.Texture;
   /** The festival tent's gravel. */
   gravel: THREE.Texture;
+  /** The concrete of the construction fences' feet. */
+  roughConcrete: THREE.Texture;
   /** Box ID card under the lid. */
   boxIdSign: THREE.Texture;
 }
@@ -3126,7 +3292,33 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     // the bridge carrying the street over the stream
     concrete: new THREE.MeshStandardMaterial({ color: 0x9a9a94, roughness: 0.9 }),
     // the paved parking bays
-    paving: new THREE.MeshStandardMaterial({ color: 0xb5aea2, roughness: 1 }),
+    paving: new THREE.MeshStandardMaterial({ color: 0xb4b2ab, roughness: 1 }),
+    // the pavements' tarmac, lighter than the street's, and the small setts in the gutters and the drive-in
+    walkTarmac: new THREE.MeshStandardMaterial({ color: 0x737376, roughness: 1 }),
+    setts: new THREE.MeshStandardMaterial({ color: 0x93938a, roughness: 1 }),
+    signParking: new THREE.MeshStandardMaterial({ map: textures.parkingSign, roughness: 0.6 }),
+    // the manhole covers' cast iron and concrete, the punched steel sheet that is the table tennis table's net
+    manholeCover: new THREE.MeshStandardMaterial({ map: textures.manholeCover, alphaTest: 0.5, roughness: 0.85 }),
+    tableNet: new THREE.MeshStandardMaterial({ map: textures.tableNet, alphaTest: 0.5, roughness: 0.5 }),
+    // the front of the advertising board on the lawn before the home
+    // the street drains' rusty cast iron
+    streetDrain: new THREE.MeshStandardMaterial({ map: textures.streetDrain, roughness: 0.85 }),
+    // the white concrete plates and slabs for the blind at the crossing
+    guideStuds: new THREE.MeshStandardMaterial({ map: textures.guideStuds, roughness: 0.95 }),
+    guideRibs: new THREE.MeshStandardMaterial({ map: textures.guideRibs, roughness: 0.95 }),
+    guideSlab: new THREE.MeshStandardMaterial({ color: 0xdedfdd, roughness: 0.95 }),
+    // the traffic light's lamps, dark until they are switched on
+    signalCarsRed: signalLamp(SIGNAL.red),
+    signalCarsYellow: signalLamp(SIGNAL.yellow),
+    signalCarsGreen: signalLamp(SIGNAL.green),
+    signalWalkRed: signalLamp(SIGNAL.red, textures.standingFigure),
+    signalWalkGreen: signalLamp(SIGNAL.green, textures.walkingFigure),
+    signalWaiting: signalLamp(SIGNAL.red),
+    // the cable bridges' rubber ramps and lids
+    cableBridge: new THREE.MeshStandardMaterial({ map: textures.cableBridge, roughness: 0.65 }),
+    boardBlue: new THREE.MeshStandardMaterial({ color: 0x5fb3cf, roughness: 0.8 }),
+    // the bus stop's round sign: what is round it is left out
+    signBusStop: new THREE.MeshStandardMaterial({ map: textures.busStopSign, alphaTest: 0.5, roughness: 0.6 }),
     // the cords the bar's wooden signs hang on
     cord: new THREE.MeshStandardMaterial({ color: 0xc9b48a, roughness: 1 }),
     // the hedge behind the round bench
@@ -3158,6 +3350,16 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
       alphaTest: 0.3,
       roughness: 0.8,
     }),
+    signFireAddress: new THREE.MeshStandardMaterial({ map: textures.fireAddressSign, roughness: 0.95 }),
+    signResidence: new THREE.MeshStandardMaterial({
+      map: textures.residenceSign,
+      transparent: true,
+      alphaTest: 0.3,
+      roughness: 0.8,
+    }),
+    signZone: new THREE.MeshStandardMaterial({ map: textures.bridgeSigns.signZone, roughness: 0.7 }),
+    signMeadowLane: new THREE.MeshStandardMaterial({ map: textures.bridgeSigns.signMeadowLane, roughness: 0.7 }),
+    signDepot: new THREE.MeshStandardMaterial({ map: textures.bridgeSigns.signDepot, roughness: 0.7 }),
     // the petrol station across the street: the orange stripe round its canopy, the sign over its car wash
     stationOrange: new THREE.MeshStandardMaterial({ color: 0xef7d1a, roughness: 0.7 }),
     signCarWash: new THREE.MeshStandardMaterial({ map: textures.carWashSign, roughness: 0.7 }),
@@ -3166,12 +3368,17 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     signMill: new THREE.MeshStandardMaterial({ map: textures.millSign, roughness: 0.7 }),
     houseGrey: new THREE.MeshStandardMaterial({ color: 0xc3ccd2, roughness: 0.95 }),
     houseBlue: new THREE.MeshStandardMaterial({ color: 0x74869c, roughness: 0.9 }),
+    // the houses beside the bank and the fire station: pale plaster, roofs of red tiles
+    wallCream: new THREE.MeshStandardMaterial({ color: 0xf3e2cf, roughness: 0.95 }),
+    roofTiles: new THREE.MeshStandardMaterial({ color: 0x8f4433, roughness: 0.9 }),
     leavesCopper: new THREE.MeshStandardMaterial({ color: 0x4b2a33, roughness: 0.9 }),
     // the brewery's print on the beer trailer behind the tent, the red one on the smaller trailer beside it
     printBeerSide: new THREE.MeshStandardMaterial({ map: textures.trailerPrints.beerSide, roughness: 0.5 }),
     printBeerRear: new THREE.MeshStandardMaterial({ map: textures.trailerPrints.beerRear, roughness: 0.5 }),
     printSmallTrailer: new THREE.MeshStandardMaterial({ map: textures.trailerPrints.small, roughness: 0.5 }),
     printCoolTrailer: new THREE.MeshStandardMaterial({ map: textures.trailerPrints.cool, roughness: 0.5 }),
+    // the butcher's logo on the bonnet of the van behind the construction fence
+    printVan: new THREE.MeshStandardMaterial({ map: textures.trailerPrints.van, roughness: 0.5 }),
     // the fair on the car park: the carousel's purple banners, what is printed on the rides and booths
     fairPurple: new THREE.MeshStandardMaterial({ color: 0x3a2a66, roughness: 0.8 }),
     printGalaxy: new THREE.MeshStandardMaterial({ map: textures.fairPrints.galaxy, roughness: 0.6 }),
@@ -3252,6 +3459,7 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     tentStripeFaint: new THREE.MeshStandardMaterial({ color: 0xe3e8dc, roughness: 0.95 }),
     floorBoards: new THREE.MeshStandardMaterial({ map: textures.floorBoards, roughness: 0.9 }),
     gravel: new THREE.MeshStandardMaterial({ map: textures.gravel, roughness: 1 }),
+    roughConcrete: new THREE.MeshStandardMaterial({ map: textures.roughConcrete, roughness: 1 }),
     beer: new THREE.MeshStandardMaterial({ color: 0xe7a321, roughness: 0.15, metalness: 0.1 }),
     // the beer mugs' thick glass: clear, faintly greenish, the beer showing through it
     mugGlass: new THREE.MeshStandardMaterial({
@@ -3756,16 +3964,45 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const carWashSign = createLetteringTexture(CAR_WASH_SIGN);
     const stationSign = createLetteringTexture(STATION_SIGN);
     const millSign = createLetteringTexture(MILL_SIGN);
+    const busStopSign = createBusStopSignTexture();
+    const parkingSign = createLetteringTexture(PARKING_SIGN);
+    const [manholeCover, tableNet, cableBridge, streetDrain, guideStuds, guideRibs, standingFigure, walkingFigure] = [
+      drawManholeCover(),
+      drawTableNet(),
+      drawCableBridge(),
+      drawStreetDrain(),
+      drawGuideStuds(),
+      drawGuideRibs(),
+      drawStandingFigure(),
+      drawWalkingFigure(),
+    ].map((canvas) => {
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      // (the plates for the blind repeat)
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      // (the covers are seen nearly edge on by who walks there)
+      texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      return texture;
+    });
     const trailerPrints = createTrailerPrints();
     const fairPrints = createFairPrints();
     const fencePrints = createFencePrints();
     const washTilesPier = createTilesTexture(CAR_WASH_TILES.pier);
     const washTilesLintel = createTilesTexture(CAR_WASH_TILES.lintel);
     const fireStationSign = createLetteringTexture(FIRE_STATION_SIGN);
+    const fireAddressSign = createLetteringTexture(FIRE_ADDRESS_SIGN);
+    const residenceSign = createLetteringTexture(RESIDENCE_SIGN);
+    const bridgeSigns = {
+      signZone: createLetteringTexture(BRIDGE_SIGNS.signZone),
+      signMeadowLane: createLetteringTexture(BRIDGE_SIGNS.signMeadowLane),
+      signDepot: createLetteringTexture(BRIDGE_SIGNS.signDepot),
+    };
     const crateLattice = createCrateLatticeTexture();
     const exitSign = createExitSignTexture();
     const fireSign = createFireSignTexture();
     const gravel = repeatingTexture(drawGravel());
+    const roughConcrete = repeatingTexture(drawRoughConcrete());
     const safescanLabel = createLetteringTexture(SAFESCAN_LABEL);
     const bixolonLabel = createLetteringTexture(BIXOLON_LABEL);
     const kitchenLabel = createLetteringTexture(KITCHEN_LABEL);
@@ -3842,16 +4079,30 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       carWashSign,
       stationSign,
       millSign,
+      busStopSign,
+      parkingSign,
+      manholeCover,
+      streetDrain,
+      guideStuds,
+      guideRibs,
+      standingFigure,
+      walkingFigure,
+      cableBridge,
+      tableNet,
       trailerPrints,
       fairPrints,
       fencePrints,
       washTilesPier,
       washTilesLintel,
       fireStationSign,
+      fireAddressSign,
+      bridgeSigns,
+      residenceSign,
       crateLattice,
       exitSign,
       fireSign,
       gravel,
+      roughConcrete,
     });
     const geometries: THREE.BufferGeometry[] = [];
     // Debug: the boards with rounded edges, each with its sharp-edged shape too
@@ -4244,8 +4495,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     let turnedSausage: THREE.Group | null = null;
     let carousel: THREE.Group | null = null;
     // the cars driving along the street, each drawn round the origin and moved to where it is
-    const traffic: { car: DrivingCar; drawn: THREE.Group }[] = [];
+    const traffic: { car: DrivingCar; drawn: THREE.Group; axles: RollingCar["axles"] }[] = [];
     let shakenBasket: THREE.Group | null = null;
+    let flow: Traffic | null = null;
     // seconds the people have been at it (only while the tent is shown)
     let festivalSeconds = 0;
     /** Places the kitchen printer's lid and its corner piece, which goes with it or onto the printer. */
@@ -4839,14 +5091,16 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
             group.add(tent.parkedCars(gltf, cars, carMaterials));
             // and those driving along the street
             for (const car of tent.FESTIVAL_TRAFFIC.filter((driving) => driving.model === model)) {
-              const drawn = tent.parkedCars(gltf, [{ model, paint: car.paint, at: origin }], carMaterials);
+              const { car: drawn, axles, geometries: made } = tent.rollingCar(gltf, car.paint, carMaterials);
+              geometries.push(...made);
               drawn.visible = false;
-              traffic.push({ car, drawn });
+              traffic.push({ car, drawn, axles });
               group.add(drawn);
             }
           })
           .catch((error: unknown) => console.error(`festival: car ${model} not loaded`, error));
       }
+      flow = tent.createTraffic();
       carousel = pivoted(FESTIVAL_CAROUSEL.parts, FESTIVAL_CAROUSEL.axis);
       group.add(carousel);
       turnedSausage = pivoted(FESTIVAL_GRILL_SAUSAGE.parts, FESTIVAL_GRILL_SAUSAGE.axis);
@@ -4884,12 +5138,18 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     controls.enableDamping = true;
     controls.dampingFactor = ORBIT.damping;
     controls.autoRotateSpeed = ORBIT.autoRotateSpeed;
-    // Turn with the left button; move the view with the right or the middle one (or Shift + left,
+    // Turn with the left button; move the view with the right or the middle one (or Ctrl + left,
     // for a laptop's touch pad), or with two fingers; the wheel zooms towards the pointer
     controls.enablePan = true;
     controls.screenSpacePanning = true;
     controls.zoomToCursor = true;
-    controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
+    // (set before the controls see the press: Shift, to move faster with the keys, must not swap the buttons)
+    const setButtons = (event: PointerEvent): void => {
+      controls.mouseButtons = dragButtons(event);
+    };
+    renderer.domElement.addEventListener("pointerdown", setButtons, { capture: true });
+    const allowMenu = keepMenuClosed(renderer.domElement, window);
+    const stopDragCursor = createDragCursor(renderer.domElement, window, () => controls.enabled);
     controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Once the visitor has turned the box, resizing no longer moves the camera
@@ -4964,6 +5224,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     // Walking through the tent as a person: the camera at their eyes, moved with keys and mouse
     // (made with the tent's kit)
     let walkControls: WalkControls | null = null;
+    let signalButton: SignalButton | null = null;
     let walking = false;
     resetRef.current = () => {
       touched = false;
@@ -4986,6 +5247,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           walkControls?.start();
         } else {
           walkControls?.stop();
+          signalButton?.hide();
           touched = false;
           placeCamera();
         }
@@ -5042,7 +5304,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
               tent.FESTIVAL_PAN,
               tent.FESTIVAL_START_VIEW,
             );
-            walkControls = tent.createWalkControls(camera, renderer.domElement, () => setWalk(false));
+            const button = tent.createSignalButton(camera, renderer.domElement, () => flow?.press());
+            signalButton = button;
+            walkControls = tent.createWalkControls(camera, renderer.domElement, () => setWalk(false), button.click);
             festival = buildFestival(tent);
             // nothing is drawn past the map's edges: what runs on aslant (the stream, the football pitch along
             // it) is cut off there, so the ground ends as a rectangle
@@ -5154,19 +5418,31 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         }
         if (turnedSausage) turnedSausage.rotation.z = sausageTurn(WORKER_ROUTES.grill, festivalSeconds);
         if (shakenBasket) shakenBasket.position.y = basketLift(WORKER_ROUTES.fryer, festivalSeconds);
-        // the traffic on the street: each car where it is by now, away while it is not on the street
-        for (const { car, drawn } of traffic) {
-          const at = kit.drivingAt(car, festivalSeconds);
+        // the traffic light's lamps and the traffic that keeps to it: each car where it is by now, away while it is
+        // not on the street, its wheels rolled as far as it has come (in real seconds: the people's clock runs faster)
+        const seconds = festivalSeconds / kit.FESTIVAL_PACE;
+        flow?.advance(seconds);
+        const lit: readonly string[] = flow?.lit() ?? [];
+        for (const lamp of SIGNAL_LAMPS) {
+          const material = materials[lamp];
+          if (material instanceof THREE.MeshStandardMaterial) {
+            material.emissiveIntensity = lit.includes(lamp) ? SIGNAL.intensity : 0;
+          }
+        }
+        for (const { car, drawn, axles } of traffic) {
+          const at = flow?.placeOf(car) ?? null;
           drawn.visible = at !== null;
           if (at) {
             drawn.position.set(at.x, at.y, at.z);
             drawn.rotation.y = at.turn ?? 0;
+            for (const { wheels, r } of axles) wheels.rotation.x = at.gone / r;
           }
         }
       }
       if (walking) {
         // on foot: the camera at the walker's eyes
         walkControls?.update(elapsed / MS_PER_SECOND);
+        signalButton?.update(flow?.lit().includes("signalWaiting") ?? false);
       } else {
         panWithKeys(elapsed / MS_PER_SECOND);
         controls.target.clamp(framing.panMin, framing.panMax);
@@ -5211,7 +5487,11 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       for (const { mesh } of toggleMeshes) mesh.material.dispose();
       observer.disconnect();
       walkControls?.dispose();
+      signalButton?.dispose();
       panKeys.listen(false);
+      renderer.domElement.removeEventListener("pointerdown", setButtons, { capture: true });
+      allowMenu();
+      stopDragCursor();
       controls.dispose();
       for (const geometry of geometries) geometry.dispose();
       for (const owned of figureOwned) owned.dispose();
@@ -5257,14 +5537,28 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       carWashSign.dispose();
       stationSign.dispose();
       millSign.dispose();
+      busStopSign.dispose();
+      parkingSign.dispose();
+      manholeCover.dispose();
+      cableBridge.dispose();
+      streetDrain.dispose();
+      guideStuds.dispose();
+      guideRibs.dispose();
+      standingFigure.dispose();
+      walkingFigure.dispose();
+      tableNet.dispose();
       Object.values({ ...trailerPrints, ...fairPrints, ...fencePrints }).forEach((print) => print.dispose());
       washTilesPier.dispose();
       washTilesLintel.dispose();
       fireStationSign.dispose();
+      fireAddressSign.dispose();
+      residenceSign.dispose();
+      for (const texture of Object.values(bridgeSigns)) texture.dispose();
       crateLattice.dispose();
       exitSign.dispose();
       fireSign.dispose();
       gravel.dispose();
+      roughConcrete.dispose();
       felt.dispose();
       braid.dispose();
       braidRelief.dispose();
@@ -5379,7 +5673,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     <div
       className={`${VIEW_3D_SIZE} relative overflow-hidden rounded-2xl bg-gradient-to-b from-slate-200 to-white dark:from-slate-800 dark:to-slate-950`}
     >
-      <div ref={containerRef} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
+      <div ref={containerRef} className="absolute inset-0" />
       {/* In the upper left corner, out of the way of what is looked at (below the walking hint, if that is shown) */}
       {infoAt && (
         <div className={`pointer-events-none absolute left-3 z-10 ${walk && walkable ? "top-24 sm:top-14" : "top-3"}`}>
@@ -5522,7 +5816,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         </button>
       </div>
       {/* (on a narrow screen above the buttons, all across; over the tent's picture on a dark ground, to be read) */}
-      <p className="pointer-events-none absolute inset-x-0 bottom-14 px-3 text-center text-sm text-slate-500 sm:bottom-3 sm:px-36 dark:text-slate-400">
+      <p className="pointer-events-none absolute inset-x-0 bottom-14 text-balance px-3 text-center text-sm text-slate-500 sm:bottom-3 sm:px-36 dark:text-slate-400">
         <span className={touch && festival ? "inline-block rounded-md bg-slate-900/75 px-2 py-1 text-white" : ""}>
           {viewHint}
         </span>

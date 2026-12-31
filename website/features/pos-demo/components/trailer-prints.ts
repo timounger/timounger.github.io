@@ -2,11 +2,13 @@
  * What is printed on the trailers behind the festival tent, drawn as textures
  * after the aerial photos: the brewery's name and pictures on the beer
  * trailer, the red print on the smaller trailer beside it, the caterer's name
- * on the refrigerated trailer by the street.
+ * on the refrigerated trailer by the street, the butcher's logo on the van
+ * behind the construction fence.
  *
  * @module
  */
 import type * as THREE from "three";
+import { drawButcherLogo } from "./butcher-logo";
 import { BREWERY_NAME, GOLD_OCHSEN_LOGO, type BreweryWord } from "./gold-ochsen-logo";
 import { disc, painted } from "./painted-texture";
 import { drawLogo, type LogoLayer } from "./traced-logo";
@@ -21,6 +23,8 @@ export interface TrailerPrints {
   small: THREE.CanvasTexture;
   /** The refrigerated trailer's sides. */
   cool: THREE.CanvasTexture;
+  /** The sign on the van's bonnet. */
+  van: THREE.CanvasTexture;
 }
 
 /** The prints' colors. */
@@ -113,6 +117,9 @@ const SMALL = {
   stripe: { y: 215, h: 14 },
   figures: { from: 70, every: 75, count: 3, head: 28, y: 95, w: 62 },
 };
+
+/** The sign on the van's bonnet (canvas pixels). */
+const VAN_SIGN = { size: 768, anisotropy: 8 };
 
 /** The refrigerated trailer's side (canvas pixels): its dark blue, a silver frame, the name and what they do. */
 const COOL = {
@@ -272,10 +279,14 @@ function drawCool(context: CanvasRenderingContext2D): void {
  * @returns their textures (to be disposed of by the caller)
  */
 export function createTrailerPrints(): TrailerPrints {
+  const van = painted(VAN_SIGN.size, VAN_SIGN.size, (context) => drawButcherLogo(context, VAN_SIGN.size));
+  // (seen at a slant from the ground: stays sharp)
+  van.anisotropy = VAN_SIGN.anisotropy;
   return {
     beerSide: painted(SIDE.width * SHARPNESS, SIDE.height * SHARPNESS, drawBeerSide),
     beerRear: painted(REAR.width * SHARPNESS, REAR.height * SHARPNESS, drawBeerRear),
     small: painted(SMALL.width, SMALL.height, drawSmall),
     cool: painted(COOL.width, COOL.height, drawCool),
+    van,
   };
 }

@@ -8,9 +8,12 @@
  * @module
  */
 import { partBounds, type Bounds } from "./box-model";
+import { FESTIVAL_BANK } from "./festival-bank";
 import { FESTIVAL_FAIR_PARTS } from "./festival-fair";
-import { FESTIVAL_BANK, FESTIVAL_OUTSIDE_PARTS, type Placement, type TurnedParts } from "./festival-scene";
+import { FESTIVAL_OUTSIDE_PARTS, type Placement, type TurnedParts } from "./festival-scene";
 import { STREET_WIDTH, streetAt } from "./festival-survey";
+import { turnedBounds } from "./festival-turned";
+import { FESTIVAL_VEHICLES } from "./festival-vehicles";
 
 /** The cars' models. */
 export type CarModel = "saloon" | "hatchback" | "suv" | "coupe" | "sports";
@@ -213,6 +216,11 @@ function drawn<T extends { often: number }>(entries: readonly T[], at: number): 
   return found ?? entries[entries.length - 1];
 }
 
+/** One more car, where it stands in the photos: the black one at the car park's bed. */
+const ALONE: readonly ParkedCar[] = [
+  { model: "suv", paint: 0x23252a, at: { x: 2290, y: -76.4, z: -3655, turn: Math.PI / 2 } },
+];
+
 /** Which word of a fair part's name says whose it is (`outside-fair-saloon-...`). */
 const FAIR_RIDE = 2;
 
@@ -225,7 +233,9 @@ export const FESTIVAL_CARS: readonly ParkedCar[] = (() => {
     const ride = part.name.split("-")[FAIR_RIDE];
     rides.set(ride, [...(rides.get(ride) ?? []), partBounds(part)]);
   }
-  const fair = [...rides.values()].map((boxes) => ({
+  // and that of the lorry, its trailer and the vans
+  const vehicles = FESTIVAL_VEHICLES.map((vehicle) => turnedBounds(vehicle));
+  const fair = [...rides.values(), ...vehicles].map((boxes) => ({
     min: { x: Math.min(...boxes.map((b) => b.min.x)), z: Math.min(...boxes.map((b) => b.min.z)) },
     max: { x: Math.max(...boxes.map((b) => b.max.x)), z: Math.max(...boxes.map((b) => b.max.z)) },
   }));
@@ -237,7 +247,7 @@ export const FESTIVAL_CARS: readonly ParkedCar[] = (() => {
         bay.z + bay.wide / 2 <= min.z ||
         bay.z - bay.wide / 2 >= max.z,
     );
-  return parkingBays().flatMap((bay): ParkedCar[] => {
+  const parked = parkingBays().flatMap((bay): ParkedCar[] => {
     // (the numbers are drawn for such a bay all the same: the other bays keep their cars)
     const taken = next() < bay.filled && free(bay);
     const { model } = drawn(PARKING.models, next());
@@ -261,6 +271,7 @@ export const FESTIVAL_CARS: readonly ParkedCar[] = (() => {
     };
     return taken ? [car] : [];
   });
+  return [...parked, ...ALONE];
 })();
 
 /**
@@ -280,36 +291,42 @@ export function carBounds(car: ParkedCar): Bounds {
   };
 }
 
+/** The speed limit on the street, and what makes centimetres a second of it. */
+const LIMIT = { kmPerHour: 30, cmPerKm: 100_000, secondsPerHour: 3600 };
+
+/** The traffic's speed: exactly that limit, in centimetres a second. */
+export const TRAFFIC_SPEED = (LIMIT.kmPerHour * LIMIT.cmPerKm) / LIMIT.secondsPerHour;
+
 /**
  * The traffic on the street past the tent's kitchen end: the cars keep to the
- * right, each lane's cars all `speed` fast (centimetres a second of the
- * people's clock), so none catches up with another; a car comes again
- * `every` seconds, first `after` this many.
+ * right, all as fast ({@link TRAFFIC_SPEED}) unless the traffic light stops
+ * them (see `festival-traffic.ts`); a car comes every `every` seconds, `after`
+ * this many ahead of the clock.
  */
 const TRAFFIC = {
   street: "outside-street",
   lanes: [
     {
       way: 1,
-      speed: 1000,
-      every: 43,
+      every: 51,
       cars: [
-        { model: "hatchback", paint: 0x9a1f25, after: 4 },
-        { model: "suv", paint: 0x23252a, after: 15 },
-        { model: "saloon", paint: 0xb9bdc2, after: 31 },
+        { model: "hatchback", paint: 0x9a1f25, after: 3 },
+        { model: "suv", paint: 0x23252a, after: 12 },
+        { model: "saloon", paint: 0xb9bdc2, after: 24 },
+        { model: "coupe", paint: 0x3d5a45, after: 38 },
       ],
     },
     {
       way: -1,
-      speed: 920,
-      every: 37,
+      every: 47,
       cars: [
-        { model: "coupe", paint: 0x2c4a78, after: 9 },
-        { model: "saloon", paint: 0xe9e9e6, after: 21 },
-        { model: "sports", paint: 0xc9742e, after: 26 },
+        { model: "coupe", paint: 0x2c4a78, after: 7 },
+        { model: "saloon", paint: 0xe9e9e6, after: 16 },
+        { model: "sports", paint: 0xc9742e, after: 20 },
+        { model: "hatchback", paint: 0x6b7f94, after: 35 },
       ],
     },
-  ] as { way: 1 | -1; speed: number; every: number; cars: { model: CarModel; paint: number; after: number }[] }[],
+  ] as { way: 1 | -1; every: number; cars: { model: CarModel; paint: number; after: number }[] }[],
 };
 
 /** A car driving along the street, again and again. */
@@ -320,8 +337,6 @@ export interface DrivingCar {
   paint: number;
   /** Which way it drives across the tent: towards +x (1) or -x (-1). */
   way: 1 | -1;
-  /** How fast (centimetres a second). */
-  speed: number;
   /** How often it comes (seconds) and how long after the start first. */
   every: number;
   /** Seconds it is ahead of the clock. */
@@ -340,11 +355,10 @@ export interface DrivingCar {
 export const FESTIVAL_TRAFFIC: readonly DrivingCar[] = (() => {
   const street = FESTIVAL_OUTSIDE_PARTS.filter((part) => part.name === TRAFFIC.street).map(partBounds);
   return street.flatMap((b) =>
-    TRAFFIC.lanes.flatMap(({ way, speed, every, cars }) =>
+    TRAFFIC.lanes.flatMap(({ way, every, cars }) =>
       cars.map((car) => ({
         ...car,
         way,
-        speed,
         every,
         from: b.min.x,
         to: b.max.x,
@@ -359,19 +373,75 @@ export const FESTIVAL_TRAFFIC: readonly DrivingCar[] = (() => {
 /** How far (cm) before and behind a driving car the street's bend is looked at. */
 const BEND_AHEAD = 300;
 
+/** Every so far (cm) across the tent the street's length up to there is worked out. */
+const PATH_STEP = 10;
+
+/** The street from its one end to the other: how long it is up to each place (its bend makes it longer than it is wide). */
+const STREET_PATH: readonly { x: number; gone: number }[] = (() => {
+  const path: { x: number; gone: number }[] = [];
+  for (const { from, to } of FESTIVAL_TRAFFIC.slice(0, 1)) {
+    const count = Math.ceil((to - from) / PATH_STEP);
+    for (let i = 0; i <= count; i++) {
+      const x = from + ((to - from) * i) / count;
+      const last = path.at(-1);
+      path.push({ x, gone: last ? last.gone + Math.hypot(x - last.x, streetAt(x) - streetAt(last.x)) : 0 });
+    }
+  }
+  return path;
+})();
+
+/** How long the street is, along its bend (cm). */
+export const STREET_LENGTH = STREET_PATH.at(-1)?.gone ?? 0;
+
 /**
- * Where a driving car is at a time.
+ * The place on the street so far along it.
+ *
+ * @param gone - how far from its first end, along its bend
+ * @returns where across the tent that is
+ */
+function streetPlace(gone: number): number {
+  const next = Math.max(
+    1,
+    STREET_PATH.findIndex((p) => p.gone >= gone),
+  );
+  const [a, b] = [STREET_PATH[next - 1], STREET_PATH[next]];
+  return a.x + ((b.x - a.x) * (gone - a.gone)) / (b.gone - a.gone);
+}
+
+/** Where a driving car is. */
+export interface DrivingPlace extends Placement {
+  /** How far it has driven along the street (cm): its wheels have rolled as far. */
+  gone: number;
+}
+
+/**
+ * How far along the street a place is for who drives there.
+ *
+ * @param x - where across the tent
+ * @param way - which way they drive: towards +x (1) or -x (-1)
+ * @returns how far it is from the end they come from, along the street's bend
+ */
+export function streetGone(x: number, way: 1 | -1): number {
+  const next = Math.max(
+    1,
+    STREET_PATH.findIndex((p) => p.x >= x),
+  );
+  const [a, b] = [STREET_PATH[next - 1], STREET_PATH[next]];
+  const gone = a.gone + ((b.gone - a.gone) * (x - a.x)) / (b.x - a.x);
+  return way > 0 ? gone : STREET_LENGTH - gone;
+}
+
+/**
+ * Where a driving car is once it has come so far.
  *
  * @param car - the car
- * @param seconds - the time on the people's clock
- * @returns where it is and which way its front looks, or null while it is not on the street
+ * @param gone - how far it has driven along the street, from the end it comes from
+ * @returns where it is and which way its front looks
  */
-export function drivingAt(car: DrivingCar, seconds: number): Placement | null {
-  const round = (((seconds + car.after) % car.every) + car.every) % car.every;
-  const gone = round * car.speed;
-  const x = car.way > 0 ? car.from + gone : car.to - gone;
+export function drivingPlace(car: DrivingCar, gone: number): DrivingPlace {
+  const x = streetPlace(car.way > 0 ? gone : STREET_LENGTH - gone);
   // (it follows the street's bend, looking where that leads a little further on)
   const ahead = streetAt(x + BEND_AHEAD) - streetAt(x - BEND_AHEAD);
   const turn = Math.atan2(car.way * 2 * BEND_AHEAD, car.way * ahead);
-  return gone <= car.to - car.from ? { x, y: car.y, z: streetAt(x) + car.off, turn } : null;
+  return { x, y: car.y, z: streetAt(x) + car.off, turn, gone };
 }

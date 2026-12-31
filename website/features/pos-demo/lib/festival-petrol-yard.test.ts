@@ -7,13 +7,8 @@
 import { describe, expect, it } from "vitest";
 import { modelBounds, partBounds, type Bounds, type BoxPart } from "./box-model";
 import { FESTIVAL_PETROL_YARD_PARTS } from "./festival-petrol-yard";
-import {
-  FESTIVAL_GROUND,
-  FESTIVAL_GROUNDS_SPOTS,
-  FESTIVAL_HOME,
-  FESTIVAL_PETROL,
-  FESTIVAL_RIVER_FURTHER,
-} from "./festival-scene";
+import { FESTIVAL_HOME } from "./festival-home";
+import { FESTIVAL_GROUND, FESTIVAL_GROUNDS_SPOTS, FESTIVAL_PETROL, FESTIVAL_RIVER_FURTHER } from "./festival-scene";
 import { STREET_WIDTH, streetAt } from "./festival-survey";
 import { turnedBounds } from "./festival-turned";
 import { festivalWalkWorld } from "./festival-walk";

@@ -215,14 +215,6 @@ const PRINTS: Record<FencePrint, Print> = {
     areas: [{ x: 60, y: 70, w: 392, h: 140, color: "#b7413a" }],
     lines: [{ text: "GLAS", x: 256, y: 142, room: 360, font: "bold 110px Arial, sans-serif", color: "#f4f4f4" }],
   },
-  barrier: {
-    ground: "#f4f4f4",
-    areas: [
-      { x: 0, y: 0, w: 103, h: 280, color: "#cc2229" },
-      { x: 205, y: 0, w: 102, h: 280, color: "#cc2229" },
-      { x: 410, y: 0, w: 102, h: 280, color: "#cc2229" },
-    ],
-  },
 };
 
 /** A wire mesh (canvas pixels): the wires' distance across and down, how thick they are. */

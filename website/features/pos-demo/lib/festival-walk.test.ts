@@ -6,7 +6,9 @@
 import { describe, expect, it } from "vitest";
 import { modelBounds, partBounds, type Vec3 } from "./box-model";
 import { FESTIVAL_FENCE_PARTS } from "./festival-fences";
-import { FESTIVAL_BANK, FESTIVAL_FLOOR, FESTIVAL_GROUNDS_SPOTS, FESTIVAL_WALK_START } from "./festival-scene";
+import { FESTIVAL_BANK } from "./festival-bank";
+import { outOf } from "./festival-houses";
+import { FESTIVAL_FLOOR, FESTIVAL_GROUNDS_SPOTS, FESTIVAL_WALK_START } from "./festival-scene";
 import { turnedBounds } from "./festival-turned";
 import { copies, group, part } from "./festival-test-helpers";
 import { festivalWalkWorld, WALKER, walkWorld } from "./festival-walk";
@@ -89,10 +91,10 @@ describe("walking through the festival tent", () => {
     const among = places.filter((p) => tables.some((table) => inside(p, table, -WALKER.radius)));
     expect(among.map((p) => `${p.x},${p.z}`)).toEqual([]);
     // nobody stands on a table: the only heights reached above a step are the stage and what lies on it, and
-    // the terrace up the steps before the bank, and the higher ground up the embankment
+    // the terrace up the steps and the ramp before the bank, and the higher ground up the embankment
     const deck = partBounds(part("stage-deck"));
     const stage = group("stage-");
-    const steps = FESTIVAL_BANK.parts.filter((p) => /^outside-bank-(terrace|step-)/.test(p.name));
+    const steps = FESTIVAL_BANK.parts.filter((p) => /^outside-bank-(terrace|step-|ramp$)/.test(p.name));
     const terrace = turnedBounds({ ...FESTIVAL_BANK, parts: steps });
     const { foot } = FESTIVAL_GROUNDS_SPOTS.bank;
     // (and the low pile of boards in the yard behind the stage)
@@ -100,7 +102,10 @@ describe("walking through the festival tent", () => {
     const high = places.filter((p) => p.y > FESTIVAL_FLOOR + WALKER.step);
     expect(
       high
-        .filter((p) => !inside(p, stage) && !terrace.some((b) => inside(p, b)) && !inside(p, boards) && p.x < foot)
+        .filter(
+          (p) =>
+            !inside(p, stage) && !terrace.some((b) => inside(p, b, WALKER.radius)) && !inside(p, boards) && p.x < foot,
+        )
         .map((p) => `${p.x},${p.y},${p.z}`),
     ).toEqual([]);
     expect(Math.max(...high.map((p) => p.y))).toBeLessThan(deck.max.y + WALKER.step);
@@ -153,5 +158,29 @@ describe("walking through the festival tent", () => {
     expect(stopped.z).toBeLessThanOrEqual(table.min.z - WALKER.radius + 0.001);
     // not off the floor's edge
     expect(world.stand(600, 0, 0)).toBeNull();
+  });
+});
+
+describe("walking up to the bank", () => {
+  it("goes up the ramp evenly, without a step, for wheelchairs too", () => {
+    const { at } = FESTIVAL_BANK;
+    const foot = outOf(at, { x: -155, z: 2192 });
+    const top = outOf(at, { x: -512, z: 1683 });
+    const world = festivalWalkWorld();
+    const count = 60;
+    const heights: (number | null)[] = [];
+    let feet = FESTIVAL_WALK_START.y;
+    for (let k = 0; k <= count; k++) {
+      const share = k / count;
+      const ground = world.stand(foot.x + (top.x - foot.x) * share, foot.z + (top.z - foot.z) * share, feet);
+      heights.push(ground);
+      feet = ground ?? feet;
+    }
+    expect(heights).not.toContain(null);
+    const levels = heights.map(Number);
+    const steps = levels.slice(1).map((level, k) => Math.abs(level - levels[k]));
+    // (nowhere more than a little edge where it meets the terrace, far less than a stair)
+    expect(Math.max(...steps)).toBeLessThan(8);
+    expect(levels[count] - levels[0]).toBeGreaterThan(55);
   });
 });

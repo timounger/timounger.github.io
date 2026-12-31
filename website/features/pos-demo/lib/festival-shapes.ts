@@ -120,3 +120,28 @@ export function picture(
     position: ORIGIN,
   };
 }
+
+/**
+ * The face of a manhole cover, lying flat.
+ *
+ * @param name - its name
+ * @param at - its middle
+ * @param r - its radius
+ * @param y - how high it lies
+ * @returns the part
+ */
+export function coverFace(name: string, at: Spot, r: number, y: number): BoxPart {
+  return {
+    kind: "quad",
+    name,
+    material: "manholeCover",
+    picture: true,
+    points: [
+      { x: -r, y: 0, z: r },
+      { x: r, y: 0, z: r },
+      { x: r, y: 0, z: -r },
+      { x: -r, y: 0, z: -r },
+    ],
+    position: { ...at, y },
+  };
+}

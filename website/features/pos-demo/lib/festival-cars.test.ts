@@ -4,19 +4,15 @@
  * @module
  */
 import { describe, expect, it } from "vitest";
-import { partBounds, type Bounds } from "./box-model";
-import {
-  CAR_FILES,
-  CAR_MODELS,
-  carBounds,
-  drivingAt,
-  FESTIVAL_CARS,
-  FESTIVAL_TRAFFIC,
-  type CarModel,
-} from "./festival-cars";
+import { modelBounds, partBounds, type Bounds } from "./box-model";
+import { CAR_FILES, CAR_MODELS, carBounds, FESTIVAL_CARS, FESTIVAL_TRAFFIC, type CarModel } from "./festival-cars";
 import { FESTIVAL_FAIR_PARTS } from "./festival-fair";
-import { FESTIVAL_BANK, FESTIVAL_OUTSIDE_PARTS } from "./festival-scene";
-import { STREET_WIDTH, streetAt } from "./festival-survey";
+import { FESTIVAL_BANK } from "./festival-bank";
+import { FESTIVAL_DETAIL_PARTS } from "./festival-details";
+import { FESTIVAL_OUTSIDE_PARTS } from "./festival-scene";
+
+import { placed } from "./festival-turned";
+import { FESTIVAL_VEHICLES } from "./festival-vehicles";
 
 /** The car parks' grounds: every car stands wholly on one of them. */
 const GROUNDS = /^outside-(bays-\d+|car-park|bank-lot|petrol-bays|end-bays-\d+)$/;
@@ -24,8 +20,11 @@ const GROUNDS = /^outside-(bays-\d+|car-park|bank-lot|petrol-bays|end-bays-\d+)$
 const BEFORE_TENT = /^outside-bays-\d+$/;
 /** The gravel bays along the lane's bend: one each. */
 const GRAVEL = /^outside-end-bays-/;
-/** The car parks with two rows of bays. */
-const TWO_ROWS = /^outside-(bays-\d+|bank-lot)$/;
+/** The car parks with two rows of bays all along them. */
+const TWO_ROWS = /^outside-bays-\d+$/;
+/** The bank's car park, and the lines of its two rows of bays (they are not as long as it is). */
+const BANK_LOT = "outside-bank-lot";
+const BANK_LINES = FESTIVAL_BANK.parts.filter((p) => /^outside-bank-lot-line-/.test(p.name));
 /** How close to a quarter turn the cars stand (radians). */
 const ASLANT = 0.05;
 /** How the bank's car park is turned (its cars stand in its own frame). */
@@ -68,9 +67,11 @@ describe("the parked cars", () => {
   });
 
   it("fills most bays of the car parks, but only a few right before the tent", () => {
-    // (the blocks beside the tent hold two cars one behind the other, the bank's car park a row along each side)
+    // (the blocks beside the tent hold two cars one behind the other; the bank's bays lie between their lines)
     const bays = (g: { name: string; box: Bounds }): number =>
-      (TWO_ROWS.test(g.name) ? 2 : 1) * Math.floor((g.box.max.z - g.box.min.z) / 250);
+      g.name === BANK_LOT
+        ? BANK_LINES.length - 2
+        : (TWO_ROWS.test(g.name) ? 2 : 1) * Math.floor((g.box.max.z - g.box.min.z) / 250);
     const cars = (g: { box: Bounds }): number => boxes.filter((box) => overlap(box, g.box)).length;
     const before = grounds.filter((g) => BEFORE_TENT.test(g.name));
     const others = grounds.filter((g) => !BEFORE_TENT.test(g.name) && !GRAVEL.test(g.name));
@@ -81,8 +82,12 @@ describe("the parked cars", () => {
     const few = before.reduce((sum, g) => sum + cars(g), 0);
     expect(few).toBeGreaterThan(2);
     expect(few).toBeLessThan(before.reduce((sum, g) => sum + bays(g), 0) / 3);
+    // (the lorry with its trailer and the vans take bays too: each as many as it is long or wide along them)
+    const vehicles = FESTIVAL_VEHICLES.map((vehicle) => placed(modelBounds(vehicle.parts), vehicle.at));
+    const taken = (g: { box: Bounds }): number =>
+      vehicles.filter((b) => overlap(b, g.box)).reduce((sum, b) => sum + Math.ceil((b.max.z - b.min.z) / 250), cars(g));
     for (const ground of others) {
-      expect(cars(ground), ground.name).toBeGreaterThan(bays(ground) / 2);
+      expect(taken(ground), ground.name).toBeGreaterThan(bays(ground) / 2);
       expect(cars(ground), ground.name).toBeLessThanOrEqual(bays(ground));
     }
     expect(others.reduce((sum, g) => sum + cars(g), 0)).toBeLessThan(others.reduce((sum, g) => sum + bays(g), 0));
@@ -102,10 +107,14 @@ describe("the parked cars", () => {
     expect(boxes.filter((box) => long !== undefined && overlap(box, long.box)).length).toBeGreaterThan(2);
   });
 
-  it("stands every car on a car park, on its ground", () => {
+  it("stands every car on a car park or on the kitchen's yard, on its ground", () => {
+    const yard = FESTIVAL_DETAIL_PARTS.filter((p) => p.name === "outside-kitchen-tarmac").map((p) => ({
+      name: p.name,
+      box: partBounds(p),
+    }));
     straight.forEach((car, i) => {
       const box = boxes[i];
-      const ground = grounds.find(
+      const ground = [...grounds, ...yard].find(
         (g) =>
           box.min.x >= g.box.min.x - OVER &&
           box.max.x <= g.box.max.x + OVER &&
@@ -163,71 +172,5 @@ describe("the parked cars", () => {
   it("uses every model, parked or driving", () => {
     const used = new Set([...FESTIVAL_CARS, ...FESTIVAL_TRAFFIC].map((car) => car.model));
     expect([...used].sort()).toEqual(Object.keys(CAR_FILES).sort());
-  });
-});
-
-describe("the traffic on the street", () => {
-  const street = FESTIVAL_OUTSIDE_PARTS.filter((p) => p.name === "outside-street").map(partBounds)[0];
-  /** The seconds looked at: several rounds of every car, in small steps. */
-  const times = Array.from({ length: 4000 }, (_, k) => k / 10);
-
-  it("drives both ways, every car on the right of the street's middle", () => {
-    expect(FESTIVAL_TRAFFIC.some((car) => car.way > 0)).toBe(true);
-    expect(FESTIVAL_TRAFFIC.some((car) => car.way < 0)).toBe(true);
-    for (const car of FESTIVAL_TRAFFIC) {
-      const half = CAR_MODELS[car.model].w / 2;
-      // (driving towards +x, the right-hand side is towards +z; seen towards +z, +x is on the left)
-      if (car.way > 0) expect(car.off - half).toBeGreaterThan(STREET_WIDTH / 2);
-      else expect(car.off + half).toBeLessThan(STREET_WIDTH / 2);
-      expect(car.off - half).toBeGreaterThan(0);
-      expect(car.off + half).toBeLessThan(STREET_WIDTH);
-    }
-  });
-
-  it("lets every car cross the whole street on its surface, front first, and come again", () => {
-    for (const car of FESTIVAL_TRAFFIC) {
-      const seen = times.map((t) => drivingAt(car, t));
-      const on = seen.flatMap((at) => (at ? [at] : []));
-      expect(on.length).toBeGreaterThan(0);
-      expect(on.length).toBeLessThan(seen.length);
-      expect(Math.min(...on.map((at) => at.x))).toBeLessThan(street.min.x + 200);
-      expect(Math.max(...on.map((at) => at.x))).toBeGreaterThan(street.max.x - 200);
-      for (const at of on) {
-        expect(at.x).toBeGreaterThanOrEqual(street.min.x);
-        expect(at.x).toBeLessThanOrEqual(street.max.x);
-        expect(at.y).toBeCloseTo(street.max.y);
-        // (in its lane all through the street's bend, looking along it: a quarter turn puts the front, +z, to +x)
-        expect(at.z - streetAt(at.x)).toBeCloseTo(car.off, 5);
-        expect(Math.sin(at.turn ?? 0) * car.way).toBeGreaterThan(0.95);
-        const slope = (streetAt(at.x + 300) - streetAt(at.x - 300)) / 600;
-        expect(Math.cos(at.turn ?? 0) / Math.sin(at.turn ?? 0)).toBeCloseTo(slope, 5);
-      }
-      // it moves the way it looks
-      const first = drivingAt(car, -car.after + 1);
-      const then = drivingAt(car, -car.after + 2);
-      expect(((then?.x ?? 0) - (first?.x ?? 0)) * car.way).toBeCloseTo(car.speed);
-      // and comes again after its time
-      expect(drivingAt(car, 1 - car.after + car.every)?.x).toBeCloseTo(first?.x ?? NaN);
-    }
-  });
-
-  it("keeps the cars of a lane apart at all times", () => {
-    for (const t of times) {
-      const on = FESTIVAL_TRAFFIC.flatMap((car) => {
-        const at = drivingAt(car, t);
-        return at ? [{ car, at }] : [];
-      });
-      on.forEach((a, i) => {
-        for (const b of on.slice(i + 1)) {
-          if (a.car.way === b.car.way) expect(Math.abs(a.at.x - b.at.x)).toBeGreaterThan(1000);
-        }
-      });
-    }
-  });
-
-  it("has cars on the street now and then, not always", () => {
-    const counts = times.map((t) => FESTIVAL_TRAFFIC.filter((car) => drivingAt(car, t)).length);
-    expect(Math.max(...counts)).toBeGreaterThan(1);
-    expect(counts.filter((n) => n > 0).length).toBeGreaterThan(times.length / 2);
   });
 });

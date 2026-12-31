@@ -1,6 +1,6 @@
 /**
  * Walking through the festival tent as a person, seen through their eyes: the
- * keys move (W A S D or the arrows, Shift to run), the mouse looks around
+ * keys move (W A S D or the arrows, Shift to run: held, or tapped on the way), the mouse looks around
  * (after a click it is caught; otherwise by dragging, as with a finger); on a
  * touch screen a stick at the lower left moves (pushed by the thumb), a
  * finger anywhere else looks around; Escape ends the walk. Where one can go is decided by the tent's walk world: round tables
@@ -12,6 +12,8 @@ import type * as THREE from "three";
 import type { Vec3 } from "../lib/box-model";
 import { FESTIVAL_WALK_START } from "../lib/festival-scene";
 import { festivalWalkWorld, WALKER } from "../lib/festival-walk";
+import { createHeldKeys } from "./held-keys";
+import { CLICK } from "./toggle-picker";
 
 /**
  * How the view follows: `look` radians for each pixel the mouse moves
@@ -56,9 +58,6 @@ const TOUCH_SCREEN = "(any-pointer: coarse)";
 
 /** The key that ends the walk (a caught mouse is let go by it: that ends the walk too). */
 const END_KEY = "Escape";
-
-/** The keys to run with. */
-const RUN_KEYS = ["ShiftLeft", "ShiftRight"];
 
 /** Walking through the tent: started, stopped and moved on with every picture. */
 export interface WalkControls {
@@ -113,14 +112,16 @@ function typing(target: EventTarget | null): boolean {
  * @param camera - the camera
  * @param canvas - what is clicked and dragged on to look around
  * @param onEnd - called when the visitor ends the walk (with Escape)
+ * @param onClick - called with where on the picture they click or tap: from -1 to 1 to the right and up
  * @returns the controls
  */
 export function createWalkControls(
   camera: THREE.PerspectiveCamera,
   canvas: HTMLElement,
   onEnd: () => void,
+  onClick: (at: { x: number; y: number }) => void,
 ): WalkControls {
-  const held = new Set<string>();
+  const held = createHeldKeys(Object.keys(KEYS));
   let feet: Vec3 = FESTIVAL_WALK_START;
   let eye = feet.y + WALKER.eye;
   // turned to the left of the way to the stage, looking up
@@ -129,6 +130,8 @@ export function createWalkControls(
   let listening = false;
   // the fingers (or the held mouse) looking around: where each was last
   const looking = new Map<number, { x: number; y: number }>();
+  // a press that may become a click: how far it has moved and since when
+  let press: { moved: number; since: number } | null = null;
   // the stick: how it is pushed, and what shows it (only while walking, on a touch screen)
   let push = { forward: 0, right: 0 };
   let stick: HTMLElement | null = null;
@@ -136,15 +139,15 @@ export function createWalkControls(
   const caught = (): boolean => document.pointerLockElement === canvas;
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.code === END_KEY) onEnd();
-    const known = event.code in KEYS || RUN_KEYS.includes(event.code);
+    const known = held.knows(event.code);
     if (known && !typing(event.target) && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      held.add(event.code);
+      held.press(event.code);
       // the arrows would scroll the page
       event.preventDefault();
     }
   };
   const onKeyUp = (event: KeyboardEvent): void => {
-    held.delete(event.code);
+    held.release(event.code);
   };
   const onBlur = (): void => held.clear();
   // the browser lets a caught mouse go with Escape (without telling the key): the walk ends with it
@@ -155,13 +158,31 @@ export function createWalkControls(
   };
   const onPointerDown = (event: PointerEvent): void => {
     looking.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    canvas.setPointerCapture(event.pointerId);
+    // (a caught mouse belongs to the picture already: the browser refuses to capture it once more)
+    if (!caught()) canvas.setPointerCapture(event.pointerId);
+    // a caught mouse clicks at once, on the picture's middle; else it (or a finger) may still be turning the view
+    press = null;
+    if (event.button === 0 && caught()) onClick({ x: 0, y: 0 });
+    else if (event.button === 0) press = { moved: 0, since: performance.now() };
     // a mouse is caught with the click: it then looks around without a button held
     if (event.pointerType === "mouse" && !caught()) {
       void Promise.resolve(canvas.requestPointerLock()).catch(() => undefined);
     }
   };
   const onPointerUp = (event: PointerEvent): void => {
+    if (
+      event.type === "pointerup" &&
+      press &&
+      press.moved <= CLICK.maxMovePx &&
+      performance.now() - press.since <= CLICK.maxMs
+    ) {
+      const rect = canvas.getBoundingClientRect();
+      onClick({
+        x: ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        y: 1 - ((event.clientY - rect.top) / rect.height) * 2,
+      });
+    }
+    press = null;
     looking.delete(event.pointerId);
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
   };
@@ -173,6 +194,7 @@ export function createWalkControls(
     if (caught()) moved = { x: event.movementX, y: event.movementY };
     else if (last) moved = { x: event.clientX - last.x, y: event.clientY - last.y };
     if (last) looking.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (press) press.moved += Math.hypot(moved.x, moved.y);
     const look = event.pointerType === "touch" ? VIEW.touchLook : VIEW.look;
     yaw -= moved.x * look;
     pitch = Math.min(Math.max(pitch - moved.y * look, -VIEW.pitch), VIEW.pitch);
@@ -266,6 +288,7 @@ export function createWalkControls(
     showStick(false);
     held.clear();
     looking.clear();
+    press = null;
     wasCaught = false;
     if (caught()) document.exitPointerLock();
   };
@@ -286,17 +309,17 @@ export function createWalkControls(
       const passed = Math.min(seconds, VIEW.frame);
       let { forward, right } = push;
       let turn = 0;
-      for (const code of held) {
-        forward += KEYS[code]?.forward ?? 0;
-        right += KEYS[code]?.right ?? 0;
-        turn += KEYS[code]?.turn ?? 0;
+      for (const code of held.moving()) {
+        forward += KEYS[code].forward ?? 0;
+        right += KEYS[code].right ?? 0;
+        turn += KEYS[code].turn ?? 0;
       }
       yaw += turn * WALKER.turn * passed;
       const length = Math.hypot(forward, right);
       if (length > 0) {
         // (the stick pushed only a little walks slowly)
         const pace = Math.min(length, 1) / length;
-        const far = (RUN_KEYS.some((code) => held.has(code)) ? WALKER.run : WALKER.speed) * passed * pace;
+        const far = (held.fast() ? WALKER.run : WALKER.speed) * passed * pace;
         // forward is where the camera looks (down -z, turned by the yaw), right at right angles to it
         feet = festivalWalkWorld().move(feet, {
           x: (-forward * Math.sin(yaw) + right * Math.cos(yaw)) * far,

@@ -21,13 +21,15 @@ export interface HomeSlope {
   edge: number;
   /** How high the higher ground is. */
   h: number;
+  /** Where along the tent it begins to rise from the street (`foot`) and where it has come up (`edge`). */
+  street: { foot: number; edge: number };
 }
 
 /** The ramp beside the car park: where along the tent it begins to rise and where it has come up. */
 const RAMP = { from: -4300, to: -2950 };
 
 /** The walk along the home's front: where along the tent it begins to come down beyond the stairs, and where it is down. */
-const WALK = { from: -5400, to: -6750 };
+const WALK = { from: -5400, to: -6300 };
 
 /**
  * The stairs to the main entrance, in a frame of their own (turned like the
@@ -68,13 +70,12 @@ const BEDS: readonly { low: readonly Spot[]; high: readonly Spot[] }[] = [
       { x: 4950, z: -4870 },
       { x: 5000, z: -5400 },
       { x: 5110, z: -5800 },
-      { x: 5320, z: -6600 },
-      { x: 5400, z: -6750 },
+      { x: 5241, z: -6300 },
     ],
     high: [
       { x: 5115, z: -4810 },
       { x: 5250, z: -5400 },
-      { x: 5560, z: -6750 },
+      { x: 5457, z: -6300 },
     ],
   },
 ];
@@ -82,9 +83,9 @@ const BEDS: readonly { low: readonly Spot[]; high: readonly Spot[] }[] = [
 /** The home's front, from its corner towards the street to its far one, and its far end. */
 const FRONT: readonly Spot[] = [
   { x: 5080, z: -2830 },
-  { x: 6005, z: -6926 },
+  { x: 5873, z: -6342 },
 ];
-const FAR_CORNER: Spot = { x: 7468, z: -6596 };
+const FAR_CORNER: Spot = { x: 7336, z: -6012 };
 
 /** Where the home's end towards the street meets the striped forecourt. */
 const GABLE_END: Spot = { x: 6011, z: -2620 };
@@ -205,8 +206,10 @@ function farRiseAt(x: number, z: number, slope: HomeSlope): number {
  * @returns how much higher than the car park, the stairs as an even slope
  */
 export function homeRiseAt(x: number, z: number, slope: HomeSlope): number {
-  const { foot, edge, h } = slope;
-  return h * (z > RAMP.to ? share((x - foot) / (edge - foot)) : farRiseAt(x, z, slope));
+  const { foot, edge, h, street } = slope;
+  const besideRow = share((x - foot) / (edge - foot));
+  const fromStreet = share((street.foot - z) / (street.foot - street.edge));
+  return h * (z > RAMP.to ? Math.min(besideRow, fromStreet) : farRiseAt(x, z, slope));
 }
 
 /** Along the tent, from where on (towards the map's far end) the ground before the home is more than one straight slope. */
@@ -214,24 +217,16 @@ export const HOME_GROUND_FROM = RAMP.to;
 
 /**
  * The ground before the home: the slope beside the car park, tapering off
- * along the ramp, the higher ground, the yard, the ramp, the beds with what
+ * along the ramp and running gently down to the street's pavement, the higher ground, the yard, the ramp, the beds with what
  * grows in them, and the walk with its far end coming down.
  *
  * @param ground - the car park's height
  * @param slope - the slope beside the car park
- * @param near - where along the tent the slope begins at its foot (`foot`) and at its `edge`, towards the street
- * @param near.foot - at its foot
- * @param near.edge - at its edge
  * @param right - where across the tent the map ends
  * @returns its parts
  */
-export function homeGround(
-  ground: number,
-  slope: HomeSlope,
-  near: { foot: number; edge: number },
-  right: number,
-): BoxPart[] {
-  const { foot, edge, h } = slope;
+export function homeGround(ground: number, slope: HomeSlope, right: number): BoxPart[] {
+  const { foot, edge, h, street: near } = slope;
   const { steps, walls } = HOME_STAIRS;
   const [first, second] = BEDS;
   const up = (p: Spot, rise: number): Vec3 => ({ x: p.x, y: ground + rise * h, z: p.z });

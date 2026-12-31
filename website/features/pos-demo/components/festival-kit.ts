@@ -44,12 +44,14 @@ export { FESTIVAL_CAROUSEL, FESTIVAL_CAROUSEL_SPIN, FESTIVAL_FAIR_PARTS } from "
 export { FESTIVAL_FENCE_PARTS } from "../lib/festival-fences";
 export { FESTIVAL_GROUNDS_PARTS } from "../lib/festival-grounds";
 export { FESTIVAL_TURNED } from "../lib/festival-turned";
-export { CAR_FILES, drivingAt, FESTIVAL_CARS, FESTIVAL_TRAFFIC, type DrivingCar } from "../lib/festival-cars";
+export { createTraffic, type Traffic } from "../lib/festival-traffic";
+export { CAR_FILES, FESTIVAL_CARS, FESTIVAL_TRAFFIC, type DrivingCar } from "../lib/festival-cars";
 export { INSTRUMENT_FILES, INSTRUMENT_MODEL } from "../lib/instrument-model";
 export { armPose, CLIP_FILES, PERSON_FILES } from "../lib/person-model";
 export { createModelQueue, withSharedClips } from "./model-loader";
-export { createCarMaterials, parkedCars } from "./parked-cars";
+export { createCarMaterials, parkedCars, rollingCar, type RollingCar } from "./parked-cars";
 export { bakeFigure, placeFigure, poseFigure, rigFigure } from "./person-figure";
+export { createSignalButton } from "./signal-button";
 export { createWalkControls } from "./walk-controls";
 
 /** The tent's kit, once loaded. */

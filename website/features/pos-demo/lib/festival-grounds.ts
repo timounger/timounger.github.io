@@ -10,8 +10,12 @@
  * @module
  */
 import { partBounds, type BoxMaterial, type BoxPart } from "./box-model";
+import { FESTIVAL_DETAIL_PARTS } from "./festival-details";
 import { FESTIVAL_FENCE_PARTS } from "./festival-fences";
+import { FESTIVAL_MEADOW_PATH, FESTIVAL_NEIGHBOUR_GROUND_PARTS } from "./festival-neighbours";
+import { homeRiseAt } from "./festival-home-ground";
 import { FESTIVAL_PETROL_YARD_PARTS } from "./festival-petrol-yard";
+import { FESTIVAL_ROADSIDE_PARTS } from "./festival-roadside";
 import {
   block,
   FESTIVAL_GROUND,
@@ -20,11 +24,12 @@ import {
   outsideTree,
   post,
 } from "./festival-scene";
-import type { Spot } from "./festival-shapes";
-import { streetAt } from "./festival-survey";
+import { bar, type Spot } from "./festival-shapes";
+import { FESTIVAL_SURROUNDINGS_PARTS } from "./festival-surroundings";
+import { ribbon, streetAt } from "./festival-survey";
 import { FESTIVAL_TURNED, turnedBounds } from "./festival-turned";
 
-const { ground: GROUND, paved, wall, entrance, way, bank, stream } = FESTIVAL_GROUNDS_SPOTS;
+const { ground: GROUND, paved, wall, entrance, way, bank, stream, street: STREET } = FESTIVAL_GROUNDS_SPOTS;
 
 /**
  * The big trees along the stream (cm), in the stream's frame: rows of them,
@@ -87,15 +92,41 @@ const BUSH_SHAPE = [
   { r: 0, at: 1 },
 ];
 
-/** A young tree (cm), and where two of them stand between the rows of bays. */
+/** The bushes beside the small trailer at the tent's corner, on the way down to the stream (cm). */
+const CORNER_BUSHES = [
+  { x: -880, z: 830, r: 105, h: 190 },
+  { x: -865, z: 640, r: 95, h: 170 },
+  { x: -1200, z: 890, r: 120, h: 200 },
+  { x: -1250, z: 660, r: 115, h: 180 },
+  { x: -1085, z: 985, r: 90, h: 150 },
+];
+
+/** The low plants in the bed at the car park's far end (cm): `rows` of them, the green ones before the darker lavender. */
+const BED = {
+  from: 2140,
+  to: 3080,
+  every: 62,
+  up: 4,
+  stray: 12,
+  rows: [
+    { z: -3835, r: 30, h: 26, look: "lindenLeaves" as BoxMaterial },
+    { z: -3925, r: 34, h: 34, look: "leavesDark" as BoxMaterial },
+  ],
+};
+
+/** A young tree (cm), and where they stand: two between the rows of bays, one on the lawn past the bend. */
 const YOUNG = {
   trunk: { r: 5, h: 240 },
   crown: { r: 62, h: 200 },
   at: [
     { x: 2520, z: -2950 },
     { x: 2520, z: -1665 },
+    { x: 3343, z: -6290 },
   ],
 };
+
+/** The stakes round a young tree (cm): three, `out` from its trunk, a rail from one to the next at their tops. */
+const STAKES = { count: 3, out: 42, h: 150, r: 3.5, rail: 2.5 };
 
 /** The shrubs in pots beside the entrance (cm): `out` from the wall, `aside` of the open field. */
 const POTS = { out: 75, aside: 45, pot: { r: 24, h: 45 }, shrub: { r: 42, h: 130 } };
@@ -115,13 +146,13 @@ const FORECOURT = {
   x: 4450,
   far: -2620,
   count: 13,
-  wide: { count: 3, from: { x: 5110, z: -2830 }, rise: 0.2257, end: 7000 },
+  wide: { count: 3, from: { x: 5110, z: -2830 }, rise: 0.2257, end: 7900 },
   edge: 5290,
   aslant: -0.083,
   h: 0.6,
   stripe: { every: 255, w: 118, h: 0.2 },
   trees: { x: 4500, at: [{ z: -2270 }, { z: -1060 }, { z: -230 }, { z: 610 }] },
-  benches: { x: 4490, at: [{ z: -2000 }, { z: -1330 }, { z: -690 }], l: 220, w: 45, h: 45 },
+  benches: { x: 4490, at: [{ z: -2000 }, { z: -1330 }, { z: -690 }], l: 220, w: 45, h: 45, t: 9 },
   stairs: { z: -1560, w: 220, steps: 6, t: 4 },
 };
 
@@ -144,7 +175,9 @@ function strewn(i: number, of: number): number {
 const NO_ROOM_TAKEN = /^outside-(grass|manhole|river)/;
 
 /** Everything else outside that is in its own place, but for the ground plans drawn below. */
-const OTHERS = [...FESTIVAL_OUTSIDE_PARTS, ...FESTIVAL_FENCE_PARTS].filter((p) => !NO_ROOM_TAKEN.test(p.name));
+const OTHERS = [...FESTIVAL_OUTSIDE_PARTS, ...FESTIVAL_FENCE_PARTS, FESTIVAL_MEADOW_PATH].filter(
+  (p) => !NO_ROOM_TAKEN.test(p.name),
+);
 
 /** The ground that takes: its flat pieces by their outline (the street runs in a bend), all else by its box. */
 const TAKEN = {
@@ -286,6 +319,52 @@ function thicket(): BoxPart[] {
 }
 
 /**
+ * The stakes that hold a young tree.
+ *
+ * @param name - the tree's name
+ * @param at - where it stands
+ * @param foot - the ground's height
+ * @returns their parts
+ */
+function stakes(name: string, at: Spot, foot: number): BoxPart[] {
+  const { count, out, h, r, rail } = STAKES;
+  const places = Array.from({ length: count }, (_, i): Spot => {
+    const angle = (2 * Math.PI * i) / count;
+    return { x: at.x + out * Math.cos(angle), z: at.z + out * Math.sin(angle) };
+  });
+  return places.flatMap((place, i) => [
+    post(`${name}-stake-${i + 1}`, "barkBrown", place, foot, foot + h, r),
+    bar(
+      `${name}-stake-rail-${i + 1}`,
+      "barkBrown",
+      { ...place, y: foot + h - r },
+      { ...places[(i + 1) % count], y: foot + h - r },
+      rail,
+    ),
+  ]);
+}
+
+/**
+ * The low plants in the bed at the car park's far end, but where its stones
+ * lie.
+ *
+ * @returns them
+ */
+function bedPlants(): BoxPart[] {
+  const { from, to, every, up, stray, rows } = BED;
+  const stones = FESTIVAL_OUTSIDE_PARTS.filter((p) => /^outside-park-end-(rock|tuft)/.test(p.name)).map(partBounds);
+  return rows.flatMap(({ z, r, h, look }, k) =>
+    Array.from({ length: Math.floor((to - from) / every) + 1 }, (_, i): BoxPart[] => {
+      const at: Spot = { x: from + i * every + stray * strewn(i, k), z: z + stray * strewn(k, i) };
+      const clear = stones.every(
+        ({ min, max }) => at.x + r < min.x || at.x - r > max.x || at.z + r < min.z || at.z - r > max.z,
+      );
+      return clear ? [bush(`outside-bed-plant-${k + 1}-${i + 1}`, look, at, r, h, GROUND + up)] : [];
+    }).flat(),
+  );
+}
+
+/**
  * The young trees between the rows of bays, and the shrubs in pots on both
  * sides of the entrance from the street beside the tent.
  *
@@ -295,7 +374,14 @@ function carParkGreen(): BoxPart[] {
   const { trunk, crown } = YOUNG;
   const { out, aside, pot, shrub } = POTS;
   return [
-    ...YOUNG.at.flatMap((at, i) => outsideTree(`outside-young-tree-${i + 1}`, at, trunk, crown)),
+    ...YOUNG.at.flatMap((at, i) => [
+      ...outsideTree(`outside-young-tree-${i + 1}`, at, trunk, crown),
+      ...stakes(`outside-young-tree-${i + 1}`, at, GROUND),
+    ]),
+    ...CORNER_BUSHES.map(({ x, z, r, h }, i) =>
+      bush(`outside-corner-bush-${i + 1}`, BUSHES.looks[i % BUSHES.looks.length], { x, z }, r, h),
+    ),
+    ...bedPlants(),
     ...[-1, 1].flatMap((side, i) => {
       const at: Spot = { x: wall + out, z: entrance.z + side * (entrance.w / 2 + aside) };
       return [
@@ -355,8 +441,8 @@ function forecourtEdge(i: number, z: number): number {
 }
 
 /**
- * The home's striped forecourt with its young trees and benches, and the
- * stairs up to it.
+ * The home's striped forecourt, running gently down to the pavement at the
+ * street, with its young trees and benches, and the stairs up to it.
  *
  * @returns its parts
  */
@@ -371,6 +457,18 @@ function forecourt(): BoxPart[] {
     outline,
     position: { x: 0, y: y + t / 2, z: 0 },
   });
+  // a field of it: level as far as the higher ground is, then aslant down towards the street
+  const field = (name: string, material: BoxMaterial, outline: Spot[], t: number, over: number): BoxPart =>
+    outline.some((p) => p.z > bank.street.edge)
+      ? {
+          kind: "quad",
+          name,
+          material,
+          points: outline.map((p) => ({ ...p, y: GROUND + homeRiseAt(p.x, p.z, bank) })).reverse(),
+          position: { x: 0, y: over + t, z: 0 },
+        }
+      : flat(name, material, outline, t, top + over);
+  const end = far + count * stripe.every;
   const run = (bank.edge - bank.foot) / stairs.steps;
   const landing = x - bank.edge;
   return [
@@ -383,25 +481,39 @@ function forecourt(): BoxPart[] {
         { x, z: to },
       ];
       return [
-        flat(`outside-forecourt-${i + 1}`, "paving", across(z + stripe.every), h, top),
-        flat(`outside-forecourt-stripe-${i + 1}`, "crateGrey", across(z + stripe.w), stripe.h, top + h),
+        field(`outside-forecourt-${i + 1}`, "paving", across(z + stripe.every), h, 0),
+        field(`outside-forecourt-stripe-${i + 1}`, "crateGrey", across(z + stripe.w), stripe.h, h),
       ];
     }).flat(),
-    // (they stand as much higher as the ground)
+    // the last bit, level with the pavement
+    ribbon("outside-forecourt-foot", "paving", [x, forecourtEdge(count, end)], [() => end, STREET.inner], GROUND, h),
+    // (they stand as much higher as the ground there)
     ...trees.at.flatMap(({ z }, i) =>
       outsideTree(`outside-forecourt-tree-${i + 1}`, { x: trees.x, z }, YOUNG.trunk, YOUNG.crown).map((p) => ({
         ...p,
-        position: { ...p.position, y: p.position.y + bank.h },
+        position: { ...p.position, y: p.position.y + homeRiseAt(trees.x, z, bank) },
       })),
     ),
-    ...benches.at.map(({ z }, i) =>
-      block(
-        `outside-forecourt-bench-${i + 1}`,
-        "charcoal",
-        { x: benches.x, y: top + h + benches.h / 2, z },
-        { w: benches.w, h: benches.h, d: benches.l },
-      ),
+    ...trees.at.flatMap(({ z }, i) =>
+      stakes(`outside-forecourt-tree-${i + 1}`, { x: trees.x, z }, GROUND + homeRiseAt(trees.x, z, bank)),
     ),
+    // (a dark seat on two upright plates)
+    ...benches.at.flatMap(({ z }, i) => {
+      const { l, w, h: high, t } = benches;
+      const foot = GROUND + homeRiseAt(benches.x, z + l / 2, bank) + h;
+      const name = `outside-forecourt-bench-${i + 1}`;
+      return [
+        block(`${name}-seat`, "charcoal", { x: benches.x, y: foot + high - t / 2, z }, { w, h: t, d: l }),
+        ...[-1, 1].map((side, k) =>
+          block(
+            `${name}-leg-${k + 1}`,
+            "charcoal",
+            { x: benches.x, y: foot + (high - t) / 2, z: z + side * (l / 2 - w / 2) },
+            { w, h: high - t, d: t },
+          ),
+        ),
+      ];
+    }),
     // (the steps up the slope, then a landing over to the forecourt)
     ...Array.from({ length: stairs.steps }, (_, i) => {
       const rise = (bank.h * (i + 1)) / stairs.steps;
@@ -429,5 +541,9 @@ export const FESTIVAL_GROUNDS_PARTS: readonly BoxPart[] = [
   ...carParkGreen(),
   ...streetCorners(),
   ...forecourt(),
+  ...FESTIVAL_ROADSIDE_PARTS,
+  ...FESTIVAL_SURROUNDINGS_PARTS,
+  ...FESTIVAL_DETAIL_PARTS,
   ...FESTIVAL_PETROL_YARD_PARTS,
+  ...FESTIVAL_NEIGHBOUR_GROUND_PARTS,
 ];

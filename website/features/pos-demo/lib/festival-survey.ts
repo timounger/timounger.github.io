@@ -15,7 +15,13 @@ import type { Spot } from "./festival-shapes";
 
 /** The street's kerb on the tent's side, from the bank past the tent to the home's end: it runs in a wide bend. */
 const STREET_KERB: readonly Spot[] = [
-  { x: -7600, z: 2790 },
+  { x: -10700, z: 5030 },
+  { x: -7600, z: 3480 },
+  { x: -6430, z: 2896 },
+  { x: -5974, z: 2690 },
+  { x: -5200, z: 2360 },
+  { x: -4500, z: 2160 },
+  { x: -3726, z: 1985 },
   { x: -3000, z: 1795 },
   { x: -2600, z: 1715 },
   { x: -2200, z: 1650 },
@@ -190,6 +196,26 @@ export const STAGE_GRAVEL: { yard: readonly Spot[]; containers: readonly Spot[] 
 /** The dots along the crossing's edges: how many, how far apart, how long and wide, and how far aside a step they run. */
 const DOTS = { count: 11, every: 50, l: 25, w: 14, aside: 0.083 };
 
+/** The white bars at which the cars stop before the crossing: each between its `ends`, `w` wide, for the cars driving `way` (along x). */
+export const STOP_BARS: readonly { ends: [Spot, Spot]; w: number; way: 1 | -1 }[] = [
+  {
+    ends: [
+      { x: -1010, z: 1815 },
+      { x: -985, z: 2060 },
+    ],
+    w: 50,
+    way: 1,
+  },
+  {
+    ends: [
+      { x: -275, z: 1465 },
+      { x: -248, z: 1735 },
+    ],
+    w: 50,
+    way: -1,
+  },
+];
+
 /**
  * The white lines on the street, each between its `ends` and `w` wide: its
  * middle line before and after the crossing at the bridge, the bars to stop
@@ -208,18 +234,7 @@ export const STREET_LINES: readonly { ends: [Spot, Spot]; w: number }[] = [
       ],
     ] as [Spot, Spot][]
   ).map((ends) => ({ ends, w: 14 })),
-  ...(
-    [
-      [
-        { x: -1010, z: 1815 },
-        { x: -985, z: 2060 },
-      ],
-      [
-        { x: -275, z: 1465 },
-        { x: -248, z: 1735 },
-      ],
-    ] as [Spot, Spot][]
-  ).map((ends) => ({ ends, w: 50 })),
+  ...STOP_BARS,
   // (every other dot left out)
   ...[
     { x: -820, z: 1500 },
@@ -230,38 +245,6 @@ export const STREET_LINES: readonly { ends: [Spot, Spot]; w: number }[] = [
       return { ends: [dot(k * DOTS.every), dot(k * DOTS.every + DOTS.l)], w: DOTS.w };
     }),
   ),
-];
-
-/** The white guide strips for the blind on the pavements either side of the crossing: each between its `ends` and `w` wide. */
-export const GUIDE_STRIPS: readonly { ends: [Spot, Spot]; w: number }[] = [
-  {
-    ends: [
-      { x: -760, z: 1070 },
-      { x: -650, z: 1385 },
-    ],
-    w: 85,
-  },
-  {
-    ends: [
-      { x: -735, z: 1430 },
-      { x: -405, z: 1395 },
-    ],
-    w: 65,
-  },
-  {
-    ends: [
-      { x: -680, z: 2090 },
-      { x: -345, z: 2055 },
-    ],
-    w: 65,
-  },
-  {
-    ends: [
-      { x: -635, z: 2125 },
-      { x: -600, z: 2370 },
-    ],
-    w: 85,
-  },
 ];
 
 /**
@@ -397,6 +380,7 @@ export const LAMPS: readonly Spot[] = [
   { x: 3706, z: 672 },
   { x: 2610, z: 1140 },
   { x: -945, z: 1350 },
+  { x: -4040, z: 1945 },
 ];
 
 /**

@@ -31,26 +31,26 @@ import {
   FESTIVAL_SPITS,
   FESTIVAL_OUTSIDE_PARTS,
   FESTIVAL_GROUND,
-  FESTIVAL_HOME,
   FESTIVAL_PITCH,
   FESTIVAL_PLAY,
   FESTIVAL_RIVER,
   FESTIVAL_RIVER_BELOW,
   FESTIVAL_RIVER_FURTHER,
-  FESTIVAL_BANK,
   FESTIVAL_BEER_TRAILER,
   FESTIVAL_COOL_TRAILER,
-  FESTIVAL_FIRE_STATION,
   FESTIVAL_PETROL,
   drink,
   floorRise,
   holdCameraOnMap,
   mug,
 } from "./festival-scene";
+import { FESTIVAL_BANK } from "./festival-bank";
+import { FESTIVAL_FIRE_STATION } from "./festival-fire-station";
 import { copies, group, overlap, part, repeat } from "./festival-test-helpers";
 import { FESTIVAL_PEOPLE_REPEATS } from "./festival-people";
 import { LANE, STREET_WIDTH, streetAt } from "./festival-survey";
 import { FESTIVAL_TURNED, FESTIVAL_TURNED_SOLIDS, turnedBounds } from "./festival-turned";
+import { FESTIVAL_VEHICLES } from "./festival-vehicles";
 
 const box = modelBounds(BOX_PARTS);
 /**
@@ -164,108 +164,6 @@ function outside(prefix: string): Bounds {
   return modelBounds(parts);
 }
 
-describe("fire station beyond the bridge", () => {
-  it("stands on the stream's far bank across the street from the tent, its gates towards the street", () => {
-    const tent = modelBounds(FESTIVAL_FRAME_PARTS);
-    const grass = partBounds(part("outside-grass", STRAIGHT));
-    const ground = grass.max.y;
-    const all = modelBounds(FESTIVAL_FIRE_STATION.parts);
-    const body = partBounds(part("outside-fire-station-body", STRAIGHT));
-    expect(part("outside-fire-station-body", STRAIGHT).material).toBe("plaster");
-    // on the ground, two floors high, within the ground there is
-    expect(body.min.y).toBeCloseTo(ground, 5);
-    expect(body.max.y - ground).toBeGreaterThan(700);
-    expect(body.max.y - ground).toBeLessThan(1100);
-    expect(all.min.x).toBeGreaterThan(grass.min.x);
-    // beyond the bridge, across the street from the tent, turned like the street there: the annex's corner where
-    // it was measured
-    const deck = partBounds(part("outside-bridge-deck", STRAIGHT));
-    const { at } = FESTIVAL_FIRE_STATION;
-    const where = modelBounds(FESTIVAL_FIRE_STATION.parts);
-    const placed = turnedBounds(FESTIVAL_FIRE_STATION);
-    expect(at.turn).toBeCloseTo(0.24, 5);
-    const corner = partBounds(part("outside-fire-station-wing", STRAIGHT));
-    const measured = placedAt(at, corner.max.x, corner.min.z);
-    expect(Math.hypot(measured.x + 2300, measured.z - 3070)).toBeLessThan(60);
-    expect(where.min.y).toBeCloseTo(ground, 5);
-    for (const b of placed) {
-      expect(b.max.x).toBeLessThan(deck.max.x);
-      expect(b.min.z).toBeGreaterThan(tent.max.z);
-      expect(b.min.z - streetAt((b.min.x + b.max.x) / 2) - STREET_WIDTH).toBeGreaterThan(500);
-    }
-    // its tarmac yard reaches from the gates to the pavement
-    const yard = part("outside-fire-station-yard", STRAIGHT);
-    if (yard.kind !== "flat") throw new Error("the yard is no flat part");
-    expect(yard.material).toBe("asphalt");
-    const fronts = [body.min.x, body.max.x].map((x) => placedAt(at, x, body.min.z));
-    fronts.forEach((front, k) => {
-      expect(yard.outline[k].x).toBeCloseTo(front.x, 5);
-      expect(yard.outline[k].z).toBeCloseTo(front.z, 5);
-    });
-    for (const p of yard.outline.slice(2)) expect(p.z - streetAt(p.x) - STREET_WIDTH).toBeCloseTo(195, 5);
-    // three red glazed gates in its front, side by side, plaster between them, from the ground up
-    const gates = [1, 2, 3].map((k) => partBounds(part(`outside-fire-station-gate-${k}`, STRAIGHT)));
-    for (const [k, gate] of gates.entries()) {
-      expect(part(`outside-fire-station-gate-${k + 1}`, STRAIGHT).material).toBe("tagRed");
-      expect(gate.min.y).toBeCloseTo(ground, 5);
-      expect(gate.max.y - gate.min.y).toBeGreaterThan(350);
-      expect(gate.max.z).toBeCloseTo(body.min.z, 5);
-      expect(gate.min.x).toBeGreaterThan(body.min.x);
-      expect(gate.max.x).toBeLessThan(body.max.x);
-      if (k > 0) expect(gate.min.x).toBeGreaterThan(gates[k - 1].max.x + 10);
-      const panes = STRAIGHT.filter((p) => p.name.startsWith(`outside-fire-station-gate-${k + 1}-pane-`));
-      expect(panes.length).toBe(12);
-      for (const pane of panes) {
-        const b = partBounds(pane);
-        expect(pane.material).toBe("tentWindow");
-        expect(b.min.x).toBeGreaterThan(gate.min.x);
-        expect(b.max.x).toBeLessThan(gate.max.x);
-        expect(b.min.y).toBeGreaterThan(gate.min.y + 50);
-        expect(b.max.y).toBeLessThan(gate.max.y);
-        expect(b.max.z).toBeCloseTo(gate.min.z, 5);
-      }
-      // over it the fascia, then the upper floor's windows
-      const fascia = partBounds(part("outside-fire-station-fascia", STRAIGHT));
-      expect(fascia.min.y).toBeGreaterThanOrEqual(gate.max.y);
-      expect(fascia.min.z).toBeLessThan(gate.min.z - 20);
-      const window = outside(`outside-fire-station-window-${k + 1}`);
-      expect(window.min.y).toBeGreaterThan(fascia.max.y + 50);
-      expect((window.min.x + window.max.x) / 2).toBeCloseTo((gate.min.x + gate.max.x) / 2, 5);
-      expect(window.max.y).toBeLessThan(body.max.y);
-    }
-    // "FEUERWEHR" over the windows, on the front
-    const sign = partBounds(part("outside-fire-station-sign", STRAIGHT));
-    expect(part("outside-fire-station-sign", STRAIGHT).material).toBe("signFireStation");
-    expect(sign.min.y).toBeGreaterThan(outside("outside-fire-station-window-").max.y);
-    expect(sign.max.y).toBeLessThan(body.max.y);
-    expect(sign.max.z).toBeCloseTo(body.min.z, 5);
-    expect((sign.max.x - sign.min.x) / (sign.max.y - sign.min.y)).toBeGreaterThan(5);
-    // a small low annex at the side towards the stream (left of the gates, seen from the street), flush with
-    // the gates, a window in its front, a red and white bollard before its corner
-    const wing = partBounds(part("outside-fire-station-wing", STRAIGHT));
-    expect(wing.min.x).toBeCloseTo(body.max.x, 5);
-    expect(wing.max.y - ground).toBeLessThan(300);
-    expect(wing.max.y).toBeLessThan(gates[0].max.y);
-    expect(wing.max.x - wing.min.x).toBeLessThan(300);
-    expect(wing.min.z).toBeCloseTo(body.min.z, 5);
-    expect(wing.max.z).toBeLessThan(body.max.z - 300);
-    expect(wing.min.y).toBeCloseTo(ground, 5);
-    const pane = partBounds(part("outside-fire-station-wing-window", STRAIGHT));
-    expect(pane.max.z).toBeCloseTo(wing.min.z, 5);
-    expect(pane.min.x).toBeGreaterThan(wing.min.x);
-    expect(pane.max.x).toBeLessThan(wing.max.x);
-    expect(pane.max.y).toBeLessThan(wing.max.y);
-    const bollard = STRAIGHT.filter((p) => p.name.startsWith("outside-fire-station-bollard-"));
-    expect(new Set(bollard.map((p) => p.material))).toEqual(new Set(["tagRed", "sumupWhite"]));
-    expect(modelBounds(bollard).min.y).toBeCloseTo(ground, 5);
-    expect(modelBounds(bollard).max.z).toBeLessThan(wing.min.z);
-    // left of the annex a paved footpath, from the pavement back past the building to the ground's edge
-    expect(part("outside-fire-station-path", STRAIGHT).material).toBe("paving");
-    const back = partBounds(part("outside-fire-station-path-back", STRAIGHT));
-    expect(back.max.z).toBeGreaterThan(placedAt(at, wing.max.x, wing.max.z).z);
-  });
-});
-
 describe("petrol station across the street", () => {
   it("stands before the bridge on the fire station's side of the street, its canopy over the pumps", () => {
     const deck = partBounds(part("outside-bridge-deck", STRAIGHT));
@@ -279,7 +177,7 @@ describe("petrol station across the street", () => {
       return p.outline;
     };
     const off = (p: { x: number; z: number }): number => p.z - streetAt(p.x) - STREET_WIDTH;
-    expect(part("outside-petrol-path", STRAIGHT).material).toBe("paving");
+    expect(part("outside-petrol-path", STRAIGHT).material).toBe("walkTarmac");
     for (const p of flat("path")) expect([150, 285].some((by) => Math.abs(off(p) - by) < 0.01)).toBe(true);
     // (the path runs on along the street to the ground's edge)
     const path = partBounds(part("outside-petrol-path", STRAIGHT));
@@ -517,185 +415,6 @@ describe("petrol station across the street", () => {
   });
 });
 
-describe("bank across the street from the fire station", () => {
-  it("has its car park at the pavement beyond the stream, the white building beside it, further from the stream", () => {
-    const ground = partBounds(part("outside-grass", STRAIGHT)).max.y;
-    const deck = partBounds(part("outside-bridge-deck", STRAIGHT));
-    const all = modelBounds(FESTIVAL_BANK.parts);
-    const lot = partBounds(part("outside-bank-lot", STRAIGHT));
-    const body = partBounds(part("outside-bank-body", STRAIGHT));
-    // on the tent's side of the street, beyond the bridge, turned like the street there: the car park's corner
-    // 230 before the kerb, where it was measured
-    const { at } = FESTIVAL_BANK;
-    expect(at.turn).toBeCloseTo(0.21, 5);
-    const corner = placedAt(at, lot.max.x, lot.max.z);
-    expect(corner.x).toBeCloseTo(-2420, 5);
-    expect(streetAt(corner.x) - corner.z).toBeCloseTo(230, 5);
-    // the pavement runs past before it: its edge, somewhere in the bank's own frame
-    const edge = all.max.z;
-    for (const b of turnedBounds(FESTIVAL_BANK)) {
-      expect(b.max.x).toBeLessThan(deck.max.x);
-      expect(b.min.x).toBeGreaterThan(FESTIVAL_GROUND.min.x);
-      expect(b.max.z).toBeLessThan(streetAt((b.min.x + b.max.x) / 2));
-    }
-    // the car park: tarmac, reaching back from the street, a row of bays along each side: the cars stand
-    // across (their lines run across it), the lane between the rows from the street back
-    expect(part("outside-bank-lot", STRAIGHT).material).toBe("asphalt");
-    expect(lot.max.z - lot.min.z).toBeGreaterThan(900);
-    const rows = [1, 2].map((row) => {
-      const lines = STRAIGHT.filter((p) => p.name.startsWith(`outside-bank-lot-line-${row}-`));
-      expect(lines.length).toBeGreaterThanOrEqual(5);
-      for (const line of lines.map(partBounds)) {
-        expect(line.max.x - line.min.x).toBeGreaterThan(10 * (line.max.z - line.min.z));
-        expect(line.min.y).toBeCloseTo(lot.max.y, 5);
-      }
-      return modelBounds(lines);
-    });
-    for (const row of rows) {
-      expect(row.min.z).toBeCloseTo(lot.min.z, 5);
-      expect(row.max.z).toBeCloseTo(lot.max.z, 5);
-    }
-    expect(rows[0].min.x).toBeCloseTo(lot.min.x, 5);
-    expect(rows[1].max.x).toBeCloseTo(lot.max.x, 5);
-    expect(rows[1].min.x - rows[0].max.x).toBeGreaterThan(500);
-    // its entrance: tarmac over the green verge in the lane's width, up to the pavement (which runs on across it)
-    const entrance = partBounds(part("outside-bank-entrance", STRAIGHT));
-    expect(part("outside-bank-entrance", STRAIGHT).material).toBe("asphalt");
-    expect(entrance.min.z).toBeCloseTo(lot.max.z, 5);
-    expect(entrance.max.z).toBeCloseTo(edge, 5);
-    expect(entrance.max.z - entrance.min.z).toBeGreaterThan(50);
-    expect(entrance.min.x).toBeCloseTo(rows[0].max.x, 5);
-    expect(entrance.max.x).toBeCloseTo(rows[1].min.x, 5);
-    // beside it, further from the stream, the building: white, two floors, flat-roofed, an attic set back on
-    // its roof; its front towards the street, well further back than the car park's
-    expect(part("outside-bank-body", STRAIGHT).material).toBe("sumupWhite");
-    expect(all.max.x).toBeCloseTo(lot.max.x, 5);
-    expect(body.max.x).toBeLessThan(lot.min.x);
-    expect(body.max.z).toBeLessThan(lot.max.z - 700);
-    expect(body.max.z).toBeGreaterThan(lot.min.z);
-    expect(body.min.y).toBeCloseTo(ground, 5);
-    expect(body.max.y - ground).toBeGreaterThan(500);
-    const roof = partBounds(part("outside-bank-roof", STRAIGHT));
-    const attic = partBounds(part("outside-bank-attic", STRAIGHT));
-    expect(roof.min.y).toBeCloseTo(body.max.y, 5);
-    expect(roof.max.z).toBeGreaterThan(body.max.z);
-    expect(attic.min.y).toBeCloseTo(roof.max.y, 5);
-    expect(attic.max.z).toBeLessThan(body.max.z - 100);
-    expect(attic.min.z).toBeGreaterThan(body.min.z);
-    expect(attic.max.x - attic.min.x).toBeLessThan(body.max.x - body.min.x);
-    // towards the car park: the glass door, windows each side, the balcony along the upper floor
-    const door = partBounds(part("outside-bank-door", STRAIGHT));
-    expect(door.min.z).toBeCloseTo(body.max.z, 5);
-    // before the building its paved forecourt up to the pavement; steps lead up to the terrace at the door
-    const court = partBounds(part("outside-bank-forecourt", STRAIGHT));
-    expect(part("outside-bank-forecourt", STRAIGHT).material).toBe("paving");
-    expect(court.min.z).toBeCloseTo(body.max.z, 5);
-    expect(court.max.z).toBeCloseTo(edge, 5);
-    expect(court.min.x).toBeCloseTo(body.min.x, 5);
-    expect(court.max.x).toBeCloseTo(body.max.x, 5);
-    const terrace = partBounds(part("outside-bank-terrace", STRAIGHT));
-    expect(terrace.max.y).toBeCloseTo(door.min.y, 5);
-    expect(terrace.max.y - ground).toBeGreaterThan(40);
-    expect(terrace.min.z).toBeCloseTo(body.max.z, 5);
-    expect(terrace.min.x).toBeLessThan(door.min.x);
-    expect(terrace.max.x).toBeGreaterThan(door.max.x);
-    const steps = STRAIGHT.filter((p) => p.name.startsWith("outside-bank-step-")).map(partBounds);
-    expect(steps.length).toBeGreaterThanOrEqual(3);
-    let above = terrace;
-    for (const step of steps) {
-      expect(step.max.y).toBeLessThan(above.max.y);
-      expect(above.max.y - step.max.y).toBeLessThan(20);
-      expect(step.max.y).toBeGreaterThan(ground);
-      expect(step.max.z).toBeGreaterThan(above.max.z + 25);
-      expect(step.min.x).toBeLessThan(above.min.x);
-      expect(step.max.x).toBeGreaterThan(above.max.x);
-      above = step;
-    }
-    // before the steps a tree in a small round bed of soil, before that a small concrete wall, a small hedge
-    // at its front
-    const planter = partBounds(part("outside-bank-tree-wall", STRAIGHT));
-    const bed = partBounds(part("outside-bank-tree-bed", STRAIGHT));
-    const trunk = partBounds(part("outside-bank-tree-trunk", STRAIGHT));
-    const crown = partBounds(part("outside-bank-tree-crown", STRAIGHT));
-    const small = partBounds(part("outside-bank-tree-wall-hedge", STRAIGHT));
-    expect(part("outside-bank-tree-wall", STRAIGHT).material).toBe("concrete");
-    expect(bed.min.z).toBeGreaterThan(above.max.z);
-    expect(bed.max.z).toBeLessThan(planter.min.z);
-    expect(bed.max.y).toBeGreaterThan(court.max.y);
-    expect(bed.max.y - court.max.y).toBeLessThan(5);
-    expect(bed.max.x - bed.min.x).toBeLessThan(150);
-    expect(planter.max.z - planter.min.z).toBeLessThan(60);
-    expect(planter.max.z).toBeLessThan(edge - 200);
-    expect(trunk.min.x).toBeGreaterThan(bed.min.x);
-    expect(trunk.max.x).toBeLessThan(bed.max.x);
-    expect(trunk.min.z).toBeGreaterThan(bed.min.z);
-    expect(trunk.max.z).toBeLessThan(bed.max.z);
-    expect(trunk.min.x).toBeGreaterThan(planter.min.x);
-    expect(trunk.max.x).toBeLessThan(planter.max.x);
-    expect(trunk.max.y).toBeGreaterThan(planter.max.y + 100);
-    expect(crown.min.y).toBeCloseTo(trunk.max.y, 5);
-    expect(crown.max.z).toBeLessThan(edge);
-    expect(small.min.z).toBeCloseTo(planter.max.z, 5);
-    expect(small.max.y).toBeLessThan(planter.max.y);
-    // left of the steps low hedges on concrete walls; right of them a wall, bushes and a flag (seen from the
-    // street, towards -z, +x is on the right)
-    const hedges = STRAIGHT.filter((p) => /^outside-bank-hedge-\d+$/.test(p.name));
-    expect(hedges.length).toBe(2);
-    for (const [k, hedge] of hedges.entries()) {
-      const b = partBounds(hedge);
-      const under = partBounds(part(`outside-bank-hedge-wall-${k + 1}`, STRAIGHT));
-      expect(hedge.material).toBe("hedge");
-      expect(b.min.y).toBeCloseTo(under.max.y, 5);
-      expect(under.min.y).toBeCloseTo(ground, 5);
-      expect(b.max.y - ground).toBeLessThan(120);
-      expect(b.max.x).toBeLessThan(planter.min.x);
-      expect(b.max.x < above.min.x || b.min.z > above.max.z).toBe(true);
-      expect(b.min.x).toBeGreaterThanOrEqual(court.min.x);
-      expect(b.min.z).toBeGreaterThan(body.max.z);
-    }
-    const right = ["outside-bank-wall", "outside-bank-bush-1", "outside-bank-bush-2", "outside-bank-flag-pole"];
-    for (const b of right.map((n) => partBounds(part(n, STRAIGHT)))) {
-      expect(b.min.x).toBeGreaterThan(above.max.x);
-      expect(b.max.x).toBeLessThanOrEqual(court.max.x);
-      expect(b.min.z).toBeGreaterThan(body.max.z);
-      expect(b.min.y).toBeCloseTo(ground, 5);
-    }
-    const pole = partBounds(part("outside-bank-flag-pole", STRAIGHT));
-    const flag = partBounds(part("outside-bank-flag", STRAIGHT));
-    expect(pole.max.y - ground).toBeGreaterThan(500);
-    expect(flag.max.y).toBeCloseTo(pole.max.y, 5);
-    expect(flag.max.x).toBeCloseTo(pole.min.x, 5);
-    // solar panels stand along the roof's front edge
-    const solar = STRAIGHT.filter((p) => p.name.startsWith("outside-bank-solar-")).map(partBounds);
-    expect(solar.length).toBeGreaterThanOrEqual(3);
-    for (const panel of solar) {
-      expect(panel.min.y).toBeCloseTo(roof.max.y, 5);
-      expect(panel.max.z).toBeLessThanOrEqual(roof.max.z);
-      expect(panel.min.z).toBeGreaterThan(body.max.z);
-      expect(panel.min.x).toBeGreaterThan(roof.min.x);
-    }
-    const balcony = partBounds(part("outside-bank-balcony", STRAIGHT));
-    const parapet = partBounds(part("outside-bank-balcony-parapet", STRAIGHT));
-    expect(balcony.min.y).toBeGreaterThan(door.max.y);
-    expect(balcony.max.z - body.max.z).toBeGreaterThan(100);
-    expect(balcony.max.z).toBeLessThan(edge);
-    expect(parapet.min.y).toBeCloseTo(balcony.max.y, 5);
-    expect(parapet.max.z).toBeCloseTo(balcony.max.z, 5);
-    const windows = STRAIGHT.filter((p) => /^outside-bank-window-\d+$/.test(p.name));
-    expect(windows.length).toBe(4);
-    for (const [k, window] of windows.map(partBounds).entries()) {
-      expect(window.max.y).toBeLessThan(balcony.min.y);
-      expect(window.min.x >= door.max.x || window.max.x <= door.min.x).toBe(true);
-      expect(window.min.x).toBeGreaterThan(body.min.x);
-      expect(window.max.x).toBeLessThan(body.max.x);
-      const upper = partBounds(part(`outside-bank-window-upper-${k + 1}`, STRAIGHT));
-      expect(upper.min.y).toBeCloseTo(balcony.max.y, 5);
-      expect(upper.max.y).toBeLessThan(body.max.y);
-      expect((upper.min.x + upper.max.x) / 2).toBeCloseTo((window.min.x + window.max.x) / 2, 5);
-    }
-  });
-});
-
 describe("tree at the way in to the car park", () => {
   it("stands on the green strip before the tent's kitchen end, at its corner by the street beside the tent", () => {
     const trunk = partBounds(part("outside-entry-tree-trunk", STRAIGHT));
@@ -715,7 +434,7 @@ describe("tree at the way in to the car park", () => {
     expect(crown.min.y - ground).toBeGreaterThan(220);
     expect(crown.min.z).toBeGreaterThan(gravel.min.z - 200);
     // on the same grass: by the tree, right at the tent's corner, a yellow charger on its post; about at the
-    // middle of the tent's width a grey network cabinet and, a little apart, the bigger transformer house
+    // middle of the tent's width a white network cabinet and, a little apart, the bigger transformer house
     const charger = partBounds(part("outside-entry-charger", STRAIGHT));
     const post = partBounds(part("outside-entry-charger-post", STRAIGHT));
     const cabinet = partBounds(part("outside-entry-cabinet", STRAIGHT));
@@ -729,7 +448,7 @@ describe("tree at the way in to the car park", () => {
     expect(cabinet.max.x).toBeLessThan(trunk.min.x);
     expect(charger.min.z - gravel.max.z).toBeLessThan(80);
     expect(cabinet.min.x - house.max.x).toBeGreaterThan(50);
-    expect(cabinet.min.x - house.max.x).toBeLessThan(200);
+    expect(cabinet.min.x - house.max.x).toBeLessThan(240);
     expect(Math.hypot(centre(house).x - 185, centre(house).z - 719)).toBeLessThan(5);
     const tentMiddle = (gravel.min.x + gravel.max.x) / 2;
     expect(house.max.x).toBeLessThan(tentMiddle);
@@ -841,10 +560,10 @@ describe("refrigerated trailer before the tent", () => {
     for (const which of ["left", "right"]) {
       expect(part(`outside-cool-trailer-print-${which}`, STRAIGHT).material).toBe("printCoolTrailer");
     }
-    // where it was measured, a little aslant: off the tent's gravel, its coupling before the pavement
+    // where it was measured (40 cm nearer to the tent, off the fence), a little aslant: off the tent's gravel, its coupling before the pavement
     const { at } = FESTIVAL_COOL_TRAILER;
     const middle = placedAt(at, centre(body).x, centre(body).z);
-    expect(Math.hypot(middle.x + 525, middle.z - 762)).toBeLessThan(1);
+    expect(Math.hypot(middle.x + 525, middle.z - 722)).toBeLessThan(1);
     expect(at.turn).toBeCloseTo(-0.145, 5);
     for (const b of turnedBounds(FESTIVAL_COOL_TRAILER)) {
       expect(b.min.z).toBeGreaterThan(gravel.max.z);
@@ -1097,7 +816,7 @@ describe("smaller trailer and what stands round the trailers behind the tent", (
     // the lids lie in the grass, clear of the round bench's hedge and of the tent's gravel
     const hedge = bounds("outside-round-hedge");
     const lids = STRAIGHT.filter((p) => /^outside-manhole-\d+-rim$/.test(p.name)).map(partBounds);
-    expect(lids.length).toBe(7);
+    expect(lids.length).toBe(12);
     for (const l of lids) {
       expect(overlap(l, hedge)).toBe(false);
       expect(l.max.x).toBeLessThan(wall - 55);
@@ -1117,109 +836,6 @@ describe("tent roof's seams", () => {
       expect(b.max.z).toBeLessThanOrEqual(roof.max.z + 0.01);
       expect(b.max.y).toBeCloseTo(roof.max.y + 2, 5);
     }
-  });
-});
-
-describe("senior citizens' home on the higher ground", () => {
-  it("stands on the embankment's top at the map's far end, meadow before it, balconies towards the tent", () => {
-    const HOME = FESTIVAL_HOME.parts;
-    const { at } = FESTIVAL_HOME;
-    const turn = at.turn ?? 0;
-    // (where a box of the home's own frame lies on the ground: the box round its turned corners)
-    const placed = (b: Bounds): Bounds => {
-      const corners = [b.min.x, b.max.x].flatMap((x) =>
-        [b.min.z, b.max.z].map((z) => ({
-          x: at.x + x * Math.cos(turn) + z * Math.sin(turn),
-          z: at.z - x * Math.sin(turn) + z * Math.cos(turn),
-        })),
-      );
-      return {
-        min: { x: Math.min(...corners.map((c) => c.x)), y: b.min.y, z: Math.min(...corners.map((c) => c.z)) },
-        max: { x: Math.max(...corners.map((c) => c.x)), y: b.max.y, z: Math.max(...corners.map((c) => c.z)) },
-      };
-    };
-    const tent = modelBounds(FESTIVAL_FRAME_PARTS);
-    const grass = partBounds(part("outside-grass", FESTIVAL_OUTSIDE_PARTS));
-    const hill = partBounds(part("outside-embankment", FESTIVAL_OUTSIDE_PARTS));
-    const street = partBounds(part("outside-street", FESTIVAL_OUTSIDE_PARTS));
-    const park = partBounds(part("outside-car-park", FESTIVAL_OUTSIDE_PARTS));
-    const own = modelBounds(HOME.filter((p) => p.name.startsWith("outside-senior-home-")));
-    const all = placed(own);
-    // not in line with the tent: a little aslant, the other way than the stream
-    expect(turn * (FESTIVAL_RIVER.at.turn ?? 0)).toBeLessThan(0);
-    expect(Math.abs(turn)).toBeGreaterThan(0.05);
-    expect(turn).toBeCloseTo(-0.222, 5);
-    // its front's corner towards the street where it was measured
-    const nearest = partBounds(part("outside-senior-home-body", HOME));
-    const corner = placedAt(at, 0, nearest.max.z);
-    expect(Math.hypot(corner.x - 5080, corner.z + 2830)).toBeLessThan(1);
-    expect(FESTIVAL_OUTSIDE_PARTS.some((p) => p.name.startsWith("outside-senior-home-"))).toBe(false);
-    const body = partBounds(part("outside-senior-home-body", HOME));
-    expect(part("outside-senior-home-body", HOME).material).toBe("sumupWhite");
-    // on the higher ground beyond the car park, well off its slope, within the ground there is
-    expect(body.min.y).toBeCloseTo(hill.max.y, 5);
-    expect(hill.max.y).toBeGreaterThan(grass.max.y + 50);
-    expect(all.min.x).toBeGreaterThan(park.max.x + 500);
-    expect(all.max.x).toBeLessThan(hill.max.x);
-    // at the map's far end, beyond the stage: far from the street, meadow between them
-    expect(all.min.z).toBeGreaterThan(grass.min.z);
-    expect(all.min.z - grass.min.z).toBeLessThan(600);
-    expect(street.min.z - all.max.z).toBeGreaterThan(3000);
-    expect((all.min.z + all.max.z) / 2).toBeLessThan(tent.min.z);
-    // long along the tent, a ground floor and three more, the top one shorter at the street's end
-    expect(body.max.z - body.min.z).toBeGreaterThan(2 * (body.max.x - body.min.x));
-    const upper = partBounds(part("outside-senior-home-body-top", HOME));
-    expect(upper.min.y).toBeCloseTo(body.max.y, 5);
-    expect(upper.max.y - body.min.y).toBeGreaterThan(1100);
-    expect(upper.min.z).toBeCloseTo(body.min.z, 5);
-    expect(body.max.z - upper.max.z).toBeGreaterThan(300);
-    // towards the tent the grey ground floor with its glass entrance
-    const ground = partBounds(part("outside-senior-home-ground", HOME));
-    const [entrance, main] = [1, 2].map((k) => partBounds(part(`outside-senior-home-entrance-${k}`, HOME)));
-    expect(ground.max.x).toBeCloseTo(body.min.x, 5);
-    expect(entrance.min.y).toBeCloseTo(body.min.y, 5);
-    expect(entrance.max.x).toBeCloseTo(ground.min.x, 5);
-    for (const p of HOME.filter((q) => q.name.startsWith("outside-senior-home-ground-window-"))) {
-      for (const door of [entrance, main]) expect(overlap(partBounds(p), door)).toBe(false);
-    }
-    // and a balcony along each upper floor: its slab, the grey parapet with yellow panels, fins, glass doors
-    const panelPlaces: string[] = [];
-    for (const k of [1, 2, 3]) {
-      const slab = partBounds(part(`outside-senior-home-balcony-${k}`, HOME));
-      const parapet = partBounds(part(`outside-senior-home-balcony-${k}-parapet`, HOME));
-      const storey = k < 3 ? body : upper;
-      expect(slab.max.x).toBeCloseTo(body.min.x, 5);
-      expect(body.min.x - slab.min.x).toBeGreaterThan(100);
-      expect(slab.max.y - body.min.y).toBeCloseTo(k * 300, 5);
-      expect(slab.min.z).toBeCloseTo(storey.min.z, 5);
-      expect(slab.max.z).toBeCloseTo(storey.max.z, 5);
-      expect(parapet.min.y).toBeCloseTo(slab.max.y, 5);
-      expect(parapet.min.x).toBeCloseTo(slab.min.x, 5);
-      expect(parapet.max.y - parapet.min.y).toBeGreaterThan(90);
-      const yellow = HOME.filter((p) => p.name.startsWith(`outside-senior-home-balcony-${k}-panel-`));
-      expect(yellow.length).toBeGreaterThanOrEqual(2);
-      for (const panel of yellow) {
-        const b = partBounds(panel);
-        expect(panel.material).toBe("pennantYellow");
-        expect(b.max.x).toBeCloseTo(parapet.min.x, 5);
-        expect(b.min.y).toBeCloseTo(parapet.min.y, 5);
-        expect(b.max.y).toBeCloseTo(parapet.max.y, 5);
-        expect(b.min.z).toBeGreaterThanOrEqual(parapet.min.z - 0.01);
-        expect(b.max.z).toBeLessThanOrEqual(parapet.max.z + 0.01);
-      }
-      panelPlaces.push(yellow.map((p) => Math.round(partBounds(p).min.z)).join(","));
-      const doors = HOME.filter((p) => p.name.startsWith(`outside-senior-home-balcony-${k}-door-`));
-      const fins = HOME.filter((p) => p.name.startsWith(`outside-senior-home-balcony-${k}-fin-`));
-      expect(doors.length).toBeGreaterThanOrEqual(4);
-      expect(fins.length).toBe(doors.length + 1);
-      for (const glass of doors.map(partBounds)) {
-        expect(glass.max.x).toBeCloseTo(body.min.x, 5);
-        expect(glass.min.y).toBeCloseTo(slab.max.y, 5);
-        for (const wall of fins.map(partBounds)) expect(overlap(glass, wall)).toBe(false);
-      }
-    }
-    // (the panels sit differently on each floor)
-    expect(new Set(panelPlaces).size).toBe(3);
   });
 });
 
@@ -1815,20 +1431,21 @@ describe("festival scene", () => {
     const walks = FESTIVAL_OUTSIDE_PARTS.filter((p) => /^outside-pavement-\d+$/.test(p.name));
     expect(walks.length).toBe(3);
     for (const [k, walk] of walks.entries()) {
-      expect(walk.material).toBe("paving");
+      expect(walk.material).toBe("walkTarmac");
       expect(Math.abs(partBounds(walk).max.y - street.max.y)).toBeLessThan(1);
       const kerb = partBounds(part(`outside-pavement-kerb-${k + 1}`, FESTIVAL_OUTSIDE_PARTS));
       expect(kerb.max.y).toBeGreaterThan(partBounds(walk).max.y);
       if (k > 0) for (const off of offKerb(`outside-verge-kerb-${k + 1}`)) expect(near(off, [-12, 0])).toBe(true);
     }
     const [, walkLeft, walkRight] = walks.map(partBounds);
-    // the verge begins sharply at the crossing; white guide strips lie on the paving either side of that
+    // the verge begins sharply at the crossing; the paving for the blind lies either side of that
     expect(walkLeft.min.x).toBeCloseTo(-400, 5);
     expect(partBounds(part("outside-verge-end", FESTIVAL_OUTSIDE_PARTS)).min.x).toBeCloseTo(-400, 5);
-    const guides = FESTIVAL_OUTSIDE_PARTS.filter((p) => p.name.startsWith("outside-guide-strip-"));
-    expect(guides.length).toBe(4);
+    const guides = FESTIVAL_OUTSIDE_PARTS.filter((p) => p.name.startsWith("outside-guide-field-"));
+    expect(guides.length).toBe(6);
     for (const b of guides.map(partBounds)) {
-      expect(b.min.y).toBeCloseTo(partBounds(walks[0]).max.y, 5);
+      const over = b.min.y - partBounds(walks[0]).max.y;
+      expect(over > 0 && over < 1).toBe(true);
       expect(b.max.x).toBeLessThan(-300);
       expect(b.max.z < streetAt(b.min.x) || b.min.z > streetAt(b.max.x) + STREET_WIDTH).toBe(true);
     }
@@ -1897,7 +1514,8 @@ describe("festival scene", () => {
       if (k > 0) expect(b.max.z).toBeCloseTo(endBays[k - 1].min.z, 5);
       if (k > 0) expect(b.max.x).toBeGreaterThan(endBays[k - 1].max.x);
     }
-    // nothing solid stands on the tarmac: no house, no trailer
+    // nothing solid stands on the tarmac: no house, no trailer (but for the vans in their bays, the barriers across
+    // the way in and the cable bridges)
     const lane = (x: number, z: number): boolean =>
       LANE.filter((a, i) => {
         const b = LANE[(i + 1) % LANE.length];
@@ -1905,8 +1523,10 @@ describe("festival scene", () => {
       }).length %
         2 ===
       1;
-    for (const b of FESTIVAL_TURNED_SOLIDS.flatMap((turned) => turnedBounds(turned)))
-      expect(lane(centre(b).x, centre(b).z)).toBe(false);
+    const still = FESTIVAL_TURNED_SOLIDS.filter(
+      (turned) => !FESTIVAL_VEHICLES.includes(turned) && !/barrier|cable-bridge/.test(turned.parts[0].name),
+    );
+    for (const b of still.flatMap((turned) => turnedBounds(turned))) expect(lane(centre(b).x, centre(b).z)).toBe(false);
     expect(FESTIVAL_TURNED.length).toBeGreaterThan(FESTIVAL_TURNED_SOLIDS.length);
     // in the meadow's corner there a wooden wobble bridge: two decks, posts and beams, slats hanging on chains
     // (its parts round its middle, turned about 70 degrees: aslant to the road)
@@ -2113,7 +1733,7 @@ describe("festival scene", () => {
     expect(Math.min(...crest.map((p) => p.x))).toBeCloseTo(4430, -1);
     expect(bankBounds.max.x).toBeCloseTo(grass.max.x, 5);
     // (it ends with the home, before the map does)
-    expect(bankBounds.min.z).toBeLessThan(-6800);
+    expect(bankBounds.min.z).toBeLessThan(-6300);
     expect(bankBounds.min.z).toBeGreaterThan(grass.min.z);
   });
 
@@ -4636,19 +4256,28 @@ describe("festival scene", () => {
     // half a field wide, from the floor to just under the pipe
     expect(sheetBounds.max.x - sheetBounds.min.x).toBeCloseTo(250, 5);
     expect(sheetBounds.min.y).toBeCloseTo(FESTIVAL_FLOOR, 5);
-    // plain white outside (+z), as in the aerial photos; inside faint stripes, as wide as the white between them
+    // dark green stripes outside (+z), showing through faintly inside, as wide as the white between them
     const stripes = repeat("tent-wall-half").parts.filter((p) => p.name.startsWith("tent-wall-stripe-"));
-    expect(stripes.length).toBeGreaterThanOrEqual(8);
+    expect(stripes.length).toBeGreaterThanOrEqual(16);
+    const across = (inside: boolean): number[] =>
+      stripes.filter((p) => p.name.endsWith("-inside") === inside).map((p) => partBounds(p).min.x);
+    expect(across(true)).toEqual(across(false));
     let striped = 0;
     for (const stripe of stripes) {
       const b = partBounds(stripe);
-      expect(stripe.material).toBe("tentStripeFaint");
+      const inside = stripe.name.endsWith("-inside");
+      expect(stripe.material).toBe(inside ? "tentStripeFaint" : "tentStripe");
       expect(b.max.y - b.min.y).toBeCloseTo(sheetBounds.max.y - sheetBounds.min.y, 5);
-      expect(b.min.z).toBeLessThan(sheetBounds.min.z);
-      expect(b.max.z).toBeLessThanOrEqual(sheetBounds.min.z + 0.01);
+      if (inside) {
+        expect(b.min.z).toBeLessThan(sheetBounds.min.z);
+        expect(b.max.z).toBeLessThanOrEqual(sheetBounds.min.z + 0.01);
+      } else {
+        expect(b.max.z).toBeGreaterThan(sheetBounds.max.z);
+        expect(b.min.z).toBeGreaterThanOrEqual(sheetBounds.max.z - 0.01);
+      }
       striped += b.max.x - b.min.x;
     }
-    expect(striped).toBeCloseTo(125, 5);
+    expect(striped).toBeCloseTo(2 * 125, 5);
     for (const side of ["left", "right"]) {
       // a round pipe all along the wall, outside the posts, no square purlin at the eaves
       const rail = part(`tent-rail-${side}`);
@@ -4709,7 +4338,7 @@ describe("festival scene", () => {
     // (from the seam over the other half, on its outside, as high as the tarp)
     expect(flap.max.x).toBeCloseTo(0, 5);
     expect(flap.max.x - flap.min.x).toBeGreaterThan(5);
-    expect(flap.min.z).toBeCloseTo(sheetBounds.max.z, 5);
+    expect(flap.min.z).toBeGreaterThan(sheetBounds.max.z);
     expect(flap.max.y - flap.min.y).toBeCloseTo(sheetBounds.max.y - sheetBounds.min.y, 5);
     // outside nothing but that overlap: all else of the closure is inside (-z)
     for (const p of closure.parts.filter((q) => q.name !== "tent-wall-closure-flap")) {

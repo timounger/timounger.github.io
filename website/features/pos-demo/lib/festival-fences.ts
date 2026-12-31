@@ -1,7 +1,7 @@
 /**
  * What is fenced off round the festival tent, built after the aerial photos:
  * the construction fences with the sponsors' banners along the street and
- * round the yard behind the stage, the barriers across the way in, the ball
+ * round the yard behind the stage, the signs before the barriers across the way in, the ball
  * fence at the football pitch, the table tennis table, the containers for
  * clothes and glass and the grey one behind the tent. Plain parts like the
  * tent's (centimeters), set where `FESTIVAL_FENCE_SPOTS` says.
@@ -9,7 +9,7 @@
  * @module
  */
 import type { BoxMaterial, BoxPart, PictureClip } from "./box-model";
-import { block, FESTIVAL_FENCE_SPOTS, post } from "./festival-scene";
+import { block, FESTIVAL_FENCE_SPOTS, FESTIVAL_GROUNDS_SPOTS, post, type TurnedParts } from "./festival-scene";
 import { bar, beam, between, picture, type Spot } from "./festival-shapes";
 
 /** Everything printed for the fences, in the order it lies on their one picture (row by row from the top left). */
@@ -25,7 +25,6 @@ export const FENCE_PRINTS = [
   "meadow",
   "clothes",
   "glass",
-  "barrier",
 ] as const;
 
 /** One of the prints. */
@@ -35,40 +34,61 @@ export type FencePrint = (typeof FENCE_PRINTS)[number];
 export const FENCE_SHEET = { columns: 4, rows: 3 };
 
 /** The heights and places everything goes by. */
-const { ground: GROUND, wall, stageEnd, way, pitch } = FESTIVAL_FENCE_SPOTS;
+const { ground: GROUND, wall, stageEnd, pitch } = FESTIVAL_FENCE_SPOTS;
 
 /**
  * A panel of a construction fence (cm): its frame's `tube`s, as `high` as it
- * is, `up` from the ground on its `foot` (a block across the fence, one at
- * each joint), its uprights `in` from the joint; the `banner` on it (`low`
- * and `high` edge, `in` from its ends, `out` before the frame).
+ * is, its lower one `up` from the ground, clear of the `foot` (a block across
+ * the fence, one at each joint) whose holes its uprights stand in; the `banner`
+ * on it (`low` and `high` edge, `in` from its uprights, `out` before the frame).
  */
 const PANEL = {
   tube: 2,
-  up: 14,
+  up: 17,
   high: 200,
-  in: 5,
   foot: { l: 70, w: 24, h: 14 },
-  banner: { low: 20, high: 196, in: 7, out: 3 },
+  banner: { low: 20, high: 196, in: 2, out: 3 },
 };
 
 /**
- * The fence along the street: its joints as measured, from the stream's side
- * to the way in and back round to the tent's corner, and what hangs on the
- * panels between them.
+ * A fence's foot, a cast concrete block after its photo (cm, `PANEL.foot` in
+ * size): its upright edges cut off by `cut`; through it three `pairs` of holes
+ * (`r` round, each `aside` from its middle line), the panels' uprights in the
+ * middle one, a small `notch` in its long edges beside each; a finer hole
+ * (`vent`). It is solid but for a hollow at both ends to grip it by, `deep`
+ * into it, `up` to there and `w` wide, narrower at the bottom (the `lip`).
  */
-const STREET_FENCE: { joints: Spot[]; prints: FencePrint[] } = {
-  joints: [
-    { x: -973, z: 1272 },
-    { x: -759, z: 1116 },
-    { x: -397, z: 1055 },
-    { x: -50, z: 1040 },
-    { x: 298, z: 1034 },
-    { x: 617, z: 1040 },
-    { x: 1008, z: 1015 },
-    { x: 1349, z: 833 },
-    { x: 1395, z: 545 },
-  ],
+const FOOT = {
+  cut: 2.5,
+  pairs: [{ along: -22.5 }, { along: 0 }, { along: 22.5 }],
+  hole: { r: 2.5, aside: 5.2, corners: 12 },
+  notch: { w: 1, d: 0.6 },
+  vent: { along: -13.8, across: -2.2, r: 1 },
+  grip: { deep: 8, up: 7.5, w: 12 },
+  lip: { w: 8, h: 1.8 },
+};
+
+/**
+ * The fence along the street: right along the pavement's edge, its feet just
+ * `clear` of it on the grass. From the stream's side (`from`) one panel to where the
+ * pavement is as wide as it gets (`bend`), so many `panels` of the same length on `to` the
+ * barriers across the way in and one more `back` beside those; and what hangs on the panels.
+ */
+const STREET_FENCE: {
+  clear: number;
+  from: number;
+  bend: number;
+  to: number;
+  panels: number;
+  back: Spot;
+  prints: FencePrint[];
+} = {
+  clear: 3,
+  from: -945,
+  bend: -810,
+  to: 1262,
+  panels: 6,
+  back: { x: 1305, z: 520 },
   prints: ["kkl", "maultaschenfest", "kuebert", "adamczyk", "musikverein", "lutz", "events", "amrein"],
 };
 
@@ -105,24 +125,22 @@ const YARD = {
 };
 
 /**
- * The barriers across the way in (cm): so many of them, each `l` long and `h`
- * high, `gap` apart, its striped `board` on top, a `rail` below, its
- * uprights and its black feet; beside them the no-entry `sign` on its pole.
- * They stand across the way at `z`, the first `in` from its edge at the tent,
- * and leave a way for people on foot at the car park's side.
+ * The two signs before the barriers across the way in (cm), as measured in the
+ * photos: at the tent's side `noEntry`, at the car park's `noStopping`; each on
+ * a `pole` in its `foot`, a round face (`r`) with a red ring round its inner
+ * field (`inner`), a small `plate` below it; the no-stopping sign's `cross`.
  */
-const BARRIER = {
-  z: 690,
-  in: 20,
-  count: 4,
-  l: 114,
-  gap: 4,
-  h: 100,
-  board: { h: 28, t: 5 },
-  rail: { up: 14, h: 8 },
-  bars: { count: 6, w: 6, t: 3 },
-  foot: { in: 20, l: 60, w: 12, h: 6 },
-  sign: { in: 45, out: 75, h: 215, pole: 3, r: 30, white: 21, t: 1.5, foot: { w: 70, h: 12, d: 40 } },
+const SIGNS = {
+  noEntry: { x: 1409, z: 875 },
+  noStopping: { x: 2012, z: 740 },
+  h: 215,
+  pole: 3,
+  r: 30,
+  inner: 21,
+  t: 1.5,
+  cross: 6,
+  plate: { w: 38, h: 24, below: 4 },
+  foot: { w: 78, h: 12, d: 42 },
 };
 
 /**
@@ -166,9 +184,13 @@ const BANK_FENCE: { on: Spot[]; behind: Spot[] } = {
 };
 
 /**
- * The table tennis table (cm): the paved spot it stands on (along the line
- * between its `ends`, `w` wide), its stone `top` along it and two
- * `legs` across under it.
+ * The concrete table tennis table (cm): the paved spot it stands on (along the
+ * line between its `ends`, `w` wide), its `top` along that line (the grey
+ * `field` `in` from its light edge, proud of it), three `legs` under it (one in the
+ * middle, the others `out` from it, `t` thick; each a slab with the outline of
+ * its one half, `out` from the middle and so far `up`: the spreading foot, the
+ * upright, the arm under the top) and the steel `net` across its middle
+ * (`h` high, a `rail` along its upper edge).
  */
 const TABLE = {
   ends: [
@@ -177,8 +199,23 @@ const TABLE = {
   ] as [Spot, Spot],
   w: 400,
   h: 1,
-  top: { l: 274, w: 152, h: 76, t: 8 },
-  legs: { out: 75, l: 110, t: 14 },
+  top: { l: 274, w: 152, h: 76, t: 6 },
+  field: { in: 4, over: 0.2 },
+  legs: {
+    out: 98,
+    t: 16,
+    half: [
+      { out: 55, up: 0 },
+      { out: 55, up: 11 },
+      { out: 21, up: 24 },
+      { out: 16, up: 34 },
+      { out: 16, up: 58 },
+      { out: 66, up: 61 },
+      { out: 66, up: 70 },
+    ],
+    rounding: 1,
+  },
+  net: { h: 15, rail: 0.8 },
 };
 
 /**
@@ -243,8 +280,94 @@ function before(at: Spot, ends: [Spot, Spot], out: number): Spot {
 }
 
 /**
+ * The way along the fence at one of its joints: there its foot lies across it.
+ * Where the fence turns, that is halfway between the two panels.
+ *
+ * @param joints - the fence's joints
+ * @param i - which of them
+ * @returns the way, 1 long
+ */
+function alongAt(joints: readonly Spot[], i: number): Spot {
+  const ways = [joints.slice(i - 1, i + 1), joints.slice(i, i + 2)]
+    .filter((pair) => pair.length > 1)
+    .map(([a, b]) => {
+      const l = Math.hypot(b.x - a.x, b.z - a.z);
+      return { x: (b.x - a.x) / l, z: (b.z - a.z) / l };
+    });
+  const sum = { x: ways.reduce((s, way) => s + way.x, 0), z: ways.reduce((s, way) => s + way.z, 0) };
+  const l = Math.hypot(sum.x, sum.z);
+  return { x: sum.x / l, z: sum.z / l };
+}
+
+/**
+ * A fence's foot (see {@link FOOT}), lying across the fence.
+ *
+ * @param name - the start of the fence's parts' names
+ * @param which - which of its feet
+ * @param joint - its middle
+ * @param on - the way along the fence there
+ * @returns its parts
+ */
+function siteFoot(name: string, which: number, joint: Spot, on: Spot): BoxPart[] {
+  const { l, w, h } = PANEL.foot;
+  const { cut, pairs, hole, notch, vent, grip, lip } = FOOT;
+  // a point so far along the block (before the fence) and across it (along the fence)
+  const at = (along: number, across: number): Spot => ({
+    x: joint.x - on.z * along + on.x * across,
+    z: joint.z + on.x * along + on.z * across,
+  });
+  const round = (along: number, across: number, r: number): Spot[] =>
+    Array.from({ length: hole.corners }, (_, i) => {
+      const angle = (i * 2 * Math.PI) / hole.corners;
+      return at(along + r * Math.cos(angle), across + r * Math.sin(angle));
+    });
+  // one long edge with its notches, from the one end to the other
+  const edge = (side: number): Spot[] => [
+    at(-l / 2 + cut, (side * w) / 2),
+    ...pairs.flatMap(({ along }) => [
+      at(along - notch.w / 2, (side * w) / 2),
+      at(along, side * (w / 2 - notch.d)),
+      at(along + notch.w / 2, (side * w) / 2),
+    ]),
+    at(l / 2 - cut, (side * w) / 2),
+  ];
+  // one end, from its corner on the side the long edge before it ends at, round the hollow in it
+  const end = (way: number, hollow: number): Spot[] => [
+    at((way * l) / 2, way * (cut - w / 2)),
+    ...(hollow > 0
+      ? [
+          at((way * l) / 2, (-way * hollow) / 2),
+          at(way * (l / 2 - grip.deep), (-way * hollow) / 2),
+          at(way * (l / 2 - grip.deep), (way * hollow) / 2),
+          at((way * l) / 2, (way * hollow) / 2),
+        ]
+      : []),
+    at((way * l) / 2, way * (w / 2 - cut)),
+  ];
+  const holes = [
+    ...pairs.flatMap(({ along }) => [-1, 1].map((side) => round(along, side * hole.aside, hole.r))),
+    round(vent.along, vent.across, vent.r),
+  ];
+  const layer = (part: string, hollow: number, from: number, to: number): BoxPart => ({
+    kind: "flat",
+    name: `${name}-${part}`,
+    material: "roughConcrete",
+    thickness: to - from,
+    outline: [...edge(-1), ...end(1, hollow), ...edge(1).reverse(), ...end(-1, hollow)],
+    holes,
+    position: { x: 0, y: GROUND + (from + to) / 2, z: 0 },
+  });
+  return [
+    layer(`foot-${which}`, 0, grip.up, h),
+    layer(`base-${which}-middle`, grip.w, lip.h, grip.up),
+    layer(`base-${which}-lip`, lip.w, 0, lip.h),
+  ];
+}
+
+/**
  * A construction fence from joint to joint: at each joint a foot, between two
- * of them a panel, wire or with a banner over it.
+ * of them a panel, wire or with a banner over it, its uprights in the feet's
+ * holes.
  *
  * @param name - the start of its parts' names
  * @param joints - where its joints are, from the left to the right as its banners are read
@@ -252,16 +375,17 @@ function before(at: Spot, ends: [Spot, Spot], out: number): Spot {
  * @returns its parts
  */
 function siteFence(name: string, joints: readonly Spot[], prints: readonly (FencePrint | undefined)[]): BoxPart[] {
-  const { tube, up, high, foot, banner } = PANEL;
+  const { tube, up, high, banner } = PANEL;
   return joints.flatMap((joint, i): BoxPart[] => {
     const next = joints[i + 1] as Spot | undefined;
-    const ends: [Spot, Spot] = next ? [joint, next] : [joints[i - 1], joint];
-    const across: [Spot, Spot] = [before(joint, ends, -foot.l / 2), before(joint, ends, foot.l / 2)];
-    const parts = [beam(`${name}-foot-${i + 1}`, "concrete", across, GROUND, foot.h, foot.w)];
+    const parts = siteFoot(name, i + 1, joint, alongAt(joints, i));
     if (next) {
-      const l = Math.hypot(next.x - joint.x, next.z - joint.z);
-      const inside = (by: number): [Spot, Spot] => [between(joint, next, by / l), between(joint, next, 1 - by / l)];
-      const uprights = inside(PANEL.in);
+      // the hole of a foot's middle pair on the one or the other side of its middle
+      const holeAt = (k: number, side: number): Spot => {
+        const on = alongAt(joints, k);
+        return { x: joints[k].x + on.x * side * FOOT.hole.aside, z: joints[k].z + on.z * side * FOOT.hole.aside };
+      };
+      const uprights: [Spot, Spot] = [holeAt(i, 1), holeAt(i + 1, -1)];
       const [left, right] = uprights;
       const print = prints[i];
       const panel = `${name}-panel-${i + 1}`;
@@ -272,8 +396,9 @@ function siteFence(name: string, joints: readonly Spot[], prints: readonly (Fenc
         ),
       );
       if (print) {
-        const [from, to] = inside(banner.in);
-        const front: [Spot, Spot] = [before(from, ends, banner.out), before(to, ends, banner.out)];
+        const share = banner.in / Math.hypot(right.x - left.x, right.z - left.z);
+        const [from, to] = [between(left, right, share), between(left, right, 1 - share)];
+        const front: [Spot, Spot] = [before(from, uprights, banner.out), before(to, uprights, banner.out)];
         const size = { low: GROUND + banner.low, h: banner.high - banner.low };
         parts.push(picture(`${panel}-banner`, "printFences", front, size.low, size.h, fenceClip(print)));
       } else parts.push(picture(`${panel}-wire`, "fenceMesh", uprights, GROUND + up, high - up));
@@ -283,12 +408,32 @@ function siteFence(name: string, joints: readonly Spot[], prints: readonly (Fenc
 }
 
 /**
+ * A point beside the pavement's edge, on the tent's side: as far off that a
+ * fence's foot there ends just clear of it.
+ *
+ * @param x - where across the tent the edge is left
+ * @returns the point
+ */
+function besidePavement(x: number): Spot {
+  const { inner } = FESTIVAL_GROUNDS_SPOTS.street;
+  const off = PANEL.foot.l / 2 + STREET_FENCE.clear;
+  // the edge's slope to the left and to the right of there: where it bends, the point lies off both
+  const [left, right] = [inner(x) - inner(x - 1), inner(x + 1) - inner(x)];
+  const [a, b] = [left, right].map((slope) => ({ x: slope / Math.hypot(1, slope), z: -1 / Math.hypot(1, slope) }));
+  const by = off / (1 + a.x * b.x + a.z * b.z);
+  return { x: x + (a.x + b.x) * by, z: inner(x) + (a.z + b.z) * by };
+}
+
+/**
  * The fence with the sponsors' banners along the street.
  *
  * @returns its parts
  */
 function streetFence(): BoxPart[] {
-  return siteFence("outside-fence-street", STREET_FENCE.joints, STREET_FENCE.prints);
+  const { from, bend, to, panels, back, prints } = STREET_FENCE;
+  const along = Array.from({ length: panels + 1 }, (_, i) => besidePavement(bend + ((to - bend) * i) / panels));
+  const joints = [besidePavement(from), ...along, back];
+  return siteFence("outside-fence-street", joints, prints);
 }
 
 /**
@@ -335,78 +480,62 @@ function stageYard(): BoxPart[] {
 }
 
 /**
- * One of the barriers across the way in.
+ * One of the signs before the barriers across the way in, seen from the street.
  *
  * @param name - the start of its parts' names
- * @param x - its left end
+ * @param at - where it stands
+ * @param field - what is inside its red ring
  * @returns its parts
  */
-function barrier(name: string, x: number): BoxPart[] {
-  const { l, h, board, rail, bars, foot } = BARRIER;
-  const { z } = BARRIER;
-  const middle = x + l / 2;
-  const face: [Spot, Spot] = [
-    { x, z: z + board.t / 2 + CONTAINERS.label.proud },
-    { x: x + l, z: z + board.t / 2 + CONTAINERS.label.proud },
-  ];
-  const low = GROUND + h - board.h;
+function waySign(name: string, at: Spot, field: BoxMaterial): BoxPart[] {
+  const { h, pole, r, inner, t, plate, foot } = SIGNS;
+  const middle = GROUND + h - r;
+  const disc = (which: string, material: BoxMaterial, radius: number, out: number): BoxPart => ({
+    kind: "cylinder",
+    name: `${name}-${which}`,
+    material,
+    radius,
+    length: t,
+    position: { x: at.x, y: middle, z: at.z + pole + out },
+  });
   return [
-    block(`${name}-board`, "sumupWhite", { x: middle, y: low + board.h / 2, z }, { w: l, h: board.h, d: board.t }),
-    picture(`${name}-stripes`, "printFences", face, low, board.h, fenceClip("barrier")),
+    block(`${name}-foot`, "black", { x: at.x, y: GROUND + foot.h / 2, z: at.z }, { w: foot.w, h: foot.h, d: foot.d }),
+    post(`${name}-pole`, "stainless", at, GROUND, GROUND + h, pole),
+    disc("ring", "tagRed", r, t / 2),
+    disc("field", field, inner, t),
     block(
-      `${name}-rail`,
+      `${name}-plate`,
       "sumupWhite",
-      { x: middle, y: GROUND + rail.up + rail.h / 2, z },
-      { w: l, h: rail.h, d: board.t },
-    ),
-    ...Array.from({ length: bars.count }, (_, i) =>
-      block(
-        `${name}-bar-${i + 1}`,
-        "sumupWhite",
-        { x: x + bars.w / 2 + (i * (l - bars.w)) / (bars.count - 1), y: GROUND + (rail.up + h - board.h) / 2, z },
-        { w: bars.w, h: h - board.h - rail.up, d: bars.t },
-      ),
-    ),
-    ...[x + foot.in, x + l - foot.in].map((at, i) =>
-      block(
-        `${name}-foot-${i + 1}`,
-        "black",
-        { x: at, y: GROUND + foot.h / 2, z },
-        { w: foot.w, h: foot.h, d: foot.l },
-      ),
+      { x: at.x, y: middle - r - plate.below - plate.h / 2, z: at.z + pole + t / 2 },
+      { w: plate.w, h: plate.h, d: t },
     ),
   ];
 }
 
 /**
- * The barriers across the way in, and the no-entry sign before them.
+ * The signs before the barriers across the way in: no entry, and no stopping.
  *
  * @returns their parts
  */
-function wayIn(): BoxPart[] {
-  const { count, l, gap, sign, z, in: inside } = BARRIER;
-  const at: Spot = { x: way.from + sign.in, z: z + sign.out };
-  const disc = (which: string, material: BoxMaterial, radius: number, out: number): BoxPart => ({
-    kind: "cylinder",
-    name: `outside-barrier-sign-${which}`,
-    material,
-    radius,
-    length: sign.t,
-    position: { x: at.x, y: GROUND + sign.h - sign.r, z: at.z + sign.pole + out },
-  });
+function waySigns(): BoxPart[] {
+  const { noEntry, noStopping, h, pole, r, inner, t, cross } = SIGNS;
+  const reach = inner * Math.SQRT1_2;
+  const middle = { x: noStopping.x, y: GROUND + h - r, z: noStopping.z + pole + 2 * t };
   return [
-    ...Array.from({ length: count }, (_, i) =>
-      barrier(`outside-barrier-${i + 1}`, way.from + inside + i * (l + gap)),
-    ).flat(),
-    block(
-      "outside-barrier-sign-foot",
-      "black",
-      { x: at.x, y: GROUND + sign.foot.h / 2, z: at.z },
-      { w: sign.foot.w, h: sign.foot.h, d: sign.foot.d },
-    ),
-    post("outside-barrier-sign-pole", "stainless", at, GROUND, GROUND + sign.h, sign.pole),
-    disc("ring", "tagRed", sign.r, sign.t / 2),
-    disc("white", "sumupWhite", sign.white, sign.t),
+    ...waySign("outside-barrier-sign", noEntry, "sumupWhite"),
+    ...waySign("outside-stopping-sign", noStopping, "tagBlue"),
+    ...[-1, 1].map((side, i): BoxPart => ({
+      kind: "quad",
+      name: `outside-stopping-sign-cross-${i + 1}`,
+      material: "tagRed",
+      points: [
+        { x: side * (cross / 2 - reach), y: -reach - cross / 2, z: 0 },
+        { x: side * (reach + cross / 2), y: reach - cross / 2, z: 0 },
+        { x: side * (reach - cross / 2), y: reach + cross / 2, z: 0 },
+        { x: side * (-reach - cross / 2), y: cross / 2 - reach, z: 0 },
+      ],
+      position: middle,
+    })),
   ];
 }
 
@@ -434,36 +563,56 @@ function ballFence(): BoxPart[] {
 }
 
 /**
- * The table tennis table on its paved spot.
+ * The table tennis table: its top, legs and net, laid out along x round its
+ * middle.
  *
  * @returns its parts
  */
 function tennisTable(): BoxPart[] {
-  const { ends, w, h, top, legs } = TABLE;
-  const [a, b] = ends;
-  const l = Math.hypot(b.x - a.x, b.z - a.z);
-  const along = { x: (b.x - a.x) / l, z: (b.z - a.z) / l };
-  const middle = between(a, b, 1 / 2);
-  // (so far along the table and so far across it from its middle)
-  const at = (by: number, across = 0): Spot => ({
-    x: middle.x + by * along.x - across * along.z,
-    z: middle.z + by * along.z + across * along.x,
-  });
+  const { top, field, legs, net } = TABLE;
+  const name = (part: string): string => `outside-tennis-${part}`;
+  const face = GROUND + top.h;
+  const slab = face - field.over;
+  // a leg's outline: its one half, and back down the other
+  const outline = [
+    ...legs.half.map(({ out, up }) => ({ z: out, y: up })),
+    ...[...legs.half].reverse().map(({ out, up }) => ({ z: -out, y: up })),
+  ];
+  const ends: [Spot, Spot] = [
+    { x: 0, z: top.w / 2 },
+    { x: 0, z: -top.w / 2 },
+  ];
+  const upper = face + net.h;
   return [
-    beam("outside-tennis-spot", "paving", ends, GROUND, h, w),
-    beam("outside-tennis-top", "concrete", [at(-top.l / 2), at(top.l / 2)], GROUND + top.h - top.t, top.t, top.w),
-    ...[-legs.out, legs.out].map((dx, i) =>
-      beam(
-        `outside-tennis-leg-${i + 1}`,
-        "concrete",
-        [at(dx, -legs.l / 2), at(dx, legs.l / 2)],
-        GROUND,
-        top.h - top.t,
-        legs.t,
-      ),
+    block(name("top"), "paving", { x: 0, y: slab - top.t / 2, z: 0 }, { w: top.l, h: top.t, d: top.w }),
+    block(
+      name("field"),
+      "crateGrey",
+      { x: 0, y: slab, z: 0 },
+      { w: top.l - 2 * field.in, h: 2 * field.over, d: top.w - 2 * field.in },
     ),
+    ...[-legs.out, 0, legs.out].map((x, i): BoxPart => ({
+      kind: "profile",
+      name: name(`leg-${i + 1}`),
+      material: "concrete",
+      thickness: legs.t,
+      outline,
+      rounding: legs.rounding,
+      position: { x, y: GROUND, z: 0 },
+    })),
+    picture(name("net"), "tableNet", ends, face, net.h),
+    bar(name("net-rail"), "stainless", { ...ends[0], y: upper }, { ...ends[1], y: upper }, net.rail),
   ];
 }
+
+/** The table tennis table, turned along its paved spot. */
+export const FESTIVAL_TENNIS: TurnedParts = (() => {
+  const [a, b] = TABLE.ends;
+  return {
+    parts: tennisTable(),
+    at: { ...between(a, b, 1 / 2), y: 0, turn: Math.atan2(a.z - b.z, b.x - a.x) },
+  };
+})();
 
 /**
  * A label on a container's front (towards the tent).
@@ -574,13 +723,13 @@ function greyBox(): BoxPart[] {
   ];
 }
 
-/** The fences, barriers and containers round the festival tent, and the table tennis table. */
+/** The fences, signs and containers round the festival tent, and the table tennis table's paved spot. */
 export const FESTIVAL_FENCE_PARTS: readonly BoxPart[] = [
   ...streetFence(),
   ...stageYard(),
-  ...wayIn(),
+  ...waySigns(),
   ...ballFence(),
-  ...tennisTable(),
+  beam("outside-tennis-spot", "paving", TABLE.ends, GROUND, TABLE.h, TABLE.w),
   ...containers(),
   ...greyBox(),
 ];

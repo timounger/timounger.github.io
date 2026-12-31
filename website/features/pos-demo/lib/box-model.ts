@@ -147,6 +147,25 @@ export type BoxMaterial =
   | "water"
   | "concrete"
   | "paving"
+  | "walkTarmac"
+  | "setts"
+  | "signBusStop"
+  | "signParking"
+  | "manholeCover"
+  | "cableBridge"
+  | "streetDrain"
+  | "guideStuds"
+  | "guideRibs"
+  | "guideSlab"
+  | "signalCarsRed"
+  | "signalCarsYellow"
+  | "signalCarsGreen"
+  | "signalWalkRed"
+  | "signalWalkGreen"
+  | "signalWaiting"
+  | "roughConcrete"
+  | "tableNet"
+  | "boardBlue"
   | "hedge"
   | "cord"
   | "asphalt"
@@ -156,12 +175,19 @@ export type BoxMaterial =
   | "fireSign"
   | "plaster"
   | "signFireStation"
+  | "signFireAddress"
+  | "signZone"
+  | "signMeadowLane"
+  | "signDepot"
+  | "signResidence"
   | "stationOrange"
   | "signCarWash"
   | "signStation"
   | "signMill"
   | "houseGrey"
   | "houseBlue"
+  | "wallCream"
+  | "roofTiles"
   | "fairPurple"
   | "printGalaxy"
   | "printGalaxyBooth"
@@ -179,6 +205,7 @@ export type BoxMaterial =
   | "printBeerRear"
   | "printSmallTrailer"
   | "printCoolTrailer"
+  | "printVan"
   | "washTilesPier"
   | "washTilesLintel"
   | "washFloor"
@@ -231,7 +258,7 @@ export interface Vec3 {
 }
 
 /** A point in the side view (depth and height), used for profile outlines. */
-interface SidePoint {
+export interface SidePoint {
   /** Depth, towards the viewer. */
   z: number;
   /** Height above the floor. */

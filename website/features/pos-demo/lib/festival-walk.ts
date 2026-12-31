@@ -105,10 +105,80 @@ function stretch(from: Vec3, to: Vec3, r: number, rise: number): Bounds[] {
   });
 }
 
+/** A ramp's even slope: walked up, not a block as high as its upper end. */
+const RAMP = /-ramp$/;
+
+/**
+ * How many low boxes a ramp's slope is followed by, up it and across it (one
+ * box round its whole width reaches too far aslant).
+ */
+const RAMP_PIECES = { up: 24, across: 5 };
+
+/**
+ * An even slope as boxes, each a little higher than the one before.
+ *
+ * @param corners - its lower edge's corners, then those of its upper edge, in turn round it
+ * @returns the boxes
+ */
+function slope(corners: readonly Vec3[]): Bounds[] {
+  const [left, right, upperRight, upperLeft] = corners;
+  const on = (a: Vec3, b: Vec3, share: number): Vec3 => ({
+    x: a.x + (b.x - a.x) * share,
+    y: a.y + (b.y - a.y) * share,
+    z: a.z + (b.z - a.z) * share,
+  });
+  const { up, across } = RAMP_PIECES;
+  const spot = (i: number, j: number): Vec3 =>
+    on(on(left, upperLeft, i / up), on(right, upperRight, i / up), j / across);
+  return Array.from({ length: up * across }, (_, n) => {
+    const [i, j] = [Math.floor(n / across), n % across];
+    const ends = [spot(i, j), spot(i, j + 1), spot(i + 1, j), spot(i + 1, j + 1)];
+    const [xs, zs] = [ends.map((p) => p.x), ends.map((p) => p.z)];
+    return {
+      min: { x: Math.min(...xs), y: left.y, z: Math.min(...zs) },
+      max: { x: Math.max(...xs), y: (ends[0].y + ends[2].y) / 2, z: Math.max(...zs) },
+    };
+  });
+}
+
+/** A wall is no thicker (cm) than this. */
+const WALL = 60;
+
+/** A wall stands aslant where the box round it is this many times as thick as itself. */
+const ASLANT_WALL = 1.5;
+
+/** How many corners a straight wall has on the ground. */
+const CORNERS = 4;
+
+/**
+ * The boxes along a long thin wall, a hedge or a board standing upright (see
+ * `beam`), piece by piece: one box round a wall aslant would be as wide as it
+ * is long.
+ *
+ * @param outline - its corners on the ground: one long side, then the other one back
+ * @param whole - the box round all of it
+ * @returns the boxes, or null where it is no such wall
+ */
+function wallPieces(outline: readonly Vec3[], whole: Bounds): Bounds[] | null {
+  const [a, b, c, d] = outline;
+  const middle = (p: Vec3, q: Vec3): Vec3 => ({ x: (p.x + q.x) / 2, y: p.y, z: (p.z + q.z) / 2 });
+  const t = outline.length === CORNERS ? Math.hypot(d.x - a.x, d.z - a.z) : Infinity;
+  const narrow = Math.min(whole.max.x - whole.min.x, whole.max.z - whole.min.z);
+  // (one standing straight fills the box round it already)
+  const isWall = t <= WALL && narrow > t * ASLANT_WALL && whole.max.y - whole.min.y > WALKER.step;
+  return isWall
+    ? stretch(middle(a, d), middle(b, c), t / 2, 0).map((box) => ({
+        min: { ...box.min, y: whole.min.y },
+        max: { ...box.max, y: whole.max.y },
+      }))
+    : null;
+}
+
 /**
  * The boxes round a part's solid pieces: a tube stretch by stretch (a rail
- * running up a slope is not a wall), an upright picture (a banner, a fence's
- * wire) along its lower edge, every other part as a whole.
+ * running up a slope is not a wall), a ramp as its slope, a thin wall aslant
+ * piece by piece, an upright picture (a banner, a fence's wire) along its lower
+ * edge, every other part as a whole.
  *
  * @param part - the part
  * @returns the boxes
@@ -123,6 +193,14 @@ function solidsOf(part: BoxPart): Bounds[] {
   if (part.kind === "tube" && part.points.length > 1) {
     const r = Math.max(part.radius, ...(part.radii ?? []));
     solids = part.points.slice(1).flatMap((end, k) => stretch(moved(part.points[k]), moved(end), r, 0));
+  } else if (part.kind === "flat") {
+    solids =
+      wallPieces(
+        part.outline.map((p) => moved({ x: p.x, y: 0, z: p.z })),
+        solids[0],
+      ) ?? solids;
+  } else if (part.kind === "quad" && RAMP.test(part.name)) {
+    solids = slope(part.points.map(moved));
   } else if (part.kind === "quad" && part.picture) {
     const [left, right, , upper] = part.points;
     solids = stretch(moved(left), moved(right), 0, upper.y - left.y);
@@ -133,9 +211,9 @@ function solidsOf(part: BoxPart): Bounds[] {
 /**
  * The embankment's parts and the ground before the home: walked on as high as
  * the ground is there (see `embankmentSolids`), not on the boxes round its
- * aslant paving; nor does anyone stand on its plants.
+ * aslant paving (nor on those round the forecourt's); nor does anyone stand on its plants.
  */
-const EMBANKMENT = /^outside-(embankment|home-)/;
+const EMBANKMENT = /^outside-(embankment|home-|forecourt-(stripe-)?\d+$)/;
 
 /** How long (cm) the pieces along the tent are in which the ground before the home is followed. */
 const SLOPE_PIECE = 50;
@@ -148,7 +226,7 @@ const LEVEL = 0.01;
 
 /**
  * The embankment as boxes: its slope as a flight of low steps, behind that the
- * higher ground; before the home, piece by piece along the tent, the ramp, the
+ * higher ground, running down to the street; before the home, piece by piece along the tent, the ramp, the
  * beds, the stairs and the walk as high as they are there.
  *
  * @returns the boxes
@@ -170,8 +248,13 @@ function embankmentSolids(): Bounds[] {
     return boxes.filter((b) => b.max.y > low + LEVEL);
   };
   const pieces = Math.ceil((HOME_GROUND_FROM - min.z) / SLOPE_PIECE);
+  const { foot, edge } = bank.street;
+  const down = Math.ceil((foot - edge) / SLOPE_PIECE);
   return [
-    ...slice(HOME_GROUND_FROM, bank.near),
+    ...slice(HOME_GROUND_FROM, edge),
+    ...Array.from({ length: down }, (_, i) =>
+      slice(edge + i * SLOPE_PIECE, Math.min(edge + (i + 1) * SLOPE_PIECE, foot)),
+    ).flat(),
     ...Array.from({ length: pieces }, (_, i) =>
       slice(HOME_GROUND_FROM - (i + 1) * SLOPE_PIECE, HOME_GROUND_FROM - i * SLOPE_PIECE),
     ).flat(),
