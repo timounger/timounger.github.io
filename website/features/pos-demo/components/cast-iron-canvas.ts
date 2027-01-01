@@ -40,7 +40,8 @@ interface RingLettering {
 }
 
 /**
- * The manhole cover seen from above (canvas pixels, radii from its middle):
+ * The manhole cover seen from above (`size` units across, each `sharp` canvas
+ * pixels; radii from its middle), rusty brown all over:
  * the cast frame `r` round with its notches; the lid in it past a dark `gap`,
  * with a notched rim of its own; on that `fields` rusty fields between
  * bars, each with a `hole` and raised `studs` (each so far round from the
@@ -49,13 +50,15 @@ interface RingLettering {
  */
 const COVER = {
   size: 512,
+  sharp: 2,
   seed: 21,
-  iron: "#6d6a70",
-  rust: "#5b4336",
+  iron: "#6f5546",
+  rust: "#4b352a",
   dark: "#17120f",
   edge: { r: 253, w: 4 },
   frame: { count: 64, from: 221, to: 241, w: 9 } as Notches,
-  gap: { r: 216, w: 4 },
+  gap: { r: 215, w: 5 },
+  patina: { count: 5200, colors: ["#7d6150", "#62493b", "#845f48", "#574236"], r: { min: 0.5, max: 1.6 } },
   rim: { count: 76, from: 200, to: 210, w: 7 } as Notches,
   fields: { count: 16, from: 150, to: 194, bar: 7, corner: 7 },
   hole: { at: 166, r: 11 },
@@ -72,7 +75,7 @@ const COVER = {
   grains: { count: 2600, colors: ["#8d877c", "#b9b3a7", "#7b746a", "#c9c3b6", "#95826f"], r: { min: 0.6, max: 1.9 } },
   lettering: {
     font: "bold 17px Arial, sans-serif",
-    color: "#8f8b90",
+    color: "#96786a",
     frame: 231,
     rim: 205,
     small: "bold 10px Arial, sans-serif",
@@ -192,11 +195,11 @@ function drawField(context: CanvasRenderingContext2D, angle: number): void {
  * @returns the canvas
  */
 export function drawManholeCover(): HTMLCanvasElement {
-  const { size, seed, iron, rust, dark, edge, frame, gap, rim, fields, disc, grains, lettering, onFrame, onRim } =
-    COVER;
+  const { size, sharp, seed, iron, rust, dark, edge, frame, gap, rim, fields } = COVER;
+  const { disc, grains, patina, lettering, onFrame, onRim } = COVER;
   const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = size * sharp;
+  canvas.height = size * sharp;
   const context = canvas.getContext("2d");
   if (context) {
     const random = seededRandom(seed);
@@ -213,8 +216,21 @@ export function drawManholeCover(): HTMLCanvasElement {
       context.arc(0, 0, r, 0, TURN);
       context.stroke();
     };
+    // (specks spread evenly between two radii: the root sees to that)
+    const speckle = ({ count, colors, r }: typeof patina, from: number, to: number): void => {
+      for (let i = 0; i < count; i++) {
+        const out = Math.sqrt(from ** 2 + random() * (to ** 2 - from ** 2));
+        const angle = random() * TURN;
+        context.fillStyle = colors[Math.floor(random() * colors.length)];
+        context.beginPath();
+        context.arc(out * Math.cos(angle), out * Math.sin(angle), r.min + random() * (r.max - r.min), 0, TURN);
+        context.fill();
+      }
+    };
+    context.scale(sharp, sharp);
     context.translate(size / 2, size / 2);
     fill(edge.r, iron);
+    speckle(patina, disc.r, edge.r - edge.w);
     ring(edge.r - edge.w / 2, edge.w, rust);
     drawNotches(context, frame, onFrame);
     ring(gap.r, gap.w, dark);
@@ -228,21 +244,7 @@ export function drawManholeCover(): HTMLCanvasElement {
     onRim.forEach((words) => writeRound(context, words, lettering.rim));
     for (let i = 0; i < fields.count; i++) drawField(context, (i * TURN) / fields.count);
     fill(disc.r, disc.color);
-    for (let i = 0; i < grains.count; i++) {
-      // (the root spreads them evenly over the disc)
-      const out = Math.sqrt(random()) * (disc.r - grains.r.max);
-      const angle = random() * TURN;
-      context.fillStyle = grains.colors[Math.floor(random() * grains.colors.length)];
-      context.beginPath();
-      context.arc(
-        out * Math.cos(angle),
-        out * Math.sin(angle),
-        grains.r.min + random() * (grains.r.max - grains.r.min),
-        0,
-        TURN,
-      );
-      context.fill();
-    }
+    speckle(grains, 0, disc.r - grains.r.max);
     ring(disc.r, gap.w, disc.edge);
   }
   return canvas;

@@ -2,9 +2,9 @@
  * More small things round the festival tent, found when going through the
  * aerial photos once more: the drinking fountain on the forecourt of the
  * senior citizens' home with the handrails of the stairs beside it, the paved
- * yard before the kitchen end with its bicycle stands and the standpipe, the
- * lamp behind the tent, the slabs, gratings and the bin on the lawn, the
- * drains in the tarmac and the benches. Measured in the photos, in the
+ * yard before the kitchen end with its bicycle stands, the
+ * lamp behind the tent, the slabs, gratings and the bin on the lawn and the
+ * drains in the tarmac. Measured in the photos, in the
  * scene's centimeters.
  *
  * @module
@@ -12,7 +12,7 @@
 import type { BoxMaterial, BoxPart, Vec3 } from "./box-model";
 import { homeRiseAt } from "./festival-home-ground";
 import { block, FESTIVAL_GROUNDS_SPOTS, post, streetLamp } from "./festival-scene";
-import { bar, beam, ORIGIN, type Spot } from "./festival-shapes";
+import { bar, ORIGIN, type Spot } from "./festival-shapes";
 import { ribbon, STREET_WIDTH, streetAt } from "./festival-survey";
 
 const { ground: GROUND, paved: PAVED, bank, street: STREET } = FESTIVAL_GROUNDS_SPOTS;
@@ -72,8 +72,7 @@ const YARD = {
 /** The bicycle stands in that yard (cm), across it one beside the other. */
 const STANDS = { x: [{ at: -375 }, { at: -270 }, { at: -165 }], from: 725, to: 840, h: 85, mid: 42, r: 2.5 };
 
-/** The green standpipe there (cm), its red lever; the metal cover lying beside it. */
-const STANDPIPE = { at: { x: -30, z: 862 }, r: 7, h: 95, head: { r: 11, h: 16 }, lever: { l: 34, r: 1.6 } };
+/** The metal cover lying there (cm). */
 const COVER = { at: { x: -10, z: 722 }, w: 62, d: 104, h: 3 };
 
 /** The slatted doors in the transformer house's front (cm): two, light slats across the dark metal. */
@@ -122,17 +121,6 @@ export const STREET_DRAIN = {
 /** The litter bin by the big tree (cm). */
 const BIN = { at: { x: -1950, z: -3565 }, r: 3, h: 105, box: { w: 34, d: 28, h: 52, up: 48 } };
 
-/** The benches with a back (cm), seen from the front from their left to their right end: on the gravel bays and by the home. */
-const BENCHES: { ends: [Spot, Spot] }[] = [
-  {
-    ends: [
-      { x: 3890, z: -5465 },
-      { x: 3790, z: -5655 },
-    ],
-  },
-];
-const BENCH = { seat: { h: 43, t: 5, d: 42 }, back: { from: 54, h: 32, t: 4, off: 24 }, leg: { in: 22, t: 6 } };
-
 /** The white name board before the home's entrance (cm), and the planter at its corner. */
 const NAME_BOARD = { at: { x: 4868, z: -2900 }, w: 58, h: 205, t: 14, stripe: { up: 160, h: 18 } };
 
@@ -146,7 +134,6 @@ export const FESTIVAL_DETAIL_PARTS: readonly BoxPart[] = [
   ...slabs(),
   ...drains(),
   ...bin(),
-  ...BENCHES.flatMap(({ ends }, i) => bench(`outside-bench-${i + 1}`, ends, PAVED)),
   ...nameBoard(),
 ];
 
@@ -324,9 +311,7 @@ function trolley(): BoxPart[] {
 function kitchenYard(): BoxPart[] {
   const { from, gravel, fields, h } = YARD;
   const { x, from: near, to: far, h: high, mid, r } = STANDS;
-  const { at: pipe, head, lever } = STANDPIPE;
   const top = GROUND + h;
-  const crown = top + STANDPIPE.h + head.h;
   return [
     ribbon("outside-kitchen-gravel", "gravel", [gravel.from, gravel.to], [() => from, STREET.inner], GROUND, gravel.h),
     ...fields.map((field) =>
@@ -361,15 +346,6 @@ function kitchenYard(): BoxPart[] {
         r,
       ),
     ]),
-    post("outside-standpipe", "tarpGreen", pipe, top, top + STANDPIPE.h, STANDPIPE.r),
-    post("outside-standpipe-head", "tarpGreen", pipe, top + STANDPIPE.h, crown, head.r),
-    bar(
-      "outside-standpipe-lever",
-      "tagRed",
-      { ...pipe, y: crown },
-      { x: pipe.x + lever.l, y: crown + head.r, z: pipe.z },
-      lever.r,
-    ),
     block(
       "outside-kitchen-cover",
       "steelSheet",
@@ -493,33 +469,6 @@ function bin(): BoxPart[] {
       "crateGrey",
       { x: at.x, y: GROUND + box.up + box.h / 2, z: at.z + box.d / 2 + r },
       { w: box.w, h: box.h, d: box.d },
-    ),
-  ];
-}
-
-/**
- * A wooden bench with a back, any way round.
- *
- * @param name - the start of its parts' names
- * @param ends - its left and its right end as seen from its front
- * @param foot - the ground's height
- * @returns its parts
- */
-function bench(name: string, ends: [Spot, Spot], foot: number): BoxPart[] {
-  const { seat, back, leg } = BENCH;
-  const [a, b] = ends;
-  const l = Math.hypot(b.x - a.x, b.z - a.z);
-  const along = { x: (b.x - a.x) / l, z: (b.z - a.z) / l };
-  // (so far along it from its left end, so far behind its middle)
-  const at = (by: number, behind = 0): Spot => ({
-    x: a.x + along.x * by + along.z * behind,
-    z: a.z + along.z * by - along.x * behind,
-  });
-  return [
-    beam(`${name}-seat`, "beechWood", ends, foot + seat.h, seat.t, seat.d),
-    beam(`${name}-back`, "beechWood", [at(0, back.off), at(l, back.off)], foot + back.from, back.h, back.t),
-    ...[leg.in, l - leg.in].map((by, i) =>
-      beam(`${name}-leg-${i + 1}`, "charcoal", [at(by, -seat.d / 2 + leg.t), at(by, back.off)], foot, seat.h, leg.t),
     ),
   ];
 }

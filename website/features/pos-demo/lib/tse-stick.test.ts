@@ -39,13 +39,26 @@ describe("the TSE stick", () => {
     expect(body.max.x - body.min.x).toBeCloseTo(0.45, 5);
     expect(body.max.y - plug.min.y).toBeCloseTo(2.4, 5);
     expect(body.max.y - body.min.y).toBeCloseTo(1.5, 5);
-    expect(plug.max.y).toBeCloseTo(body.min.y, 5);
+    // (the plug's shell reaches over the rest's rounded end)
+    expect(plug.max.y - body.min.y).toBeCloseTo(0.04, 5);
     // its plug end is as wide and as thick as the rest, a hollow metal shell with its tongue in one half
     const shell = find("mini-pc-tse-plug");
     if (shell.kind !== "flat") throw new Error("the plug's shell is no outline");
     expect(shell.holes).toHaveLength(1);
     expect(plug.max.z - plug.min.z).toBeCloseTo(1.22, 5);
     expect(plug.max.x - plug.min.x).toBeCloseTo(0.45, 5);
+    // its edges rounded like the rest's: no step between the two
+    expect([plug.min.x, plug.max.x, plug.min.z, plug.max.z].map((v) => v.toFixed(5))).toEqual(
+      [body.min.x, body.max.x, body.min.z, body.max.z].map((v) => v.toFixed(5)),
+    );
+    expect(stick.rounding).toBe(0.04);
+    const atFace = shell.outline
+      .map((p) => p.z + shell.position.z)
+      .filter((_, i) => {
+        return Math.abs(shell.outline[i].x + shell.position.x - plug.min.x) < 1e-6;
+      });
+    expect(Math.min(...atFace) - plug.min.z).toBeCloseTo(0.04, 5);
+    expect(plug.max.z - Math.max(...atFace)).toBeCloseTo(0.04, 5);
     const own = partBounds(find("mini-pc-tse-tongue"));
     expect(find("mini-pc-tse-tongue").material).toBe("usbBlue");
     expect(own.min.x - plug.min.x).toBeCloseTo(0.03, 5);

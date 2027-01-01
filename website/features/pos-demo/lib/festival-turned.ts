@@ -7,11 +7,15 @@
  */
 import { partBounds, type Bounds, type BoxPart } from "./box-model";
 import { FESTIVAL_BANK } from "./festival-bank";
-import { FESTIVAL_BARRIERS, FESTIVAL_SPARE_BARRIER } from "./festival-barriers";
+import { FESTIVAL_BIKE_REPAIR } from "./festival-bike-repair";
+import { FESTIVAL_BARRIERS } from "./festival-barriers";
 import { FESTIVAL_CABLE_BRIDGES } from "./festival-cable-bridges";
+import { FESTIVAL_CHARGING_STATION } from "./festival-charging-station";
 import { FESTIVAL_TENNIS } from "./festival-fences";
+import { FESTIVAL_FIRE_ENGINES } from "./festival-fire-engines";
 import { FESTIVAL_FIRE_STATION } from "./festival-fire-station";
-import { FESTIVAL_HOME, FESTIVAL_HOME_COURT } from "./festival-home";
+import { FESTIVAL_HOME } from "./festival-home";
+import { FESTIVAL_HOME_COURT } from "./festival-home-court";
 import { FESTIVAL_NEIGHBOURS } from "./festival-neighbours";
 import { FESTIVAL_TRAFFIC_LIGHTS } from "./festival-roadside";
 import {
@@ -37,6 +41,7 @@ export const FESTIVAL_TURNED_SOLIDS: readonly TurnedParts[] = [
   FESTIVAL_HOME_STAIRS,
   FESTIVAL_PLAY,
   FESTIVAL_FIRE_STATION,
+  ...FESTIVAL_FIRE_ENGINES,
   FESTIVAL_PETROL,
   FESTIVAL_BANK,
   ...FESTIVAL_NEIGHBOURS,
@@ -46,8 +51,9 @@ export const FESTIVAL_TURNED_SOLIDS: readonly TurnedParts[] = [
   FESTIVAL_COOL_TRAILER,
   FESTIVAL_TENNIS,
   ...FESTIVAL_BARRIERS,
-  FESTIVAL_SPARE_BARRIER,
   ...FESTIVAL_CABLE_BRIDGES,
+  FESTIVAL_BIKE_REPAIR,
+  FESTIVAL_CHARGING_STATION,
 ];
 
 /** Everything that is turned: that, and what lies lower than the ground (the stream, the football pitch) or is walked on (the steps before the home). */

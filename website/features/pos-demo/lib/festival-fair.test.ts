@@ -121,6 +121,50 @@ describe("the fair on the car park", () => {
     expect(flap.min.z).toBeCloseTo(bar.max.z, 5);
     expect(flap.min.y - ground).toBeGreaterThan(200);
     expect(fair("snack-header")[0].material).toBe("printSnackHeader");
+    // one sees into it: nothing of its walls in the opening, sweets on and over the counter
+    const counter = modelBounds(fair("snack-counter"));
+    const inOpening = fair("snack-body").filter((p) => {
+      const b = modelBounds([p]);
+      return b.max.z > bar.max.z - 1 && b.min.y < ground + 150 && b.max.y > ground + 150;
+    });
+    expect(inOpening.map((p) => p.name)).toEqual([
+      "outside-fair-snack-body-pier-left",
+      "outside-fair-snack-body-pier-right",
+    ]);
+    for (const goods of ["bin-", "apple-", "basket-", "lolly-"])
+      expect(modelBounds(fair(`snack-${goods}`)).min.y, goods).toBeGreaterThanOrEqual(counter.max.y - 1e-6);
+    expect(fair("snack-heart-").filter((p) => !p.name.endsWith("-cord"))).toHaveLength(19);
     expect(fair("saloon-sign-face")[0].material).toBe("printSaloonSign");
+  });
+
+  it("lets one look into both ticket booths: nothing but clear panes in their openings, a till on the counter", () => {
+    for (const { start, top } of [
+      { start: "carousel-booth", top: 160 },
+      { start: "railway-hut", top: 150 },
+    ]) {
+      const parts = fair(start);
+      const counter = partBounds(parts.filter((p) => p.name.endsWith("-counter"))[0]);
+      const middle = (counter.min.z + counter.max.z) / 2;
+      // the ray of sight from the tent over the counter, as far as the stool
+      const stool = partBounds(parts.filter((p) => p.name.endsWith("-stool-seat"))[0]);
+      const before = parts.filter((p) => {
+        const b = partBounds(p);
+        const y = ground + top;
+        return b.min.x < stool.min.x && b.min.y < y && b.max.y > y && b.min.z < middle && b.max.z > middle;
+      });
+      expect(
+        before.filter((p) => p.material !== "gateGlass").map((p) => p.name),
+        start,
+      ).toEqual([]);
+      const cash = partBounds(parts.filter((p) => p.name.endsWith("-till-cash"))[0]);
+      expect(cash.min.y).toBeCloseTo(counter.max.y, 5);
+      expect(cash.min.x).toBeGreaterThan(counter.min.x);
+      expect(cash.max.x).toBeLessThan(counter.max.x);
+      const box = modelBounds(parts);
+      expect(stool.min.x).toBeGreaterThan(counter.max.x);
+      expect(stool.max.x).toBeLessThan(box.max.x);
+    }
+    // the hut's door stands open, clear of the fence
+    expect(overlap(modelBounds(fair("railway-hut-door-")), modelBounds(fair("railway-fence-7")))).toBe(false);
   });
 });

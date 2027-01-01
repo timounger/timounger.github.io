@@ -6,9 +6,10 @@
  * @module
  */
 import { describe, expect, it } from "vitest";
-import { modelBounds, partBounds, type BoxPart, type Bounds } from "./box-model";
-import { FESTIVAL_HOME, FESTIVAL_HOME_COURT } from "./festival-home";
-import { into, outOf } from "./festival-houses";
+import { modelBounds, partBounds, type BoxPart } from "./box-model";
+import { FESTIVAL_HOME } from "./festival-home";
+import { FESTIVAL_HOME_COURT } from "./festival-home-court";
+import { outOf } from "./festival-houses";
 import { FESTIVAL_GROUND, FESTIVAL_GROUNDS_SPOTS, FESTIVAL_OUTSIDE_PARTS } from "./festival-scene";
 import { overlap, part } from "./festival-test-helpers";
 import { turnedBounds } from "./festival-turned";
@@ -39,7 +40,7 @@ describe("senior citizens' home on the higher ground", () => {
   it("has a courtyard open to the street and a link across its back, both cut off at the map's edge", () => {
     const { at, parts } = FESTIVAL_HOME_COURT;
     const body = partBounds(part(`${FRONT}-body`, FESTIVAL_HOME.parts));
-    for (const name of ["link", "link-roof", "court", "low"]) {
+    for (const name of ["link", "link-roof", "court", "terrace"]) {
       const p = part(`${FRONT}-${name}`, parts);
       if (p.kind !== "flat") throw new Error(`${name} is no flat part`);
       const xs = p.outline.map((spot) => outOf(at, spot).x);
@@ -50,11 +51,11 @@ describe("senior citizens' home on the higher ground", () => {
         name,
       ).toHaveLength(2);
     }
-    const windows = all(parts, /-link-window-/);
-    expect(windows.length).toBeGreaterThan(0);
-    for (const p of windows) {
+    // (nothing else reaches past it)
+    for (const p of parts) {
       const b = partBounds(p);
-      expect(outOf(at, { x: b.max.x, z: b.max.z }).x, p.name).toBeLessThan(FESTIVAL_GROUND.max.x);
+      if (p.kind !== "flat")
+        expect(outOf(at, { x: b.max.x, z: b.min.z }).x, p.name).toBeLessThan(FESTIVAL_GROUND.max.x);
     }
     const link = partBounds(part(`${FRONT}-link`, parts));
     expect(link.min.x).toBeLessThan(body.max.x - body.min.x);
@@ -68,14 +69,14 @@ describe("senior citizens' home on the higher ground", () => {
     const face = body.min.x;
     const counts = [1, 2, 3].map((k) => {
       const slab = partBounds(part(`${FRONT}-balcony-${k}`, parts));
-      const parapet = partBounds(part(`${FRONT}-balcony-${k}-parapet`, parts));
+      const rail = partBounds(part(`${FRONT}-balcony-${k}-rail`, parts));
       expect(slab.max.x).toBeCloseTo(face, 5);
       expect(slab.max.y - base).toBeCloseTo(k * 300, 5);
-      expect(parapet.min.y).toBeCloseTo(slab.max.y, 5);
-      const panels = all(parts, new RegExp(`^${FRONT}-balcony-${k}-panel-`));
+      expect(rail.max.y - slab.max.y).toBeGreaterThan(95);
+      const panels = all(parts, new RegExp(`^${FRONT}-balcony-${k}-yellow-`));
       expect(panels.length).toBeGreaterThanOrEqual(2);
-      for (const panel of panels) expect(panel.material).toBe("pennantYellow");
-      const doors = all(parts, new RegExp(`^${FRONT}-balcony-${k}-door-`)).map(partBounds);
+      for (const panel of panels) expect(panel.material).toBe("homeYellow");
+      const doors = all(parts, new RegExp(`^${FRONT}-balcony-${k}-door-\\d+$`)).map(partBounds);
       const fins = all(parts, new RegExp(`^${FRONT}-balcony-${k}-fin-`)).map(partBounds);
       for (const door of doors) for (const fin of fins) expect(overlap(door, fin)).toBe(false);
       return doors.length;
@@ -92,16 +93,60 @@ describe("senior citizens' home on the higher ground", () => {
     expect(frame.max.y).toBeCloseTo(partBounds(top).max.y, 5);
   });
 
-  it("keeps the courtyard's balconies and windows clear of the link", () => {
-    const { at } = FESTIVAL_HOME_COURT;
-    const link = part(`${FRONT}-link`, FESTIVAL_HOME_COURT.parts);
-    const b: Bounds = partBounds(link);
-    for (const p of all(FESTIVAL_HOME.parts, /-court-(balcony|window)-/)) {
-      const own = partBounds(p);
-      for (const z of [own.min.z, own.max.z]) {
-        const place = into(at, outOf(FESTIVAL_HOME.at, { x: (own.min.x + own.max.x) / 2, z }));
-        expect(place.z > b.max.z || place.z < b.min.z, p.name).toBe(true);
-      }
+  it("frames every door and window of its ground floor and divides them into panes, in front as in the courtyard", () => {
+    const fronts = [...FESTIVAL_HOME.parts, ...FESTIVAL_HOME_COURT.parts].filter((p) =>
+      /-(entrance|ground-window|gable-glass|court-glass|link-glass)-\d+$/.test(p.name),
+    );
+    expect(fronts.filter((p) => p.name.startsWith(`${FRONT}-entrance-`))).toHaveLength(2);
+    for (const front of fronts) {
+      expect(front.material, front.name).toBe("charcoal");
+      const panes = all([...FESTIVAL_HOME.parts, ...FESTIVAL_HOME_COURT.parts], new RegExp(`^${front.name}-pane-`));
+      expect(panes.length, front.name).toBeGreaterThan(0);
+      for (const pane of panes) expect(pane.material).toBe("homeGlass");
     }
+  });
+
+  it("has the home's sign on the white end, left of the windows, over the grey ground floor", () => {
+    const { parts } = FESTIVAL_HOME;
+    const sign = partBounds(part(`${FRONT}-sign`, parts));
+    const gable = partBounds(part(`${FRONT}-gable`, parts));
+    const window = partBounds(part(`${FRONT}-end-window-1`, parts));
+    expect(sign.min.y).toBeGreaterThan(gable.max.y);
+    expect(sign.max.y).toBeLessThan(gable.max.y + 300);
+    expect(sign.max.x).toBeLessThan(window.min.x);
+    expect(sign.min.z).toBeGreaterThan(partBounds(part(`${FRONT}-body`, parts)).max.z);
+  });
+
+  it("closes the courtyard's balconies all round: every row of panels without a gap, both ends of the open ones", () => {
+    const { parts } = FESTIVAL_HOME_COURT;
+    for (const k of [1, 2, 3]) {
+      for (const [side, axis] of [
+        ["wing", "z"],
+        ["link", "x"],
+      ] as const) {
+        const start = `${FRONT}-court-balcony-${k}-${side}`;
+        const whole = partBounds(part(start, parts));
+        for (const row of ["low", "mid"]) {
+          const panels = all(parts, new RegExp(`^${start}-(yellow|grey)-${row}-`))
+            .map(partBounds)
+            .sort((a, b) => a.min[axis] - b.min[axis]);
+          expect(panels[0].min[axis]).toBeCloseTo(whole.min[axis], 5);
+          expect(panels[panels.length - 1].max[axis]).toBeCloseTo(whole.max[axis], 5);
+          panels.slice(1).forEach((panel, i) => expect(panel.min[axis]).toBeCloseTo(panels[i].max[axis], 5));
+        }
+      }
+      // towards the street's end of the wing, and before the stairwell on the upper floors
+      expect(all(parts, new RegExp(`^${FRONT}-court-balcony-${k}-wing-end-2-`)).length).toBeGreaterThan(3);
+      const link = all(parts, new RegExp(`^${FRONT}-court-balcony-${k}-link-end-2-`));
+      expect(link.length > 0).toBe(k > 1);
+    }
+  });
+
+  it("keeps the courtyard's tables, planters and terrace apart", () => {
+    const { parts } = FESTIVAL_HOME_COURT;
+    const things = all(parts, /-(table|planter|parasol-foot|terrace)-?\d*$/);
+    expect(things.length).toBeGreaterThanOrEqual(11);
+    const boxes = things.map(partBounds);
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(overlap(a, b)).toBe(false)));
   });
 });

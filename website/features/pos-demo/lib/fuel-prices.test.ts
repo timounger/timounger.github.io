@@ -51,10 +51,12 @@ describe("the petrol station's prices", () => {
       { fuel: ["Diesel"], price: "1.70", last: "0" },
       { fuel: ["Super", "E10"], price: "1.83", last: "9" },
       { fuel: ["Super"], price: "1.89", last: "9" },
+      // (estimated: nine cents more than Super)
+      { fuel: ["Super", "Plus"], price: "1.98", last: "9" },
     ]);
   });
 
-  it("leave out a fuel the station does not sell", () => {
+  it("leave out a fuel the station does not sell, and Super Plus with Super", () => {
     const rows = readFuelRows(answer({ status: "open", e5: false, e10: 1.839, diesel: 1.739 }), STATION);
     expect(rows.map(({ fuel }) => fuel.join(" "))).toEqual(["Diesel", "Super E10"]);
   });
@@ -74,7 +76,7 @@ describe("the petrol station's prices", () => {
   it("are asked for once in five minutes", async () => {
     vi.useFakeTimers();
     const { prices, service } = await withKey(() => Promise.resolve({ json: () => Promise.resolve(OPEN) }));
-    expect(await prices.currentFuelRows()).toHaveLength(3);
+    expect(await prices.currentFuelRows()).toHaveLength(4);
     await prices.currentFuelRows();
     expect(service).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(301_000);

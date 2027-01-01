@@ -18,7 +18,7 @@ import { TouchKeyboard } from "./touch-keyboard";
 import { WindowContext, type WindowState } from "./window-context";
 import { WindowsDesktop } from "./windows-desktop";
 import { WindowsTaskbar } from "./windows-taskbar";
-import { drawGrain, GLAZED_SPRUCE, turnedGrain } from "./wood-grain-canvas";
+import { drawGrain, GLAZED_SPRUCE, turnedGrain, type Grain } from "./wood-grain-canvas";
 import { FRONT_VIEW, MONITOR_BORDER, SCREEN_ASPECT } from "../lib/box-model";
 import { DISPLAY_SCALE, MONITOR_SCREEN, TASKBAR_HEIGHT } from "../lib/monitor-screen";
 import { formatCardTerminalAmount } from "../lib/card-terminal";
@@ -161,10 +161,25 @@ function PrinterSymbolSvg({
 }
 /** Small safety margin so the scaled device never touches the viewport edges. */
 const VIEWPORT_PADDING_PX = 8;
-/** Light falling on the box's top face (it is lit from above). */
-const TOP_FACE_SHADE = "linear-gradient(to bottom, rgba(255,255,255,0.18), rgba(0,0,0,0.05))";
-/** Shadow on the box's right side face. */
-const SIDE_FACE_SHADE = "linear-gradient(to right, rgba(0,0,0,0.12), rgba(0,0,0,0.28))";
+/**
+ * How a board's rounded edges catch the light, as on the 3D model: bright along
+ * its upper and left edge, dark along its lower and right one, and a thin dark
+ * line where it meets the next board.
+ */
+const BOARD_EDGES =
+  "inset 0 2px 2px rgba(255,255,255,0.85), inset 2px 0 2px rgba(255,255,255,0.45), " +
+  "inset 0 -3px 4px rgba(84,70,44,0.3), inset -2px 0 3px rgba(84,70,44,0.18), 0 0 0 0.5px rgba(60,50,32,0.35)";
+/** The lid's front edge: lit from above. */
+const LID_SHADE = "linear-gradient(to bottom, rgba(255,255,255,0.35), rgba(120,104,72,0.16))";
+/** The middle board on the drawer: the monitor over it keeps the light off. */
+const MIDDLE_SHADE =
+  "linear-gradient(to bottom, rgba(70,58,36,0.22), rgba(120,104,72,0.06) 55%, rgba(120,104,72,0.14))";
+/** The inside of the box round the monitor: its back wall, far in and dark. */
+const INSIDE_SHADE = "linear-gradient(to bottom, rgba(38,32,22,0.5), rgba(38,32,22,0.3) 30%, rgba(38,32,22,0.42))";
+/** The foot batten, set back under the box: in its shadow, darkest right below it. */
+const FOOT_SHADE = "linear-gradient(to bottom, rgba(48,40,26,0.62), rgba(70,58,36,0.3) 45%, rgba(70,58,36,0.26))";
+/** How much narrower than the box the foot batten is seen on either side, being further back (px). */
+const FOOT_INSET_PX = 7;
 /**
  * The monitor's desktop as the 3D model shows it: the full-HD panel at 125 %
  * display scaling, the taskbar across the bottom (CSS pixels).
@@ -191,7 +206,29 @@ const BOX_PX = {
   board: FRONT_VIEW.board * PX_PER_CM,
   beside: ((FRONT_VIEW.innerWidth - FRONT_VIEW.monitorWidth) / 2) * PX_PER_CM,
   drawer: FRONT_VIEW.drawerHeight * PX_PER_CM,
+  wallFront: FRONT_VIEW.wallFront * PX_PER_CM,
+  rounding: FRONT_VIEW.rounding * PX_PER_CM,
   glider: { h: FRONT_VIEW.glider.h * PX_PER_CM, w: 2 * FRONT_VIEW.glider.radius * PX_PER_CM },
+};
+/** The side walls: below the bend they stand upright, above it they lean back and catch more light. */
+const WALL_SHADE =
+  `linear-gradient(to top, rgba(110,94,62,0.16), rgba(110,94,62,0.12) ${BOX_PX.wallFront - 1}px, ` +
+  `rgba(84,70,44,0.34) ${BOX_PX.wallFront}px, rgba(255,255,255,0.2) ${BOX_PX.wallFront + 2}px, rgba(255,255,255,0.08))`;
+/**
+ * The frame's grain: the glazed spruce's, its rings finer and straighter, as
+ * the narrow boards show them on the 3D model.
+ */
+const FRAME_GRAIN: Grain = {
+  ...GLAZED_SPRUCE,
+  ring: {
+    ...GLAZED_SPRUCE.ring,
+    count: 58,
+    alpha: { min: 0.1, max: 0.34 },
+    width: { min: 0.6, max: 2.2 },
+    wave: 2.5,
+    waves: 1,
+  },
+  streak: { ...GLAZED_SPRUCE.streak, count: 520, alpha: 0.07 },
 };
 /** Size of one repeat of the wood grain on the frame (px), as fine as on the 3D model. */
 const GRAIN_TILE_PX = PX_PER_CM * GLAZED_SPRUCE.cm;
@@ -203,13 +240,11 @@ const PRINTER_LAYOUT_PX_PER_CM = 18;
 /** How much the printer's layout is scaled to match the box. */
 const PRINTER_SCALE = PX_PER_CM / PRINTER_LAYOUT_PX_PER_CM;
 /** How far the printer with its holder extends to the right of the box, in its layout's pixels. */
-const PRINTER_LAYOUT_OVERHANG_PX = 316;
+const PRINTER_LAYOUT_OVERHANG_PX = 288;
 /** How far the printer extends to the right of the box, in pixels (for the fit-to-width scaling). */
 const PRINTER_OVERHANG_PX = PRINTER_LAYOUT_OVERHANG_PX * PRINTER_SCALE;
 /** Shade on the printer holder's back board, standing behind the printer. */
 const HOLDER_BACK_SHADE = "linear-gradient(to bottom, rgba(0,0,0,0.1), rgba(0,0,0,0.22))";
-/** The white glaze's color where the frame's faces meet (in the side face's shadow). */
-const CORNER_SHADE = "#dcd8cf";
 /**
  * CSS variables on the device holding the grain images, the rings running
  * left to right (`along`, top and bottom beams) or top to bottom (`up`, left
@@ -234,6 +269,26 @@ function woodStyle(way: keyof typeof GRAIN_VAR, shade?: string): CSSProperties {
     backgroundSize: shade ? `100% 100%, ${tile}` : tile,
   };
 }
+
+/**
+ * A board of the box seen from the front: its grain, its rounded edges.
+ *
+ * @param way - which way the grain runs
+ * @param shade - a gradient laid over it (light or shadow)
+ * @param shift - how far its grain is moved (px), so that no two boards look alike
+ * @returns the style
+ */
+function boardStyle(way: keyof typeof GRAIN_VAR, shade: string, shift: number): CSSProperties {
+  return {
+    ...woodStyle(way, shade),
+    backgroundPosition: `0 0, ${shift}px ${shift}px`,
+    borderRadius: BOX_PX.rounding,
+    boxShadow: BOARD_EDGES,
+  };
+}
+
+/** How far each board's grain is moved (px). */
+const GRAIN_SHIFT = { lid: 0, left: 60, right: 190, middle: 130, foot: 250, holder: 310 };
 
 /**
  * Wraps the given app in a stylized BonPrinter Box (housing, cash drawer and
@@ -308,7 +363,7 @@ export function DeviceFrame({
   useEffect(() => {
     const device = deviceRef.current;
     if (!device) return;
-    const canvas = drawGrain(GLAZED_SPRUCE, false);
+    const canvas = drawGrain(FRAME_GRAIN, false);
     device.style.setProperty(GRAIN_VAR.along, `url(${canvas.toDataURL()})`);
     device.style.setProperty(GRAIN_VAR.up, `url(${turnedGrain(canvas).toDataURL()})`);
   }, []);
@@ -350,68 +405,47 @@ export function DeviceFrame({
       <div className="pb-3 pt-1">
         {/* The box is centered; the printer hangs off to the right (absolute, not centered with it) */}
         <div ref={deviceRef} className={`relative w-fit ${scale < 1 ? "" : "mx-auto"}`} style={deviceStyle}>
-          {/* 3D top face (top wooden plank). Depth 32px, thickness 24px -> angle arctan(32/24)=53deg.
-              Front-left corner rounded with an elliptical radius (narrow + tall) so it tapers to a
-              point and reaches down into the frame's rounded corner, closing flush. */}
+          {/* The box straight from the front, like the 3D model: the foot batten below, set back under it and in
+              its shadow, the side walls standing on it, the lid on top of them */}
           <div
-            className="pointer-events-none absolute inset-x-0 bottom-full z-0 h-6 origin-bottom rounded-tl-md"
+            className="pointer-events-none absolute bottom-0 z-0"
             style={{
-              ...woodStyle("along", TOP_FACE_SHADE),
-              transform: "skewX(-53deg)",
-              borderBottomLeftRadius: "8px 8px",
-              borderTopRightRadius: "16px 6px",
+              ...boardStyle("along", FOOT_SHADE, GRAIN_SHIFT.foot),
+              left: FOOT_INSET_PX,
+              right: FOOT_INSET_PX,
+              height: BOX_PX.board + BOX_PX.rounding,
             }}
           />
-          {/* 3D right face (right side). Complementary angle 37deg so its top edge meets the top face's right edge.
-              Front-bottom corner rounded with an elliptical radius (wide + short) so it tapers into the
-              frame's rounded bottom-right corner, closing flush. */}
-          <div
-            className="pointer-events-none absolute inset-y-0 left-full z-0 w-[28px] origin-left rounded-br-md"
-            style={{
-              ...woodStyle("up", SIDE_FACE_SHADE),
-              transform: "skewY(-37deg)",
-              borderBottomLeftRadius: "22px 4px",
-              borderTopRightRadius: "4px 22px",
-            }}
-          />
-          {/* Corner fill behind the frame's rounded top-right corner: keeps the corner round but
-              hides the otherwise-black triangle where the three flat faces meet in a point. */}
-          <div
-            className="pointer-events-none absolute right-0 top-0 z-0 h-3 w-3"
-            style={{ backgroundColor: CORNER_SHADE }}
-          />
-          {/* White-glazed spruce frame surrounding the whole device (rounded corners). At the
-              top-right 3-way corner the top and right faces are tapered into this rounding so the
-              corner stays round and the black triangle is filled. */}
-          <div
-            className="relative z-10 w-fit shrink-0 overflow-hidden rounded-lg shadow-[0_18px_34px_rgba(0,0,0,0.3)] ring-1 ring-black/10"
-            style={{ ...woodStyle("along"), padding: BOX_PX.board }}
-          >
-            {/* The boards, 18 mm like on the 3D model, the grain running along each (the lid on top,
-                the side walls, the foot batten below) */}
+          {/* Its shadow on the floor */}
+          <div className="pointer-events-none absolute inset-x-3 -bottom-4 -z-10 h-7 rounded-[50%] bg-black/35 blur-md" />
+          <div className="relative z-10 w-fit shrink-0" style={{ padding: BOX_PX.board }}>
+            {[
+              { side: "left", shift: GRAIN_SHIFT.left },
+              { side: "right", shift: GRAIN_SHIFT.right },
+            ].map(({ side, shift }) => (
+              <div
+                key={side}
+                className="pointer-events-none absolute"
+                style={{
+                  ...boardStyle("up", WALL_SHADE, shift),
+                  [side]: 0,
+                  top: BOX_PX.board,
+                  bottom: BOX_PX.board,
+                  width: BOX_PX.board,
+                }}
+              />
+            ))}
             <div
               className="pointer-events-none absolute inset-x-0 top-0"
-              style={{ ...woodStyle("along"), height: BOX_PX.board }}
-            />
-            <div
-              className="pointer-events-none absolute inset-x-0 bottom-0"
-              style={{ ...woodStyle("along"), height: BOX_PX.board }}
-            />
-            <div
-              className="pointer-events-none absolute left-0"
-              style={{ ...woodStyle("up"), top: BOX_PX.board, bottom: BOX_PX.board, width: BOX_PX.board }}
-            />
-            <div
-              className="pointer-events-none absolute right-0"
-              style={{ ...woodStyle("up"), top: BOX_PX.board, bottom: BOX_PX.board, width: BOX_PX.board }}
+              style={{ ...boardStyle("along", LID_SHADE, GRAIN_SHIFT.lid), height: BOX_PX.board }}
             />
 
             <div className="relative flex flex-col">
-              {/* Light-grey backing: fills the gap between the side walls (41 cm apart) and the
-                  narrower monitor (38.1 cm) */}
+              {/* The box's back wall, seen in the gap between the side walls (41 cm apart) and the
+                  narrower monitor (38.1 cm): the same wood, in the dark inside */}
               <div
-                className="rounded-sm bg-[#8f8f8f] pt-1.5 shadow-[inset_0_1px_2px_rgba(0,0,0,0.18)]"
-                style={{ paddingLeft: BOX_PX.beside, paddingRight: BOX_PX.beside }}
+                className="pt-1.5 shadow-[inset_0_8px_12px_rgba(0,0,0,0.45),inset_6px_0_8px_rgba(0,0,0,0.3),inset_-6px_0_8px_rgba(0,0,0,0.3)]"
+                style={{ ...woodStyle("up", INSIDE_SHADE), paddingLeft: BOX_PX.beside, paddingRight: BOX_PX.beside }}
               >
                 {/* Black monitor frame, its border as wide as on the iiyama monitor of the 3D model */}
                 <div
@@ -459,19 +493,19 @@ export function DeviceFrame({
                   </div>
                 </div>
 
-                {/* Monitor-mount remnants - grey shows to its left and right */}
+                {/* Monitor-mount remnants - the back wall shows to its left and right */}
                 <div className="flex justify-center">
                   <div className="h-5 w-40 rounded-b-md bg-gradient-to-b from-[#2a2a2a] to-[#141414] shadow-[0_4px_8px_rgba(0,0,0,0.35)] ring-1 ring-black/50" />
                 </div>
               </div>
 
               {/* The middle board on the drawer, below the mount (18 mm, grain along its length) */}
-              <div style={{ ...woodStyle("along"), height: BOX_PX.board }} />
+              <div style={{ ...boardStyle("along", MIDDLE_SHADE, GRAIN_SHIFT.middle), height: BOX_PX.board }} />
 
               {/* Cash drawer (Safescan LD-4141), closed - front view */}
               {/* Outer casing: wide black border */}
               <div
-                className="flex flex-col rounded-[12px] bg-gradient-to-b from-[#1e1e1e] to-[#070707] px-6 py-4 shadow-[0_16px_28px_rgba(0,0,0,0.45)] ring-1 ring-black/70"
+                className="flex flex-col rounded-[3px] bg-gradient-to-b from-[#1e1e1e] to-[#070707] px-6 py-4 shadow-[inset_0_6px_8px_rgba(0,0,0,0.5)]"
                 style={{ height: BOX_PX.drawer }}
               >
                 {/* Inner frame: the actual drawer face that slides out (10.3 cm high in all, like the model) */}
@@ -522,7 +556,7 @@ export function DeviceFrame({
           {FRONT_VIEW.glider.x.map((x) => (
             <span
               key={x}
-              className="absolute top-full z-0 rounded-b-sm bg-gradient-to-b from-[#f4f2ec] to-[#d9d6cc] shadow-[0_2px_3px_rgba(0,0,0,0.35)] ring-1 ring-black/10"
+              className="absolute top-full z-0 rounded-b-sm bg-gradient-to-b from-[#a9a598] to-[#cfccc1] shadow-[0_2px_3px_rgba(0,0,0,0.35)] ring-1 ring-black/10"
               style={{
                 left: `calc(50% + ${x * PX_PER_CM - BOX_PX.glider.w / 2}px)`,
                 width: BOX_PX.glider.w,
@@ -600,60 +634,22 @@ export function DeviceFrame({
             className="absolute left-full flex origin-top-left items-start"
             style={{ top: BOX_PX.board, transform: `scale(${PRINTER_SCALE})` }}
           >
-            {/* The holder's back board the printer hangs on: as wide as the printer, from the top
-                of the NFC reader to a little below the printer, standing behind it - drawn shifted
-                up and right like everything further back, in the shade behind the printer, its
-                top edge catching the light. It shows above and below the printer. */}
+            {/* The holder's back board the printer hangs on: as wide as the printer, from the top of
+                the NFC reader to a little below the printer, in the shade behind it. It shows above
+                and below the printer. */}
             <div
-              className="pointer-events-none absolute left-12 top-[-16px] h-[392px] w-[252px] ring-1 ring-black/15"
-              style={woodStyle("up", HOLDER_BACK_SHADE)}
-            >
-              <div className="absolute inset-x-0 top-0 h-[3px] bg-white/25" />
-            </div>
+              className="pointer-events-none absolute left-8 top-0 h-[392px] w-[252px]"
+              style={boardStyle("up", HOLDER_BACK_SHADE, GRAIN_SHIFT.foot)}
+            />
             {/* Front edge of the holder's side board: white-glazed spruce, grain running up,
                 from the top of the NFC reader to a little below the printer */}
-            <div
-              className="relative h-[392px] w-8 shadow-[0_10px_18px_rgba(0,0,0,0.25)] ring-1 ring-black/10"
-              style={woodStyle("up")}
-            >
-              {/* its top, running back to the back board (45deg, like the printer's top) */}
-              <div
-                className="pointer-events-none absolute inset-x-0 bottom-full h-4 origin-bottom"
-                style={{ ...woodStyle("along", TOP_FACE_SHADE), transform: "skewX(-45deg)" }}
-              />
-            </div>
+            <div className="relative h-[392px] w-8" style={boardStyle("up", LID_SHADE, GRAIN_SHIFT.holder)} />
             <div className="relative mt-[23px] w-[252px]">
-              {/* 3D top face of the printer (45deg, about half the box depth).
-                  Front-left + back-right corners rounded elliptically to close flush. */}
-              <div
-                className="pointer-events-none absolute inset-x-0 bottom-full z-0 h-3.5 origin-bottom rounded-tl-md bg-gradient-to-b from-[#4a4a4d] to-[#333336]"
-                style={{
-                  transform: "skewX(-45deg)",
-                  borderBottomLeftRadius: "5px 10px",
-                  borderTopRightRadius: "10px 4px",
-                }}
-              />
               {/* NFC reader lying on top, a little towards the box: matte black, its top panel edge
                   just showing (its LED lies on its top, which one does not see from the front) */}
               <div className="pointer-events-none absolute bottom-full left-[50px] z-0 h-[23px] w-[117px] rounded-t-[6px] bg-gradient-to-b from-[#2a2a2c] to-[#131314] shadow-[0_-1px_0_rgba(255,255,255,0.08)_inset] ring-1 ring-black/60">
                 <div className="absolute inset-x-2 top-0.5 h-px bg-white/10" />
               </div>
-              {/* 3D right face of the printer (complementary 45deg so the corner meets); depth pulled
-                  back a touch so its back edge does not overshoot the top plank. */}
-              <div
-                className="pointer-events-none absolute inset-y-0 left-full z-0 w-[12px] origin-left rounded-br-md bg-gradient-to-r from-[#2f2f31] to-[#19191a]"
-                style={{
-                  transform: "skewY(-45deg)",
-                  borderBottomLeftRadius: "10px 5px",
-                  borderTopRightRadius: "4px 12px",
-                }}
-              />
-              {/* Corner fill behind the body's rounded top-right corner: keeps it round but hides the
-                  black triangle where the three flat faces meet in a point. The body below is
-                  position:relative WITHOUT a z-index, so it paints over this fill (DOM order) but
-                  does NOT become a stacking context - otherwise the lever's info icon would be
-                  trapped below the overhanging receipt. */}
-              <div className="pointer-events-none absolute right-0 top-0 z-0 h-2.5 w-2.5 bg-[#333336]" />
               {/* Printer body (charcoal, about 14 x 19.5 cm from the front) */}
               <div className="relative h-[351px] rounded-b-md rounded-t-[14px] bg-gradient-to-b from-[#3a3a3d] via-[#2c2c2f] to-[#202022] shadow-[0_18px_30px_rgba(0,0,0,0.45)] ring-1 ring-black/50">
                 {/* Paper exit near the top, like the 3D model: a raised frame round the opening, the

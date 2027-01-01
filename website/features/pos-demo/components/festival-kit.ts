@@ -48,9 +48,11 @@ export { createTraffic, type Traffic } from "../lib/festival-traffic";
 export { CAR_FILES, FESTIVAL_CARS, FESTIVAL_TRAFFIC, type DrivingCar } from "../lib/festival-cars";
 export { INSTRUMENT_FILES, INSTRUMENT_MODEL } from "../lib/instrument-model";
 export { armPose, CLIP_FILES, PERSON_FILES } from "../lib/person-model";
+export { readsFuelSign } from "./fuel-sign-view";
 export { createModelQueue, withSharedClips } from "./model-loader";
 export { createCarMaterials, parkedCars, rollingCar, type RollingCar } from "./parked-cars";
 export { bakeFigure, placeFigure, poseFigure, rigFigure } from "./person-figure";
+export { createShootingGame } from "./shooting-game";
 export { createSignalButton } from "./signal-button";
 export { createWalkControls } from "./walk-controls";
 

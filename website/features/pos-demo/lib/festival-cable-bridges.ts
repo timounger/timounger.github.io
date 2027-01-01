@@ -132,9 +132,9 @@ function row(name: string, count: number): BoxPart[] {
 /** A quarter turn. */
 const QUARTER_TURN = Math.PI / 2;
 
-/** So many in each of the rows, their middles (cm): the street's as measured in the photos, the car park's in the middle of its way. */
+/** So many in each of the rows, each at a right angle to its way (cm): the street's as far along it as measured in the photos, the car park's in the middle of its way. */
 const PLACES = {
-  street: { count: 7, turn: 0.058, z: 446 },
+  street: { count: 7, z: 446 },
   park: { count: 5, x: 2077, z: -636 },
 };
 
@@ -145,11 +145,11 @@ const PLACES = {
 export const FESTIVAL_CABLE_BRIDGES: readonly TurnedParts[] = (() => {
   const { way } = FESTIVAL_FENCE_SPOTS;
   const { street, park } = PLACES;
-  const half = (street.count * CABLE_BRIDGE.l * Math.cos(street.turn)) / 2;
+  const half = (street.count * CABLE_BRIDGE.l) / 2;
   return [
     {
       parts: row("outside-cable-bridge-street", street.count),
-      at: { x: way.to - half, y: 0, z: street.z, turn: street.turn },
+      at: { x: way.to - half, y: 0, z: street.z, turn: 0 },
     },
     { parts: row("outside-cable-bridge-park", park.count), at: { x: park.x, y: 0, z: park.z, turn: -QUARTER_TURN } },
   ];

@@ -22,11 +22,21 @@ const SERVICE = "https://creativecommons.tankerkoenig.de/json/prices.php";
 /** How long an answer is waited for, and how long prices count as current (ms; the service wants to be asked rarely). */
 const TIMES = { wait: 8000, keep: 300_000 };
 
-/** The fuels on the sign, in its order: the service's names for them, and the words on the sign. */
+/**
+ * How much Super Plus costs more than Super (euros): the service does not know
+ * its price, so it is estimated, by what lay between them on the photo.
+ */
+const PLUS_MORE = 0.09;
+
+/**
+ * The fuels on the sign, in its order: the service's names for them, the words
+ * on the sign, and what is added to the service's price.
+ */
 const FUELS = [
-  { key: "diesel", words: ["Diesel"] },
-  { key: "e10", words: ["Super", "E10"] },
-  { key: "e5", words: ["Super"] },
+  { key: "diesel", words: ["Diesel"], more: 0 },
+  { key: "e10", words: ["Super", "E10"], more: 0 },
+  { key: "e5", words: ["Super"], more: 0 },
+  { key: "e5", words: ["Super", "Plus"], more: PLUS_MORE },
 ];
 
 /** A price in euros, to a tenth of a cent. */
@@ -57,14 +67,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  *
  * @param answer - the answer
  * @param station - the station's number
- * @returns a line for each fuel that has a price (none if the station is closed or the answer is no good)
+ * @returns a line for each fuel that has a price, Super Plus estimated from Super (none if the station is closed or the answer is no good)
  */
 export function readFuelRows(answer: unknown, station: string): FuelRow[] {
   const prices = isRecord(answer) && answer.ok === true && isRecord(answer.prices) ? answer.prices[station] : null;
   const open = isRecord(prices) && prices.status === "open" ? prices : {};
-  return FUELS.flatMap(({ key, words }) => {
+  return FUELS.flatMap(({ key, words, more }) => {
     const value = open[key];
-    const text = typeof value === "number" && value > 0 ? value.toFixed(DECIMALS) : "";
+    const text = typeof value === "number" && value > 0 ? (value + more).toFixed(DECIMALS) : "";
     return text ? [{ fuel: words, price: text.slice(0, -1), last: text.slice(-1) }] : [];
   });
 }

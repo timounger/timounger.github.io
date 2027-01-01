@@ -5,22 +5,31 @@
  * @module
  */
 import type * as THREE from "three";
-import { disc, painted } from "./painted-texture";
+import { painted } from "./painted-texture";
+import { createDiceDots, createShootingWall } from "./shooting-wall-canvas";
+import { createPopcorn, createSnackSigns } from "./snack-canvas";
+import { createTicketSigns } from "./ticket-canvas";
 
 /** The fair's prints. */
 export interface FairPrints {
   /** The banner with the carousel's name. */
   galaxy: THREE.CanvasTexture;
-  /** The walls of the carousel's ticket booth. */
+  /** The walls of the carousel's ticket booth, the signs of both booths. */
   galaxyBooth: THREE.CanvasTexture;
   /** The sign over the "Western Saloon". */
   saloonSign: THREE.CanvasTexture;
-  /** The prizes on the shelves in it. */
+  /** The wall behind the prizes in it. */
   saloonInside: THREE.CanvasTexture;
+  /** The dots of the cloth dice in it. */
+  dice: THREE.CanvasTexture;
   /** The snack bar's walls. */
   snack: THREE.CanvasTexture;
   /** The snack bar's name. */
   snackHeader: THREE.CanvasTexture;
+  /** The gingerbread hearts, cards and panels at the snack bar. */
+  snackSigns: THREE.CanvasTexture;
+  /** The popcorn in its bags. */
+  popcorn: THREE.CanvasTexture;
 }
 
 /** A banner with a name on it. */
@@ -82,30 +91,6 @@ const BANNERS = {
   },
 } satisfies Record<string, Banner>;
 
-/** The ticket booth's wall (canvas pixels): its ground, the glowing spots on it, the opening and the word over it. */
-const BOOTH = {
-  width: 300,
-  height: 500,
-  ground: ["#2a1660", "#1f4fb4", "#7a2fa8"],
-  spots: [
-    { x: 60, y: 400, r: 50, color: "#d8407a" },
-    { x: 220, y: 440, r: 38, color: "#3f9be0" },
-    { x: 160, y: 370, r: 24, color: "#f08a3c" },
-  ],
-  window: { x: 50, y: 110, w: 200, h: 170, color: "#15131f" },
-  word: { text: "KASSE", y: 70, font: "bold 56px Arial, sans-serif", color: "#f2ecff" },
-};
-
-/** The shelves in the "Western Saloon" (canvas pixels): their boards and the colorful prizes on them. */
-const SHELVES = {
-  width: 1720,
-  height: 280,
-  back: "#3a2417",
-  board: { color: "#8a5a32", h: 10 },
-  rows: 3,
-  prize: { every: 46, r: 21, colors: ["#e2b32c", "#c62828", "#f4f0e6", "#3f9be0", "#d8407a", "#7a4a26", "#2e8b3a"] },
-};
-
 /** The snack bar's walls (canvas pixels): cyan with colorful sweets strewn over it. */
 const SWEETS = {
   width: 480,
@@ -162,50 +147,6 @@ function createBanner(banner: Banner): THREE.CanvasTexture {
 }
 
 /**
- * The ticket booth's wall.
- *
- * @param context - the canvas to draw on
- */
-function drawBooth(context: CanvasRenderingContext2D): void {
-  const { width, height, ground, spots, window: opening, word } = BOOTH;
-  shaded(context, width, height, ground);
-  spots.forEach(({ color, x, y, r }) => disc(context, color, x, y, r));
-  context.fillStyle = opening.color;
-  context.fillRect(opening.x, opening.y, opening.w, opening.h);
-  context.fillStyle = word.color;
-  context.font = word.font;
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.fillText(word.text, width / 2, word.y, width);
-}
-
-/**
- * The prizes on their shelves.
- *
- * @param context - the canvas to draw on
- */
-function drawShelves(context: CanvasRenderingContext2D): void {
-  const { width, height, back, board, rows, prize } = SHELVES;
-  context.fillStyle = back;
-  context.fillRect(0, 0, width, height);
-  Array.from({ length: rows }, (_, row) => {
-    const bottom = ((row + 1) * height) / rows;
-    context.fillStyle = board.color;
-    context.fillRect(0, bottom - board.h, width, board.h);
-    Array.from({ length: Math.floor(width / prize.every) }, (_p, i) =>
-      disc(
-        context,
-        // (each shelf begins with another color)
-        prize.colors[(i * (row + 2) + row) % prize.colors.length],
-        (i + 1 / 2) * prize.every,
-        bottom - board.h - prize.r,
-        prize.r,
-      ),
-    );
-  });
-}
-
-/**
  * The snack bar's walls.
  *
  * @param context - the canvas to draw on
@@ -229,10 +170,13 @@ function drawSweets(context: CanvasRenderingContext2D): void {
 export function createFairPrints(): FairPrints {
   return {
     galaxy: createBanner(BANNERS.galaxy),
-    galaxyBooth: painted(BOOTH.width, BOOTH.height, drawBooth),
+    galaxyBooth: createTicketSigns(),
     saloonSign: createBanner(BANNERS.saloon),
-    saloonInside: painted(SHELVES.width, SHELVES.height, drawShelves),
+    saloonInside: createShootingWall(),
+    dice: createDiceDots(),
     snack: painted(SWEETS.width, SWEETS.height, drawSweets),
     snackHeader: createBanner(BANNERS.snack),
+    snackSigns: createSnackSigns(),
+    popcorn: createPopcorn(),
   };
 }

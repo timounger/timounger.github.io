@@ -1,19 +1,29 @@
 /**
  * The houses next to the bank and the fire station, as far as the photos show
  * them: the long house with the red roof and its dormers beside the bank, the
- * big white gable beside the fire station and the house behind it; the mast
- * and the signpost on the meadow by the stream and the path across it. The
+ * big white gable beside the fire station and the house behind it; the
+ * signpost on the meadow by the stream and the path across it. The
  * fronts are measured; how deep the houses are on their hidden sides is
  * estimated.
  *
  * @module
  */
-import type { BoxMaterial, BoxPart } from "./box-model";
+import type { BoxPart } from "./box-model";
 import { FIRE_FRAME } from "./festival-fire-station";
-import { onWall, saddleHouse, solid, windowIn, type Reach, type SaddleHouse, type Wall } from "./festival-houses";
+import {
+  balconyEnds,
+  onWall,
+  saddleHouse,
+  solid,
+  windowIn,
+  type Reach,
+  type SaddleHouse,
+  type Wall,
+} from "./festival-houses";
 import { ellipsoid, FESTIVAL_GROUND, FESTIVAL_GROUNDS_SPOTS, outsideTree, plot, post } from "./festival-scene";
 import type { Placement, TurnedParts } from "./festival-scene";
-import type { Spot } from "./festival-shapes";
+import { beam, picture, type Spot } from "./festival-shapes";
+import { streetAt } from "./festival-survey";
 
 const { ground: GROUND } = FESTIVAL_GROUNDS_SPOTS;
 
@@ -93,18 +103,17 @@ const BACK_SIDE = {
   balcony: { l: 330, out: 120, slab: 16, h: 95, t: 6, under: 40, ups: [{ up: 360 }, { up: 610 }], at: { z: 1820 } },
 };
 
-/** The mast on the lawn by the stream. */
-const MAST = { at: { x: -3425, z: -544 }, r: 13, h: 1000, head: { r: 32, h: 60 } };
-
-/** The signpost at the bridge: "Brunnenwiesenweg" over the way to the depot, each an arm, read from the bridge. */
+/**
+ * The signpost at the bridge: "Brunnenwiesenweg" on an arm read from the street; under it the arm to the `depot`,
+ * pointing straight across the street to the way beside the fire station (`print`: how far its writing lies before it;
+ * the street's run is taken from so far to either side, `near`).
+ */
 const SIGNPOST = {
   at: { x: -2330, z: 1385 },
   r: 3,
   h: 265,
-  arms: [
-    { look: "signMeadowLane" as BoxMaterial, up: { from: 243, to: 262 }, w: 95 },
-    { look: "signDepot" as BoxMaterial, up: { from: 212, to: 234 }, w: 66 },
-  ],
+  lane: { up: { from: 243, to: 262 }, w: 95 },
+  depot: { up: { from: 212, to: 234 }, w: 66, print: 0.2, near: 50 },
   t: 3,
 };
 
@@ -271,8 +280,49 @@ function backHouse(): BoxPart[] {
             to: balcony.out,
           },
         ),
+        ...balconyEnds(
+          name(`balcony-end-${k + 1}`),
+          "tableWood",
+          wall,
+          along,
+          { from: floor, to: floor + balcony.h },
+          balcony.out - balcony.t,
+          balcony.t,
+        ),
       ];
     }),
+  ];
+}
+
+/**
+ * The signpost's two arms.
+ *
+ * @returns their parts
+ */
+function signArms(): BoxPart[] {
+  const { at, r, t, lane, depot } = SIGNPOST;
+  const from = at.z + r;
+  const foot = GROUND + depot.up.from;
+  const tall = depot.up.to - depot.up.from;
+  // straight across the street: at a right angle to its kerb there
+  const rise = streetAt(at.x + depot.near) - streetAt(at.x - depot.near);
+  const l = Math.hypot(rise, 2 * depot.near);
+  const way = { x: -rise / l, z: (2 * depot.near) / l };
+  const spot = (out: number, aside: number): Spot => ({
+    x: at.x + way.x * out + way.z * aside,
+    z: at.z + way.z * out - way.x * aside,
+  });
+  const [near, far] = [r, r + depot.w];
+  const half = t / 2 + depot.print;
+  return [
+    solid("outside-signpost-lane", "signMeadowLane", { from: at.x - lane.w / 2, to: at.x + lane.w / 2 }, lane.up, {
+      from,
+      to: from + t,
+    }),
+    beam("outside-signpost-depot", "sumupWhite", [spot(near, 0), spot(far, 0)], foot, tall, t),
+    // (seen from the bridge the street is on the left, from the bank on the right)
+    picture("outside-signpost-depot-face-1", "signDepot", [spot(far, half), spot(near, half)], foot, tall),
+    picture("outside-signpost-depot-face-2", "signDepotRight", [spot(near, -half), spot(far, -half)], foot, tall),
   ];
 }
 
@@ -291,17 +341,10 @@ export const FESTIVAL_MEADOW_PATH: BoxPart = (() => {
   return plot("outside-meadow-path", "paving", [...side(1), ...side(-1).reverse()], GROUND, h);
 })();
 
-/** What else is round them, in the scene's own place: the mast, the signpost, the path, bushes and trees. */
+/** What else is round them, in the scene's own place: the signpost, the path, bushes and trees. */
 export const FESTIVAL_NEIGHBOUR_GROUND_PARTS: readonly BoxPart[] = [
-  post("outside-mast", "barkBrown", MAST.at, GROUND, GROUND + MAST.h, MAST.r),
-  ellipsoid("outside-mast-head", "sumupWhite", { ...MAST.at, y: GROUND + MAST.h }, MAST.head.r, MAST.head.h),
   post("outside-signpost", "stainless", SIGNPOST.at, GROUND, GROUND + SIGNPOST.h, SIGNPOST.r),
-  ...SIGNPOST.arms.map(({ look, up, w }, k) =>
-    solid(`outside-signpost-arm-${k + 1}`, look, { from: SIGNPOST.at.x - w / 2, to: SIGNPOST.at.x + w / 2 }, up, {
-      from: SIGNPOST.at.z + SIGNPOST.r,
-      to: SIGNPOST.at.z + SIGNPOST.r + SIGNPOST.t,
-    }),
-  ),
+  ...signArms(),
   FESTIVAL_MEADOW_PATH,
   ...BUSHES.map(({ x, z, r, h }, k) =>
     ellipsoid(

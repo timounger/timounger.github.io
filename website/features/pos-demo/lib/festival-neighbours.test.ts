@@ -74,4 +74,28 @@ describe("the houses next to the bank and the fire station", () => {
     const white = modelBounds(starting(beside.parts, "outside-white-house"));
     expect(white.max.y).toBeGreaterThan(partBounds(part("outside-fire-station-body", station)).max.y);
   });
+
+  it("closes the balconies of the house behind the fire station at both ends", () => {
+    const parts = FESTIVAL_NEIGHBOURS.flatMap((house) => house.parts);
+    const ends = parts.filter((p) => p.name.includes("balcony-end-"));
+    expect(ends.length).toBeGreaterThan(0);
+    expect(ends.length % 2).toBe(0);
+  });
+
+  it("points to the depot across the street, with no mast left on the lawn", () => {
+    const named = (name: string): Bounds => partBounds(part(name, FESTIVAL_NEIGHBOUR_GROUND_PARTS));
+    const post = named("outside-signpost");
+    const arm = named("outside-signpost-depot");
+    // (at a right angle to the street)
+    const arrow = part("outside-signpost-depot", FESTIVAL_NEIGHBOUR_GROUND_PARTS);
+    if (arrow.kind !== "flat") throw new Error("the arm is no flat part");
+    const [a, b] = arrow.outline;
+    const street = (streetAt(-2300) - streetAt(-2360)) / 60;
+    expect((b.x - a.x) / (b.z - a.z)).toBeCloseTo(-street, 2);
+    expect(arm.min.z).toBeGreaterThanOrEqual(post.max.z - 1);
+    // its writing on both sides of it
+    expect(named("outside-signpost-depot-face-1").max.x).toBeGreaterThan(arm.max.x);
+    expect(named("outside-signpost-depot-face-2").min.x).toBeLessThan(arm.min.x);
+    expect(starting(FESTIVAL_NEIGHBOUR_GROUND_PARTS, "outside-mast")).toHaveLength(0);
+  });
 });

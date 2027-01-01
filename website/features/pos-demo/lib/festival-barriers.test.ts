@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { modelBounds, partBounds, type Bounds } from "./box-model";
-import { BARRIER_LENGTH, FESTIVAL_BARRIERS, FESTIVAL_SPARE_BARRIER } from "./festival-barriers";
+import { BARRIER_LENGTH, FESTIVAL_BARRIERS } from "./festival-barriers";
 import { CABLE_BRIDGE, CABLE_BRIDGE_PICTURE, FESTIVAL_CABLE_BRIDGES } from "./festival-cable-bridges";
 import { carBounds, FESTIVAL_CARS } from "./festival-cars";
 import { FESTIVAL_FAIR_PARTS } from "./festival-fair";
@@ -65,7 +65,7 @@ const hits = (group: TurnedParts): string[] =>
 
 describe("the barriers across the way in", () => {
   it("are 2 m long and 1 m high, with two striped sheets and two feet each", () => {
-    for (const { parts } of [...FESTIVAL_BARRIERS, FESTIVAL_SPARE_BARRIER]) {
+    for (const { parts } of FESTIVAL_BARRIERS) {
       const { min, max } = modelBounds(parts.filter((p) => !p.name.endsWith("-handle")));
       expect(max.x - min.x).toBeGreaterThan(BARRIER_LENGTH - 5);
       expect(max.x - min.x).toBeLessThan(BARRIER_LENGTH + 2);
@@ -93,7 +93,7 @@ describe("the barriers across the way in", () => {
 
   it("run into nothing", () => {
     // (the box round the fence's last panel, aslant, reaches over the first one: see below)
-    const met = [...FESTIVAL_BARRIERS, FESTIVAL_SPARE_BARRIER].flatMap(hits);
+    const met = FESTIVAL_BARRIERS.flatMap(hits);
     expect(met.filter((name) => !name.startsWith("outside-fence-street-panel-8-"))).toEqual([]);
   });
 
@@ -128,6 +128,8 @@ describe("the cable bridges", () => {
 
   it("lead across the whole street beside the tent", () => {
     const boxes = turnedBounds(FESTIVAL_CABLE_BRIDGES[0]);
+    // (the street runs straight along the tent there: right across it)
+    expect(FESTIVAL_CABLE_BRIDGES[0].at.turn).toBe(0);
     expect(Math.min(...boxes.map((b) => b.min.x))).toBeLessThan(way.from);
     expect(Math.abs(Math.max(...boxes.map((b) => b.max.x)) - way.to)).toBeLessThan(5);
   });

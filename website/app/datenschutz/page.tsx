@@ -157,6 +157,24 @@ export default function DatenschutzPage(): ReactElement {
               </a>
               .
             </p>
+            <p className={textClass}>
+              Quelle der Preise: Markttransparenzstelle für Kraftstoffe (MTS-K) beim Bundeskartellamt, bereitgestellt
+              von{" "}
+              <a href="https://www.tankerkoenig.de" target="_blank" rel="noopener noreferrer" className={linkClass}>
+                Tankerkönig
+              </a>{" "}
+              unter der Lizenz{" "}
+              <a
+                href="https://creativecommons.org/licenses/by/4.0/deed.de"
+                target="_blank"
+                rel="noopener noreferrer license"
+                className={linkClass}
+              >
+                CC BY 4.0
+              </a>
+              . Der Preis für Super Plus ist nicht Teil dieser Daten, sondern von mir aus dem Preis für Super geschätzt.
+              Alle Angaben ohne Gewähr.
+            </p>
           </>
         )}
 

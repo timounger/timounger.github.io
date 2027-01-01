@@ -154,9 +154,14 @@ export type BoxMaterial =
   | "manholeCover"
   | "cableBridge"
   | "streetDrain"
+  | "repairGreen"
+  | "repairSigns"
+  // the charging station's name and stickers, clear round them (festival-charging-station.ts)
+  | "chargerSigns"
   | "guideStuds"
   | "guideRibs"
   | "guideSlab"
+  | "kerbStone"
   | "signalCarsRed"
   | "signalCarsYellow"
   | "signalCarsGreen"
@@ -165,7 +170,8 @@ export type BoxMaterial =
   | "signalWaiting"
   | "roughConcrete"
   | "tableNet"
-  | "boardBlue"
+  | "printBoardAd"
+  | "printSolar"
   | "hedge"
   | "cord"
   | "asphalt"
@@ -175,10 +181,20 @@ export type BoxMaterial =
   | "fireSign"
   | "plaster"
   | "signFireStation"
+  | "signFireEngine"
+  | "gateGlass"
+  | "homeGrey"
+  | "homePanel"
+  | "homeYellow"
+  | "homeFrame"
+  | "homeRailGlass"
+  | "homeGlass"
+  | "stairGlass"
   | "signFireAddress"
   | "signZone"
   | "signMeadowLane"
   | "signDepot"
+  | "signDepotRight"
   | "signResidence"
   | "stationOrange"
   | "signCarWash"
@@ -193,8 +209,19 @@ export type BoxMaterial =
   | "printGalaxyBooth"
   | "printSaloonSign"
   | "printSaloonInside"
+  | "printDice"
+  | "printBankFlag"
+  | "printPump"
+  | "pumpHousing"
+  | "plushPink"
+  | "plushLime"
+  | "carpetMottled"
+  | "bulbRed"
+  | "bulbYellow"
   | "printSnack"
   | "printSnackHeader"
+  | "snackSigns"
+  | "printPopcorn"
   | "printFences"
   | "fenceMesh"
   | "ballMesh"
@@ -1294,8 +1321,10 @@ export const SCREEN_ASPECT = MONITOR_PANEL.w / MONITOR_PANEL.h;
  * Sizes the framed app view draws the box with, seen from the front (cm): the
  * boards' thickness (side walls, lid, middle board, foot battens), the clear
  * width between the side walls, the monitor's and its visible area's width,
- * the cash drawer's height, and the felt gliders under the foot battens
- * (their height, radius and places across from the middle).
+ * the cash drawer's height, how high the side walls' upright front edge is
+ * (above it they slope back), how round the boards' edges are, and the felt
+ * gliders under the foot battens (their height, radius and places across from
+ * the middle).
  */
 export const FRONT_VIEW = {
   board: BOARD,
@@ -1303,6 +1332,8 @@ export const FRONT_VIEW = {
   monitorWidth: MONITOR.w,
   panelWidth: MONITOR_PANEL.w,
   drawerHeight: DRAWER.h,
+  wallFront: SIDE_FRONT_HEIGHT,
+  rounding: BOARD_ROUNDING.radius,
   glider: { h: GLIDER.h, radius: GLIDER.radius, x: GLIDER_X },
 };
 /** The monitor's border round the visible area, each side, as a share of the visible width (x) and height (y). */
@@ -4500,7 +4531,9 @@ interface NucPlace {
  * measured) and `h` thick. Seen from its front, the outer end's left corner
  * is nearly `square`, its right one `round` (its front faces the PC's back) (`corners`, drawn in `arcSteps`).
  * Its `plug` end goes `l` into the socket (as measured: 1.5 cm stand out); it
- * is as wide and as thick as the rest, but hollow like any USB plug: a metal
+ * is as wide and as thick as the rest, its edges `rounding` off alike (in
+ * `roundingSteps`, as the 3D view rounds the rest), so the two run into each
+ * other without a step, but hollow like any USB plug: a metal
  * `shell` round it, in one half of it the blue `tongue` with the contacts
  * (`h` thick, `in` from the shell's sides, `short` of its end) - the socket's
  * own tongue goes into the other half (the stick sits `off` the socket's
@@ -4525,6 +4558,7 @@ const TSE_STICK = {
   corners: { square: 0.05, round: 0.25 },
   arcSteps: 5,
   rounding: 0.04,
+  roundingSteps: 3,
   plug: { l: 0.9, shell: 0.03, off: 0.025, tongue: { h: 0.17, in: 0.03, short: 0.05 } },
   slot: { h: 0.32, fromEnd: 0.13, fromSquare: 0.1, fromRound: 0.19, square: 0.04, round: 0.13 },
   led: { w: 0.5, h: 0.2 },
@@ -4585,7 +4619,7 @@ function unevenRounded(
  */
 function tseStick(tools: NucTools, socket: { u: number; v: number }): BoxPart[] {
   const { half, box, plate, frame } = tools;
-  const { w, l, h, corners, arcSteps, rounding, plug, slot, led, print, front, back, side } = TSE_STICK;
+  const { w, l, h, corners, arcSteps, rounding, roundingSteps, plug, slot, led, print, front, back, side } = TSE_STICK;
   const { tongue } = plug;
   const spot = { u: socket.u, v: socket.v + plug.off };
   // what stands out of the socket: half as long and half as wide
@@ -4622,10 +4656,22 @@ function tseStick(tools: NucTools, socket: { u: number; v: number }): BoxPart[] 
       ],
       rounding,
     ),
-    // its end in the socket: a hollow metal shell as wide and as thick as the rest
-    plate("-tse-plug", "stainless", "w", { w: half.w - plug.l / 2 }, plug.l, frame("u", "v", w, h, spot), [
-      frame("u", "v", w - 2 * plug.shell, h - 2 * plug.shell, spot, true),
-    ]),
+    // its end in the socket: a hollow metal shell as wide and as thick as the rest, its edges rounded alike (it
+    // reaches over the rest by the rounding, which draws in the rest's end: no groove between the two)
+    plate(
+      "-tse-plug",
+      "stainless",
+      "w",
+      { w: half.w + (rounding - plug.l) / 2 },
+      plug.l + rounding,
+      unevenRounded(
+        { a: spot.u - across, b: spot.v - h / 2 },
+        { a: spot.u + across, b: spot.v + h / 2 },
+        [rounding, rounding, rounding, rounding],
+        roundingSteps,
+      ).map((p) => ({ u: p.a, v: p.b })),
+      [frame("u", "v", w - 2 * plug.shell, h - 2 * plug.shell, spot, true)],
+    ),
     // (its blue tongue in the half away from the socket's tongue: under the stick's front)
     box(
       "-tse-tongue",

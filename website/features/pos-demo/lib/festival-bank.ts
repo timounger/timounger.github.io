@@ -12,6 +12,7 @@
  * @module
  */
 import type { BoxMaterial, BoxPart } from "./box-model";
+import { bankFlag } from "./festival-bank-flag";
 import { followed, meets, onWall, slab, solid, windowIn, type Reach, type Wall } from "./festival-houses";
 import { block, ellipsoid, FESTIVAL_GROUNDS_SPOTS, outsideTree, post } from "./festival-scene";
 import type { Placement, TurnedParts } from "./festival-scene";
@@ -144,6 +145,11 @@ const PARAPETS: readonly [Spot, Spot][] = [
     { x: 96, z: -60 },
     { x: -560, z: -60 },
   ],
+  // (the step between the two)
+  [
+    { x: -560, z: 1374 },
+    { x: -560, z: 1256 },
+  ],
   [
     { x: -566, z: 1250 },
     { x: -1406, z: 1250 },
@@ -159,6 +165,11 @@ const PARAPETS: readonly [Spot, Spot][] = [
   [
     { x: -1980, z: -309 },
     { x: -1980, z: -170 },
+  ],
+  // (past the wall's end)
+  [
+    { x: -1974, z: -176 },
+    { x: -1820, z: -176 },
   ],
 ];
 const PARAPET_T = 12;
@@ -339,21 +350,6 @@ const SIGN = {
   ],
 };
 
-/** The flag: a blue banner on its pole, white and orange at its foot. */
-const FLAG = {
-  x: -418,
-  z: 2330,
-  r: 5,
-  h: 820,
-  w: 105,
-  t: 1.5,
-  strips: [
-    { look: "tagBlue" as BoxMaterial, up: { from: 500, to: 800 } },
-    { look: "sumupWhite" as BoxMaterial, up: { from: 430, to: 500 } },
-    { look: "stationOrange" as BoxMaterial, up: { from: 410, to: 430 } },
-  ],
-};
-
 /** The hedges left of the steps: each along a line, on a low concrete wall. */
 const HEDGES: readonly { ends: [Spot, Spot]; wall: number; h: number; t: number }[] = [
   {
@@ -442,11 +438,11 @@ const BAY = { every: 245, w: 10 };
 const BED = {
   from: 400,
   to: 1440,
-  back: 2440,
+  back: 2385,
   in: 25,
   h: 4,
   trees: [{ x: 540 }, { x: 860 }, { x: 1180 }],
-  z: 2545,
+  z: 2480,
   trunk: { r: 4, h: 170 },
   crown: { r: 62, h: 400 },
   stake: { r: 3, h: 190, off: 32 },
@@ -535,7 +531,7 @@ function building(): BoxPart[] {
       return Array.from({ length: SOLAR_PANELS.count }, (_, k) =>
         onWall(
           name(`solar-${row + 1}-${k + 1}`),
-          "charcoal",
+          "printSolar",
           { axis: "z", at, way: 1 },
           { from: from + k * w, to: from + (k + 1) * w - SOLAR_PANELS.gap },
           up,
@@ -722,13 +718,7 @@ function forecourt(): BoxPart[] {
         to: 1,
       }),
     ),
-    post(name("flag-pole"), "stainless", FLAG, GROUND, GROUND + FLAG.h, FLAG.r),
-    ...FLAG.strips.map(({ look, up }, k) =>
-      solid(name(`flag-${k + 1}`), look, { from: FLAG.x + FLAG.r, to: FLAG.x + FLAG.r + FLAG.w }, up, {
-        from: FLAG.z,
-        to: FLAG.z + FLAG.t,
-      }),
-    ),
+    ...bankFlag(name),
     ...HEDGES.flatMap(({ ends, wall: low, h, t }, k) => [
       beam(name(`hedge-wall-${k + 1}`), "concrete", ends, GROUND, low, t),
       beam(name(`hedge-${k + 1}`), "hedge", ends, GROUND + low, h, t),

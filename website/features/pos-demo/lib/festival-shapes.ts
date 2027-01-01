@@ -122,6 +122,26 @@ export function picture(
 }
 
 /**
+ * Which part of a picture with several signs on it one of them is.
+ *
+ * @param size - how big the picture is (pixels)
+ * @param size.w - across
+ * @param size.h - down
+ * @param sign - the sign's place on it
+ * @param sign.x - its left edge
+ * @param sign.y - its upper edge
+ * @param sign.w - how wide it is
+ * @param sign.h - how high it is
+ * @returns the part shown
+ */
+export function sheetClip(
+  size: { w: number; h: number },
+  { x, y, w, h }: { x: number; y: number; w: number; h: number },
+): PictureClip {
+  return { left: x / size.w, right: (x + w) / size.w, bottom: 1 - (y + h) / size.h, top: 1 - y / size.h };
+}
+
+/**
  * The face of a manhole cover, lying flat.
  *
  * @param name - its name

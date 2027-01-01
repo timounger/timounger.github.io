@@ -178,7 +178,7 @@ describe("petrol station across the street", () => {
     };
     const off = (p: { x: number; z: number }): number => p.z - streetAt(p.x) - STREET_WIDTH;
     expect(part("outside-petrol-path", STRAIGHT).material).toBe("walkTarmac");
-    for (const p of flat("path")) expect([150, 285].some((by) => Math.abs(off(p) - by) < 0.01)).toBe(true);
+    for (const p of flat("path")) expect([150, 345].some((by) => Math.abs(off(p) - by) < 0.01)).toBe(true);
     // (the path runs on along the street to the ground's edge)
     const path = partBounds(part("outside-petrol-path", STRAIGHT));
     expect(path.min.x).toBeCloseTo(1230, 5);
@@ -205,7 +205,7 @@ describe("petrol station across the street", () => {
     expect(far.max.x).toBeCloseTo(60, 5);
     expect(far.min.x).toBeCloseTo(FESTIVAL_GROUND.min.x, 5);
     // across the way only a band as narrow as the path, in its line
-    for (const p of flat("path-crossing")) expect([150, 285].some((by) => Math.abs(off(p) - by) < 0.01)).toBe(true);
+    for (const p of flat("path-crossing")) expect([150, 345].some((by) => Math.abs(off(p) - by) < 0.01)).toBe(true);
     const bays = partBounds(part("outside-petrol-bays", STRAIGHT));
     expect(part("outside-petrol-bays", STRAIGHT).material).toBe("gravel");
     expect(bays.min.z).toBeGreaterThan(court.min.z);
@@ -238,8 +238,9 @@ describe("petrol station across the street", () => {
       expect(pump.min.y).toBeCloseTo(island.max.y, 5);
       expect(pump.max.y - pump.min.y).toBeGreaterThan(150);
       expect(pump.max.y).toBeLessThan(canopy.min.y - 100);
+      expect(overlap(pump, outside("outside-petrol-pay-"))).toBe(false);
       // each pump, the same from both sides: the tall hose tower, in each face a dark recess with four
-      // nozzles and their hanging hoses; beside it the low white cabinet with the display on it
+      // nozzles and their hanging hoses; beside it the low white cabinet, over that the display
       const tower = partBounds(part(`outside-petrol-pump-${i}-tower`, STRAIGHT));
       const cabinet = partBounds(part(`outside-petrol-pump-${i}-cabinet`, STRAIGHT));
       const display = partBounds(part(`outside-petrol-pump-${i}-display`, STRAIGHT));
@@ -258,13 +259,9 @@ describe("petrol station across the street", () => {
         expect(nozzles.length).toBe(4);
         for (const [k, nozzle] of nozzles.map(partBounds).entries()) {
           const hose = partBounds(part(`outside-petrol-pump-${i}-hose-${side}-${k + 1}`, STRAIGHT));
-          const tag = part(`outside-petrol-pump-${i}-nozzle-tag-${side}-${k + 1}`, STRAIGHT);
           expect(nozzle.min.x).toBeGreaterThan(recess.min.x);
           expect(nozzle.max.x).toBeLessThan(recess.max.x);
           expect(nozzle.max.y).toBeLessThan(recess.max.y);
-          expect(partBounds(tag).min.y).toBeCloseTo(nozzle.max.y, 5);
-          expect(["tagGreen", "tagBlue"]).toContain(tag.material);
-          expect(hose.max.y).toBeCloseTo(nozzle.min.y, 5);
           expect(hose.min.y).toBeGreaterThan(island.max.y);
           expect(hose.max.y - hose.min.y).toBeGreaterThan(100);
         }
@@ -372,7 +369,7 @@ describe("petrol station across the street", () => {
     // before the car wash an entrance: tarmac over the verge and on to the forecourt, the path on across it
     for (const [piece, from, to] of [
       ["entrance-verge", 0, 150],
-      ["entrance-apron", 285, 700],
+      ["entrance-apron", 345, 700],
     ] as [string, number, number][]) {
       for (const p of flat(piece)) {
         expect(off(p)).toBeGreaterThan(from - 0.01);
@@ -597,7 +594,7 @@ describe("refrigerated trailer before the tent", () => {
 });
 
 describe("sunken football pitch beyond the toilet trailer", () => {
-  it("lies lower than the meadow behind the tent, a little aslant, slopes down to it, a goal at each of two sides", () => {
+  it("lies lower than the meadow behind the tent, a little aslant, slopes down to it, one goal at its side towards the tent", () => {
     const { parts, at } = FESTIVAL_PITCH;
     const turn = at.turn ?? 0;
     // a little aslant to the tent, about 5 degrees, the middle of its goal line where it was measured
@@ -671,14 +668,8 @@ describe("sunken football pitch beyond the toilet trailer", () => {
     expect(back.min.z).toBeGreaterThan(100);
     expect(back.max.z).toBeLessThan(floor.max.z);
     expect(back.min.y).toBeCloseTo(floor.max.y, 5);
-    // and a second one at its left side, its posts where they were measured
-    const second = [1, 2].map((k) => centre(partBounds(part(`outside-pitch-second-goal-post-${k}`, parts))));
-    const stand = second.map((p) => placed(p.x, p.z));
-    for (const [k, p] of [
-      { x: -3367, z: -5565 },
-      { x: -3160, z: -4889 },
-    ].entries())
-      expect(Math.hypot(stand[k].x - p.x, stand[k].z - p.z)).toBeLessThan(120);
+    // the only one
+    expect(parts.filter((p) => p.name.includes("crossbar"))).toHaveLength(1);
   });
 });
 
@@ -708,10 +699,11 @@ describe("beer trailer behind the site trailer", () => {
     expect(tent.min.x - nearSide.x).toBeGreaterThan(250);
     expect(tent.min.x - nearSide.x).toBeLessThan(290);
     expect(body.max.z - body.min.z).toBeCloseTo(560, 5);
-    // the brewery's print on the side towards the tent and on the rear doors, a grey roof in a white rim
-    const side = part("outside-beer-trailer-print-side", STRAIGHT);
-    expect(side.material).toBe("printBeerSide");
-    expect(partBounds(side).min.x).toBeCloseTo(body.max.x, 5);
+    // the brewery's print on both sides and on the rear doors, a grey roof in a white rim
+    const [left, right] = ["left", "right"].map((s) => part(`outside-beer-trailer-print-side-${s}`, STRAIGHT));
+    expect([left.material, right.material]).toEqual(["printBeerSide", "printBeerSide"]);
+    expect(partBounds(left).max.x).toBeCloseTo(body.min.x, 5);
+    expect(partBounds(right).min.x).toBeCloseTo(body.max.x, 5);
     const rear = part("outside-beer-trailer-print-rear", STRAIGHT);
     expect(rear.material).toBe("printBeerRear");
     expect(partBounds(rear).min.z).toBeCloseTo(body.max.z, 5);
@@ -760,7 +752,7 @@ describe("smaller trailer and what stands round the trailers behind the tent", (
   const wall = bounds("outside-gravel-side-1").max.x;
   const ground = bounds("outside-grass").max.y;
 
-  it("has the smaller white trailer beyond the beer trailer, close to the wall, its red print away from the tent", () => {
+  it("has the smaller white trailer beyond the beer trailer, close to the wall, the same print on both its sides", () => {
     const body = bounds("outside-small-trailer-body");
     const beer = bounds("outside-beer-trailer-body");
     expect(body.max.z).toBeLessThan(beer.min.z - 100);
@@ -768,7 +760,9 @@ describe("smaller trailer and what stands round the trailers behind the tent", (
     expect(body.max.x).toBeGreaterThan(beer.max.x);
     expect(body.max.z - body.min.z).toBeCloseTo(355, 5);
     expect(body.max.y).toBeLessThan(beer.max.y);
-    expect(bounds("outside-small-trailer-print").max.x).toBeCloseTo(body.min.x, 5);
+    // the same print on both its sides
+    expect(bounds("outside-small-trailer-print-left").max.x).toBeCloseTo(body.min.x, 5);
+    expect(bounds("outside-small-trailer-print-right").min.x).toBeCloseTo(body.max.x, 5);
     expect(bounds("outside-small-trailer-unit").max.z).toBeCloseTo(body.min.z, 5);
     expect(bounds("outside-small-trailer-wheel-left").min.y).toBeCloseTo(ground, 5);
     // (clear of the beer trailer's drawbar)
@@ -1368,15 +1362,17 @@ describe("festival scene", () => {
     const farPavement = partBounds(part("outside-pavement-far", FESTIVAL_OUTSIDE_PARTS));
     const pavement = partBounds(part("outside-pavement-1", FESTIVAL_OUTSIDE_PARTS));
     for (const off of offKerb("outside-bridge-deck"))
-      expect(near(off, [-130, STREET_WIDTH + 195]), `${off}`).toBe(true);
-    // (it widens past the bridge, still at the kerb up to the crossing)
+      expect(near(off, [-160, STREET_WIDTH + 160]), `${off}`).toBe(true);
+    // (before the bridge it is as wide as the one across the street; it widens past the bridge, still at the kerb up to the crossing)
     for (const { x, z } of outlineOf("outside-pavement-1")) {
       const off = z - streetAt(x);
-      if (x < -1000) expect(near(off, [-130, -12]), `${off}`).toBe(true);
+      if (x < -1000) expect(near(off, [x < -2300 ? -195 : -160, -12]), `${off}`).toBe(true);
       else expect(near(off, [-12]) || off <= -130, `${off}`).toBe(true);
     }
-    for (const off of offKerb("outside-pavement-far"))
-      expect(near(off, [STREET_WIDTH + 12, STREET_WIDTH + 195]), `${off}`).toBe(true);
+    for (const { x, z } of outlineOf("outside-pavement-far")) {
+      const wide = x > -2300 && x < -900 ? 160 : 195;
+      expect(near(z - streetAt(x), [STREET_WIDTH + 12, STREET_WIDTH + wide]), `${x}`).toBe(true);
+    }
     expect(farPavement.max.x).toBeGreaterThan(deck.max.x);
     expect(farPavement.max.y).toBeCloseTo(pavement.max.y, 5);
     // no tree stands on the street or its pavements
@@ -1392,16 +1388,18 @@ describe("festival scene", () => {
       expect(off < -230 || off > STREET_WIDTH + 295).toBe(true);
     }
     const measured = [
-      { from: { x: -2190, z: 1590 }, to: { x: -985, z: 1395 } },
-      { from: { x: -2080, z: 2400 }, to: { x: -840, z: 2200 } },
+      { from: -2190, to: -985, off: -146 },
+      { from: -2080, to: -840, off: STREET_WIDTH + 146 },
     ];
     for (const k of [1, 2]) {
       const railing = outside(`outside-bridge-railing-${k}-`);
       const rail = part(`outside-bridge-railing-${k}-top`, FESTIVAL_OUTSIDE_PARTS);
       if (rail.kind !== "tube") throw new Error("the rail is no tube");
-      // aslant over the trench, along the pavement, from where to where it was measured
-      expect(rail.points[0]).toMatchObject(measured[k - 1].from);
-      expect(rail.points[1]).toMatchObject(measured[k - 1].to);
+      // aslant over the trench, from where to where it was measured, at the very edge of the bridge: on both
+      // sides as far from the street
+      const { from, to, off } = measured[k - 1];
+      expect(rail.points.map(({ x }) => x)).toEqual([from, to]);
+      for (const { x, z } of rail.points) expect(z - streetAt(x)).toBeCloseTo(off, 5);
       // (both stand on the pavements' paving)
       const stands = pavement.max.y;
       expect(railing.min.y).toBeCloseTo(stands, 5);

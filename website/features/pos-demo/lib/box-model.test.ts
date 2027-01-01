@@ -813,6 +813,11 @@ describe("BOX_PARTS", () => {
     expect(FRONT_VIEW.monitorWidth).toBeCloseTo(cuboid("monitor").size.w, 5);
     expect(FRONT_VIEW.panelWidth).toBeCloseTo(cuboid("screen").size.w, 5);
     expect(FRONT_VIEW.drawerHeight).toBeCloseTo(extent("drawer-front").h, 1);
+    // the side wall's front edge stands upright from its foot up to where it bends back
+    const wall = profile("side-left");
+    const front = Math.max(...wall.outline.map((p) => p.z));
+    const upright = wall.outline.filter((p) => p.z === front).map((p) => p.y);
+    expect(Math.max(...upright) - Math.min(...upright)).toBeCloseTo(FRONT_VIEW.wallFront, 5);
     const gliders = BOX_PARTS.filter((p) => p.name.startsWith("glider-")).map(partBounds);
     for (const g of gliders) {
       expect(g.max.y - g.min.y).toBeCloseTo(FRONT_VIEW.glider.h, 5);

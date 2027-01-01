@@ -15,10 +15,11 @@ import { homeRiseAt } from "./festival-home-ground";
 import { FESTIVAL_MEADOW_PATH } from "./festival-neighbours";
 import { FESTIVAL_GROUND, FESTIVAL_GROUNDS_SPOTS, FESTIVAL_OUTSIDE_PARTS, type TurnedParts } from "./festival-scene";
 import { FESTIVAL_SURROUNDINGS_PARTS } from "./festival-surroundings";
+import { lineAt, PARK_WALK, streetAt } from "./festival-survey";
 import { placed, turnedBounds } from "./festival-turned";
 import { FESTIVAL_VEHICLES } from "./festival-vehicles";
 
-const { ground, paved, bank } = FESTIVAL_GROUNDS_SPOTS;
+const { ground, paved, bank, street } = FESTIVAL_GROUNDS_SPOTS;
 
 /**
  * The small things whose names match.
@@ -90,24 +91,44 @@ describe("the small things round the tent", () => {
     }
   });
 
-  it("has lamps, a column and a board standing on the ground before the home", () => {
+  it("has lamps and a board standing on the ground before the home", () => {
     const poles = parts(/^outside-home-lamp-\d-pole$/).map(partBounds);
     expect(poles).toHaveLength(4);
     for (const b of poles)
       expect(b.min.y - ground).toBeCloseTo(homeRiseAt((b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2, bank), 5);
-    const column = modelBounds(parts(/^outside-charging-column/));
-    expect(column.max.y - column.min.y).toBeCloseTo(190, 5);
     const board = parts(/^outside-board-side-/);
     expect(board).toHaveLength(3);
     expect(modelBounds(board).max.x).toBeLessThan(FESTIVAL_GROUND.max.x);
   });
 
   it("has the covers and slabs flush with the tarmac", () => {
+    expect(parts(/^outside-cover-/)).toHaveLength(2 * (8 + 4));
     const flush = parts(/^outside-(cover|corner-slabs)-/).map(partBounds);
-    expect(flush).toHaveLength(2 * (8 + 4) + 2);
     for (const b of flush) {
       expect(b.max.y).toBeGreaterThan(paved);
       expect(b.max.y - paved).toBeLessThan(0.5);
+    }
+  });
+
+  it("has ribbed plates for the blind across the pavement either side of the way in, the ribs along it", () => {
+    for (const side of [1, 2]) {
+      const rows = parts(new RegExp(`^outside-corner-slabs-${side}-`));
+      expect(rows.length).toBeGreaterThan(4);
+      for (const [k, row] of rows.entries()) {
+        expect(row.material).toBe("guideRibs");
+        const [low, , , high] = row.kind === "quad" ? row.points : [];
+        // (the picture's ribs run from its lower edge to its upper one)
+        expect(high.z).toBeCloseTo(low.z, 5);
+        expect(high.x - low.x).toBeCloseTo(90, 5);
+        // (never over the edge of the pavement into the grass)
+        const outer =
+          side === 1 ? (x: number) => streetAt(x) - street.verge : (x: number) => lineAt(PARK_WALK.outer, x);
+        for (const p of row.kind === "quad" ? row.points : []) {
+          expect(p.z).toBeLessThan(outer(p.x) - 10);
+          expect(p.z).toBeGreaterThan(street.inner(p.x) + 10);
+        }
+        if (k > 0) expect(partBounds(row).min.z).toBeCloseTo(partBounds(rows[k - 1]).max.z, 5);
+      }
     }
   });
 });
@@ -193,5 +214,25 @@ describe("the vehicles round the tent", () => {
         FESTIVAL_VEHICLES[i].parts[0].name,
       ).toEqual([]);
     });
+  });
+
+  it("has the same sign on each side of the three-sided board, all of it", () => {
+    const ads = parts(/^outside-board-ad-/);
+    const sides = modelBounds(parts(/^outside-board-side-/));
+    expect(ads).toHaveLength(3);
+    for (const ad of ads) {
+      expect(ad.material).toBe("printBoardAd");
+      expect(ad.kind === "quad" ? ad.clip : null).toBeUndefined();
+    }
+    for (const ad of ads.map(partBounds)) {
+      expect(ad.max.y).toBeLessThan(sides.max.y);
+      expect(ad.min.y).toBeGreaterThan(sides.min.y);
+    }
+    // the printed picture is as wide for its height as the board
+    const [first] = ads.map(partBounds);
+    const wide = Math.hypot(first.max.x - first.min.x, first.max.z - first.min.z);
+    const ratio = wide / (first.max.y - first.min.y) / (1280 / 656);
+    expect(ratio).toBeGreaterThan(0.85);
+    expect(ratio).toBeLessThan(1.15);
   });
 });

@@ -1,13 +1,12 @@
 /**
  * Unit tests for the small things added round the festival tent: the drinking
  * fountain, the stairs' handrails, the yard before the kitchen end, the
- * benches and drains, the bushes and stakes, the goals' nets.
+ * drains, the bushes and stakes, the goal's net.
  *
  * @module
  */
 import { describe, expect, it } from "vitest";
 import { modelBounds, partBounds, type Bounds, type BoxPart } from "./box-model";
-import { FESTIVAL_SPARE_BARRIER } from "./festival-barriers";
 import { carBounds, FESTIVAL_CARS } from "./festival-cars";
 import { FESTIVAL_DETAIL_PARTS, STREET_DRAIN } from "./festival-details";
 import { FESTIVAL_FAIR_PARTS } from "./festival-fair";
@@ -143,10 +142,7 @@ describe("the small things found in the photos", () => {
     }
   });
 
-  it("hangs a net in both goals and puts a barrier aside", () => {
-    expect(parts(/-net-/, FESTIVAL_PITCH.parts)).toHaveLength(2 * 4);
-    const barrier = turnedBounds(FESTIVAL_SPARE_BARRIER);
-    expect(Math.min(...barrier.map((b) => b.min.y))).toBeCloseTo(ground, 5);
-    expect(FESTIVAL_CARS.filter((car) => barrier.some((b) => overlap(b, carBounds(car))))).toEqual([]);
+  it("hangs a net in the goal", () => {
+    expect(parts(/-net-/, FESTIVAL_PITCH.parts)).toHaveLength(4);
   });
 });

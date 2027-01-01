@@ -6,9 +6,10 @@
  * @module
  */
 import * as THREE from "three";
-import { FENCE_PRINTS, FENCE_SHEET, type FencePrint } from "../lib/festival-fences";
+import { FENCE_PRINTS, FENCE_SHEET, PRINT_SIZE as CELL, type FencePrint } from "../lib/festival-fences";
+import { ADAMCZYK_BANNER, WERNAU_BANNER } from "./banner-art";
 import { MUSIC_CLUB_LOGO, MUSIC_CLUB_LOGO_SIZE } from "./music-club-logo";
-import { disc, painted } from "./painted-texture";
+import { painted } from "./painted-texture";
 import { AMREIN_LOGO, EVENTS_LOGO, KUEBERT_LOGO, LUTZ_LOGO, LUTZ_TRADES_LOGO } from "./sponsor-logos";
 import { drawLogo, type PlacedLogo, type TracedLogo } from "./traced-logo";
 
@@ -22,11 +23,8 @@ export interface FencePrints {
   ballWire: THREE.CanvasTexture;
 }
 
-/** One print's place on the picture (in the units the prints are laid out in). */
-const CELL = { width: 512, height: 280 };
-
-/** So many canvas pixels for each of these units: small writing stays readable from close by. */
-const SHARPNESS = 1.5;
+/** So many canvas pixels for each unit the prints are laid out in (`CELL`): small writing stays readable from close by. */
+const SHARPNESS = 2;
 
 /** Writing on a print: what, its middle, how wide at most, its font and color. */
 interface Line {
@@ -58,30 +56,32 @@ interface Area {
   color: string;
 }
 
-/** A dot on a print (canvas pixels). */
-interface Dot {
-  /** Its middle across. */
+/** One of the website's pictures on a print (canvas pixels). */
+interface Photo {
+  /** The picture. */
+  src: string;
+  /** Its left edge. */
   x: number;
-  /** Its middle down. */
+  /** Its upper edge. */
   y: number;
-  /** Its radius. */
-  r: number;
-  /** Its color. */
-  color: string;
+  /** How wide. */
+  w: number;
+  /** How high. */
+  h: number;
 }
 
-/** What a print shows: its ground, on it areas, dots, writing and logos. */
+/** What a print shows: its ground, on it areas, logos, writing and, as soon as they are loaded, photos. */
 interface Print {
   /** The ground's color. */
   ground: string;
   /** The areas on it. */
   areas?: Area[];
-  /** The dots on it. */
-  dots?: Dot[];
   /** The writing on it. */
   lines?: Line[];
   /** The logos on it. */
   logos?: PlacedLogo[];
+  /** The photos on it. */
+  photos?: Photo[];
 }
 
 /** The club's green logo the other way round: white, for its green ground. */
@@ -90,29 +90,40 @@ const WHITE_CLUB_LOGO: TracedLogo = {
   layers: [{ color: "#ffffff", path: MUSIC_CLUB_LOGO }],
 };
 
+/** Where the writing in the club's logo is: right of this, its first line above the `middle`, its second above the `foot`. */
+const CLUB_NAME = { x: 200, middle: 103, foot: 175 };
+
+/**
+ * Some of the white logo's shapes.
+ *
+ * @param wanted - whether a shape beginning at a place (x, y) is among them
+ * @returns these, as a logo as big as the whole
+ */
+function clubPiece(wanted: (x: number, y: number) => boolean): TracedLogo {
+  const shapes = MUSIC_CLUB_LOGO.match(/M[^M]*/g) ?? [];
+  const path = shapes
+    .filter((shape) => {
+      const [x, y] = shape.slice(1).split(" ").map(parseFloat);
+      return wanted(x, y);
+    })
+    .join("");
+  return { ...WHITE_CLUB_LOGO, layers: [{ color: "#ffffff", path }] };
+}
+
+/** The font of the smallest writing. */
+const SMALL_PRINT = "bold 15px Arial, sans-serif";
+
 /** The prints, as in the photos. */
 const PRINTS: Record<FencePrint, Print> = {
-  kkl: {
-    ground: "#2f6fc0",
-    areas: [{ x: 0, y: 200, w: 512, h: 80, color: "#dfe9f5" }],
-    dots: [
-      { x: 90, y: 110, r: 44, color: "#ffffff" },
-      { x: 90, y: 110, r: 26, color: "#2f6fc0" },
-    ],
-    lines: [{ text: "KKL", x: 300, y: 112, room: 300, font: "bold 130px Arial, sans-serif", color: "#ffffff" }],
-  },
   maultaschenfest: {
-    ground: "#c9cf2c",
-    areas: [{ x: 190, y: 212, w: 300, h: 34, color: "#26261c" }],
-    dots: [
-      { x: 85, y: 85, r: 52, color: "#2c2a35" },
-      { x: 70, y: 225, r: 48, color: "#b98a3c" },
-      { x: 135, y: 245, r: 38, color: "#d3a956" },
-    ],
+    ground: "#efefec",
+    logos: [{ logo: WERNAU_BANNER, x: 0, y: -1, w: 512 }],
     lines: [
-      { text: "WERNAUER", x: 340, y: 60, room: 300, font: "bold 50px Arial, sans-serif", color: "#26261c" },
-      { text: "MAULTASCHENFEST", x: 325, y: 120, room: 350, font: "bold 50px Arial, sans-serif", color: "#26261c" },
+      { text: "BAUR", x: 37, y: 27, room: 40, font: "italic 18px Georgia, serif", color: "#b3242b" },
+      { text: "Metzgerei & Service", x: 48, y: 35.5, room: 36, font: "italic 5px Arial, sans-serif", color: "#25262c" },
+      { text: "Die Stadt am Neckar", x: 137, y: 256, room: 32, font: "4px Georgia, serif", color: "#25262c" },
     ],
+    photos: [{ src: "/img/maultaschen.webp", x: 0, y: 144, w: 171.8, h: 105.8 }],
   },
   // (its address and telephone cannot be read in the photos: only thin lines)
   kuebert: {
@@ -133,15 +144,15 @@ const PRINTS: Record<FencePrint, Print> = {
     ],
     logos: [{ logo: KUEBERT_LOGO, x: 71, y: 14, w: 370 }],
   },
+  // (his telephone number is not to be read: only hatching in its place)
   adamczyk: {
-    ground: "#eceeec",
-    areas: [
-      { x: 20, y: 24, w: 150, h: 70, color: "#5f7a58" },
-      { x: 20, y: 104, w: 110, h: 70, color: "#8b9298" },
-      { x: 140, y: 104, w: 110, h: 70, color: "#4f5a4a" },
-      { x: 20, y: 184, w: 150, h: 70, color: "#77856c" },
+    ground: "#ffffff",
+    logos: [{ logo: ADAMCZYK_BANNER, x: 6, y: 12, w: 500 }],
+    lines: [
+      { text: "www.Gartenbau-Adamczyk.de", x: 136, y: 211, room: 216, font: SMALL_PRINT, color: "#1c1a1b" },
+      { text: "Telefon", x: 326, y: 211, room: 56, font: SMALL_PRINT, color: "#1c1a1b" },
+      { text: "Ihr Meisterbetrieb in Hochdorf", x: 256, y: 238, room: 230, font: SMALL_PRINT, color: "#1c1a1b" },
     ],
-    lines: [{ text: "ADAMCZYK", x: 370, y: 62, room: 250, font: "bold 46px Arial, sans-serif", color: "#2f5a3c" }],
   },
   musikverein: {
     ground: "#1f774d",
@@ -191,14 +202,6 @@ const PRINTS: Record<FencePrint, Print> = {
     ground: "#26262b",
     logos: [{ logo: AMREIN_LOGO, x: 28, y: 17, w: 456 }],
   },
-  meadow: {
-    ground: "#3d2c26",
-    areas: [
-      { x: 0, y: 196, w: 512, h: 84, color: "#6f9a2c" },
-      { x: 190, y: 90, w: 180, h: 8, color: "#d9cfc4" },
-      { x: 210, y: 120, w: 140, h: 8, color: "#d9cfc4" },
-    ],
-  },
   clothes: {
     ground: "#f4f4f4",
     areas: [
@@ -214,6 +217,20 @@ const PRINTS: Record<FencePrint, Print> = {
     ground: "#6f7a86",
     areas: [{ x: 60, y: 70, w: 392, h: 140, color: "#b7413a" }],
     lines: [{ text: "GLAS", x: 256, y: 142, room: 360, font: "bold 110px Arial, sans-serif", color: "#f4f4f4" }],
+  },
+  // (the shield and both lines of the logo side by side, in the upper part: see `CLUB_STRIP`)
+  club: {
+    ground: "#1f774d",
+    logos: [
+      { logo: clubPiece((x) => x < CLUB_NAME.x), x: 0, y: -4, w: 310 },
+      { logo: clubPiece((x, y) => x > CLUB_NAME.x && y < CLUB_NAME.middle), x: -20, y: 20, w: 310 },
+      {
+        logo: clubPiece((x, y) => x > CLUB_NAME.x && y > CLUB_NAME.middle && y < CLUB_NAME.foot),
+        x: 192,
+        y: -8,
+        w: 310,
+      },
+    ],
   },
 };
 
@@ -247,14 +264,14 @@ const WIRE_ANISOTROPY = 8;
  * @param print - what it shows
  */
 function drawPrint(context: CanvasRenderingContext2D, print: Print): void {
-  const { ground, areas = [], dots = [], lines = [], logos = [] } = print;
+  const { ground, areas = [], lines = [], logos = [] } = print;
   context.fillStyle = ground;
   context.fillRect(0, 0, CELL.width, CELL.height);
   areas.forEach(({ x, y, w, h, color }) => {
     context.fillStyle = color;
     context.fillRect(x, y, w, h);
   });
-  dots.forEach(({ x, y, r, color }) => disc(context, color, x, y, r));
+  logos.forEach((placed) => drawLogo(context, placed));
   context.textAlign = "center";
   context.textBaseline = "middle";
   lines.forEach(({ text, x, y, room, font, color }) => {
@@ -262,7 +279,6 @@ function drawPrint(context: CanvasRenderingContext2D, print: Print): void {
     context.fillStyle = color;
     context.fillText(text, x, y, room);
   });
-  logos.forEach((placed) => drawLogo(context, placed));
 }
 
 /**
@@ -273,10 +289,45 @@ function drawPrint(context: CanvasRenderingContext2D, print: Print): void {
 function drawSheet(context: CanvasRenderingContext2D): void {
   context.scale(SHARPNESS, SHARPNESS);
   FENCE_PRINTS.forEach((name, i) => {
+    const { x, y } = cellAt(i);
     context.save();
-    context.translate((i % FENCE_SHEET.columns) * CELL.width, Math.floor(i / FENCE_SHEET.columns) * CELL.height);
+    context.beginPath();
+    context.rect(x, y, CELL.width, CELL.height);
+    context.clip();
+    context.translate(x, y);
     drawPrint(context, PRINTS[name]);
     context.restore();
+  });
+}
+
+/**
+ * Where a print's place on the picture begins.
+ *
+ * @param i - which print
+ * @returns its upper left corner
+ */
+function cellAt(i: number): { x: number; y: number } {
+  return { x: (i % FENCE_SHEET.columns) * CELL.width, y: Math.floor(i / FENCE_SHEET.columns) * CELL.height };
+}
+
+/**
+ * Loads the prints' photos and draws each on its print.
+ *
+ * @param banners - the picture with all the prints
+ */
+function addPhotos(banners: THREE.CanvasTexture): void {
+  const context = (banners.image as HTMLCanvasElement).getContext("2d");
+  FENCE_PRINTS.forEach((name, i) => {
+    const cell = cellAt(i);
+    (PRINTS[name].photos ?? []).forEach(({ src, x, y, w, h }) => {
+      const image = new Image();
+      image.onload = () => {
+        // (the canvas is still scaled as `drawSheet` left it)
+        context?.drawImage(image, cell.x + x, cell.y + y, w, h);
+        banners.needsUpdate = true;
+      };
+      image.src = src;
+    });
   });
 }
 
@@ -306,12 +357,14 @@ function createWire(mesh: Mesh): THREE.CanvasTexture {
  * @returns their textures (to be disposed of by the caller)
  */
 export function createFencePrints(): FencePrints {
+  const banners = painted(
+    CELL.width * FENCE_SHEET.columns * SHARPNESS,
+    CELL.height * FENCE_SHEET.rows * SHARPNESS,
+    drawSheet,
+  );
+  addPhotos(banners);
   return {
-    banners: painted(
-      CELL.width * FENCE_SHEET.columns * SHARPNESS,
-      CELL.height * FENCE_SHEET.rows * SHARPNESS,
-      drawSheet,
-    ),
+    banners,
     wire: createWire(WIRES.site),
     ballWire: createWire(WIRES.ball),
   };

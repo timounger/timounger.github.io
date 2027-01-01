@@ -227,7 +227,7 @@ stehen in der [Datenschutzerklärung](https://timounger.github.io/datenschutz).
 ## Spritpreise im Festzelt (Tankerkönig)
 
 Die Preistafel der Tankstelle in der 3D-Ansicht zeigt die aktuellen Preise (Diesel, E10,
-Super). Der Browser des Besuchers fragt sie beim Einblenden des Festzelts bei
+Super). Super Plus liefert der Dienst nicht: Der Preis ist geschätzt (Super + 9 Cent). Der Browser des Besuchers fragt sie beim Einblenden des Festzelts bei
 [Tankerkönig](https://creativecommons.tankerkoenig.de) ab.
 
 **Einrichten (einmalig):**

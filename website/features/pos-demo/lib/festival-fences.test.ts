@@ -6,7 +6,14 @@
 import { describe, expect, it } from "vitest";
 import { modelBounds, partBounds, type Bounds, type BoxPart } from "./box-model";
 import { FESTIVAL_FAIR_PARTS } from "./festival-fair";
-import { FENCE_PRINTS, FENCE_SHEET, fenceClip, FESTIVAL_FENCE_PARTS, FESTIVAL_TENNIS } from "./festival-fences";
+import {
+  FENCE_PRINTS,
+  FENCE_SHEET,
+  fenceClip,
+  FESTIVAL_FENCE_PARTS,
+  FESTIVAL_TENNIS,
+  PRINT_SIZE,
+} from "./festival-fences";
 import {
   FESTIVAL_COOL_TRAILER,
   FESTIVAL_FENCE_SPOTS,
@@ -73,10 +80,19 @@ describe("the fences round the festival tent", () => {
       expect(a.x + ((b.x - a.x) * (z - a.z)) / (b.z - a.z) - charger.max.x).toBeGreaterThan(10);
   });
 
-  it("hangs the sponsors' banners along the street in the photos' order", () => {
+  it("hangs the sponsors' banners along the street in their order", () => {
     const banners = parts("fence-street-").filter((p) => p.name.endsWith("-banner"));
     const shown = banners.map((p) => (p.kind === "quad" ? p.clip : undefined));
-    const order = ["kkl", "maultaschenfest", "kuebert", "adamczyk", "musikverein", "lutz", "events", "amrein"] as const;
+    const order = [
+      "musikverein",
+      "maultaschenfest",
+      "kuebert",
+      "adamczyk",
+      "musikverein",
+      "lutz",
+      "events",
+      "amrein",
+    ] as const;
     expect(shown).toEqual(order.map(fenceClip));
     const lefts = banners.map((p) => partBounds(p).min.x);
     expect([...lefts].sort((a, b) => a - b)).toEqual(lefts);
@@ -118,7 +134,7 @@ describe("the fences round the festival tent", () => {
   });
 
   it("stands on cast concrete blocks, the panels' uprights in the holes of the middle pair", () => {
-    const tops = FESTIVAL_FENCE_PARTS.filter((p) => /^outside-fence-(street|yard|pitch|goal)-foot-\d+$/.test(p.name));
+    const tops = FESTIVAL_FENCE_PARTS.filter((p) => /^outside-fence-(street|yard|pitch)-foot-\d+$/.test(p.name));
     expect(tops.length).toBeGreaterThan(20);
     for (const top of tops) {
       const block = FESTIVAL_FENCE_PARTS.filter((p) => p.name.startsWith(top.name.replace("-foot-", "-base-") + "-"));
@@ -138,7 +154,7 @@ describe("the fences round the festival tent", () => {
   });
 
   it("has every upright of every panel standing in the middle of a hole, one in each, and no bar in the concrete", () => {
-    for (const name of ["street", "yard", "pitch", "goal"]) {
+    for (const name of ["street", "yard", "pitch"]) {
       const feet = parts(`fence-${name}-foot-`);
       const holes = feet.flatMap((foot) =>
         (foot.kind === "flat" ? (foot.holes ?? []) : []).map((hole) => ({
@@ -166,7 +182,7 @@ describe("the fences round the festival tent", () => {
 
   it("gives every print its own place on their picture", () => {
     expect(FENCE_PRINTS.length).toBeLessThanOrEqual(FENCE_SHEET.columns * FENCE_SHEET.rows);
-    expect(fenceClip("kkl")).toEqual({ left: 0, right: 1 / 4, bottom: 1 - 1 / 3, top: 1 });
+    expect(fenceClip(FENCE_PRINTS[0])).toEqual({ left: 0, right: 1 / 4, bottom: 1 - 1 / 3, top: 1 });
     expect(new Set(FENCE_PRINTS.map((print) => JSON.stringify(fenceClip(print)))).size).toBe(FENCE_PRINTS.length);
   });
 
@@ -183,7 +199,40 @@ describe("the fences round the festival tent", () => {
     expect(modelBounds(parts("container-grey-")).max.x).toBeLessThan(wall);
   });
 
-  it("leads the bare fence past the table tennis table to the stream's bank and back along it, and on behind the goal", () => {
+  it("does not stretch what is printed on the containers", () => {
+    const labels = parts("container-").filter((p) => p.name.endsWith("-label"));
+    expect(labels).toHaveLength(9);
+    for (const label of labels) {
+      const { min, max } = partBounds(label);
+      expect((max.x - min.x) / (max.y - min.y), label.name).toBeCloseTo(PRINT_SIZE.width / PRINT_SIZE.height, 5);
+    }
+  });
+
+  it("hangs a banner on every panel behind the stage", () => {
+    const shown = parts("fence-yard-")
+      .filter((p) => p.name.endsWith("-banner"))
+      .map((p) => (p.kind === "quad" ? p.clip : undefined));
+    const order = ["musikverein", "musikverein", "amrein", "lutz", "kuebert", "musikverein", "musikverein"] as const;
+    expect(shown).toEqual(order.map(fenceClip));
+  });
+
+  it("closes the yard behind the stage from the tent's corner to the toilet trailer, touching neither", () => {
+    const feet = parts("fence-yard-foot-");
+    const near = modelBounds(feet.filter((p) => p.name.startsWith("outside-fence-yard-foot-1")));
+    const far = modelBounds(feet.filter((p) => p.name.startsWith("outside-fence-yard-foot-8")));
+    const trailer = modelBounds(
+      FESTIVAL_OUTSIDE_PARTS.filter((p) => p.name.startsWith("outside-toilet-trailer-door-2")),
+    );
+    const body = modelBounds(FESTIVAL_OUTSIDE_PARTS.filter((p) => p.name === "outside-toilet-trailer-body"));
+    const post = modelBounds(FESTIVAL_PARTS.filter((p) => p.name === "tent-binder-8-post-right"));
+    expect(near.max.z).toBeLessThan(post.min.z);
+    expect(post.min.z - near.max.z).toBeLessThan(15);
+    expect(near.max.x).toBeGreaterThan(post.max.x);
+    expect(far.min.x).toBeGreaterThan(trailer.min.x);
+    expect(far.min.x - body.max.x).toBeLessThan(10);
+  });
+
+  it("leads the bare fence past the table tennis table to the stream's bank and back right along its edge", () => {
     const { world, half } = FESTIVAL_GROUNDS_SPOTS.stream;
     // how far a place is from the edge of the stream's trench (its bank falls off there)
     const [a, b] = [world(half, 0), world(half, -1000)];
@@ -196,21 +245,17 @@ describe("the fences round the festival tent", () => {
       });
     const on = feet("pitch");
     expect(on).toHaveLength(8);
-    // (the sixth is the corner: about a meter from the bank, the fence before it comes from far off)
-    expect(on[5]).toBeGreaterThan(0);
-    expect(on[5]).toBeLessThan(120);
+    // (the sixth is the corner, the fence before it comes from far off; a foot reaches 35 cm to either side)
     expect(on[0]).toBeGreaterThan(1000);
-    for (const at of on.slice(5)) expect(at).toBeLessThan(250);
-    const behind = feet("goal");
-    expect(behind).toHaveLength(4);
-    for (const at of behind) {
-      expect(at).toBeGreaterThan(20);
-      expect(at).toBeLessThan(250);
+    for (const at of on.slice(5)) {
+      expect(at).toBeGreaterThan(36);
+      expect(at).toBeLessThan(55);
     }
+    expect(parts("fence-goal-")).toHaveLength(0);
     // no tree stands in a fence
     const { at: frame, parts: river } = FESTIVAL_RIVER;
     const turn = frame.turn ?? 0;
-    const panels = [...parts("fence-pitch-foot-"), ...parts("fence-goal-foot-")].map(partBounds);
+    const panels = parts("fence-pitch-foot-").map(partBounds);
     for (const trunk of river.filter((p) => p.name.endsWith("-trunk"))) {
       const { x, z } = trunk.position;
       const place = {

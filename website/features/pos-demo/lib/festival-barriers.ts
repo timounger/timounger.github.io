@@ -325,9 +325,3 @@ export const FESTIVAL_BARRIERS: readonly TurnedParts[] = Array.from({ length: RO
     turn: 0,
   },
 }));
-
-/** The fifth of them, not needed: put aside on the gravel past the bend. */
-export const FESTIVAL_SPARE_BARRIER: TurnedParts = {
-  parts: barrier("outside-barrier-spare"),
-  at: { x: 4080, y: 0, z: -6740, turn: 1.25 },
-};

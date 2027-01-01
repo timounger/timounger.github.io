@@ -14,7 +14,6 @@ import { bar, beam, between, picture, type Spot } from "./festival-shapes";
 
 /** Everything printed for the fences, in the order it lies on their one picture (row by row from the top left). */
 export const FENCE_PRINTS = [
-  "kkl",
   "maultaschenfest",
   "kuebert",
   "adamczyk",
@@ -22,9 +21,9 @@ export const FENCE_PRINTS = [
   "lutz",
   "events",
   "amrein",
-  "meadow",
   "clothes",
   "glass",
+  "club",
 ] as const;
 
 /** One of the prints. */
@@ -32,6 +31,12 @@ export type FencePrint = (typeof FENCE_PRINTS)[number];
 
 /** How the prints lie on their picture: so many side by side, so many rows. */
 export const FENCE_SHEET = { columns: 4, rows: 3 };
+
+/** How big each print is laid out (in units of its own): every label on a container has these proportions. */
+export const PRINT_SIZE = { width: 512, height: 280 };
+
+/** How much of its place (from the top) the music club's strip for its trailer takes up. */
+export const CLUB_STRIP = 0.35;
 
 /** The heights and places everything goes by. */
 const { ground: GROUND, wall, stageEnd, pitch } = FESTIVAL_FENCE_SPOTS;
@@ -89,22 +94,22 @@ const STREET_FENCE: {
   to: 1262,
   panels: 6,
   back: { x: 1305, z: 520 },
-  prints: ["kkl", "maultaschenfest", "kuebert", "adamczyk", "musikverein", "lutz", "events", "amrein"],
+  prints: ["musikverein", "maultaschenfest", "kuebert", "adamczyk", "musikverein", "lutz", "events", "amrein"],
 };
 
-/** The fence round the yard behind the stage: likewise, from the tent's right corner to its left one. */
-const YARD_FENCE: { joints: Spot[]; prints: (FencePrint | undefined)[] } = {
+/** The fence round the yard behind the stage: likewise, its first foot right at the tent's right corner, its last one beside the toilet trailer. */
+const YARD_FENCE: { joints: Spot[]; prints: FencePrint[] } = {
   joints: [
-    { x: 1400, z: -3570 },
+    { x: 1330, z: -3556 },
     { x: 1290, z: -3890 },
     { x: 960, z: -3985 },
     { x: 600, z: -3990 },
     { x: 270, z: -3950 },
     { x: -90, z: -3820 },
     { x: -400, z: -3700 },
-    { x: -700, z: -3700 },
+    { x: -727, z: -3692 },
   ],
-  prints: ["musikverein", "musikverein", undefined, "lutz", "meadow", undefined, undefined],
+  prints: ["musikverein", "musikverein", "amrein", "lutz", "kuebert", "musikverein", "musikverein"],
 };
 
 /**
@@ -161,27 +166,18 @@ const BALL_FENCE = {
 /**
  * The bare construction fences at the stream, their joints as measured: `on`
  * from the ball fence's end past the table tennis table, then slanting to the
- * bank and back along it towards the tent; and, after a gap, along the bank
- * `behind` the football pitch's second goal.
+ * bank and back right along its edge towards the tent.
  */
-const BANK_FENCE: { on: Spot[]; behind: Spot[] } = {
-  on: [
-    { x: -1521, z: -4708 },
-    { x: -1869, z: -4672 },
-    { x: -2222, z: -4622 },
-    { x: -2553, z: -4540 },
-    { x: -2855, z: -4348 },
-    { x: -3150, z: -4190 },
-    { x: -2945, z: -3904 },
-    { x: -2782, z: -3614 },
-  ],
-  behind: [
-    { x: -3305, z: -4490 },
-    { x: -3432, z: -4820 },
-    { x: -3480, z: -5165 },
-    { x: -3565, z: -5515 },
-  ],
-};
+const BANK_FENCE: Spot[] = [
+  { x: -1521, z: -4708 },
+  { x: -1869, z: -4672 },
+  { x: -2222, z: -4622 },
+  { x: -2575, z: -4530 },
+  { x: -2880, z: -4335 },
+  { x: -3204, z: -4169 },
+  { x: -3081, z: -3852 },
+  { x: -2959, z: -3540 },
+];
 
 /**
  * The concrete table tennis table (cm): the paved spot it stands on (along the
@@ -223,7 +219,8 @@ const TABLE = {
  * from its end): the white ones for clothes and shoes in a row (their widths,
  * heights and the gap before each), then the dark blue ones for glass (`count`,
  * `every` so far; upright sides up to `side`, a round lid over them), each
- * with its label.
+ * with its label (`in` from the sides, its upper edge at `top` of the height; as
+ * high as its print is, so that nothing on it is stretched).
  */
 const CONTAINERS = {
   clothes: {
@@ -240,7 +237,7 @@ const CONTAINERS = {
     ],
   },
   glass: { from: 622, out: 846, count: 4, every: 121, w: 104, d: 120, side: 100, rise: 45, steps: 10 },
-  label: { proud: 0.5, in: 8, low: 0.35, high: 0.9 },
+  label: { proud: 0.5, in: 8, top: 0.9 },
 };
 
 /** The grey open container behind the tent (cm): its middle from the tent's left wall and stage end, its walls. */
@@ -263,6 +260,16 @@ export function fenceClip(print: FencePrint): PictureClip {
     bottom: 1 - (row + 1) / rows,
     top: 1 - row / rows,
   };
+}
+
+/**
+ * Which part of the prints' picture the music club's strip for its trailer is.
+ *
+ * @returns its place there: the upper part of its print's
+ */
+export function clubStripClip(): PictureClip {
+  const whole = fenceClip("club");
+  return { ...whole, bottom: whole.top - CLUB_STRIP * (whole.top - whole.bottom) };
 }
 
 /**
@@ -557,8 +564,7 @@ function ballFence(): BoxPart[] {
     ...Array.from({ length: fields }, (_, i) =>
       picture(`${name}-wire-${i + 1}`, "ballMesh", [at(from + i * l), at(from + (i + 1) * l)], GROUND + up, high - up),
     ),
-    ...siteFence("outside-fence-pitch", BANK_FENCE.on, []),
-    ...siteFence("outside-fence-goal", BANK_FENCE.behind, []),
+    ...siteFence("outside-fence-pitch", BANK_FENCE, []),
   ];
 }
 
@@ -627,8 +633,9 @@ export const FESTIVAL_TENNIS: TurnedParts = (() => {
  * @returns the label
  */
 function label(name: string, print: FencePrint, box: { x: number; w: number; front: number; h: number }): BoxPart {
-  const { proud, in: inside, low, high } = CONTAINERS.label;
+  const { proud, in: inside, top } = CONTAINERS.label;
   const half = box.w / 2 - inside;
+  const h = (2 * half * PRINT_SIZE.height) / PRINT_SIZE.width;
   const z = box.front + proud;
   return picture(
     `${name}-label`,
@@ -637,8 +644,8 @@ function label(name: string, print: FencePrint, box: { x: number; w: number; fro
       { x: box.x - half, z },
       { x: box.x + half, z },
     ],
-    GROUND + box.h * low,
-    box.h * (high - low),
+    GROUND + box.h * top - h,
+    h,
     fenceClip(print),
   );
 }

@@ -31,12 +31,12 @@ export interface GuideField {
 
 /**
  * One side of the crossing (the same on both): the `slabs` along the kerb,
- * `gap` between them; the ribbed plates at the end of the `strip` and in the
+ * `from` its stones' backs on, `gap` between them; the ribbed plates at the end of the `strip` and in the
  * `field` beside the pole, `deep`; the `pole`, along the kerb and behind it;
  * how high slabs and plates lie over the pavement.
  */
 const SIDE = {
-  slabs: { count: 4, l: 97, gap: 1, d: 24, h: 0.3 },
+  slabs: { count: 4, l: 97, gap: 1, from: 12, d: 24, h: 0.3 },
   strip: { from: 52, to: 142 },
   field: { from: 190, to: 370 },
   deep: 60,
@@ -46,7 +46,7 @@ const SIDE = {
 
 /** Where the slabs begin on either side (x), which way the pavement lies from the kerb (z), and how many plates long the strip is. */
 const PLACES = [
-  { x: -810, kerb: 0, way: -1, strip: 14 },
+  { x: -810, kerb: 0, way: -1, strip: 10 },
   { x: -734, kerb: STREET_WIDTH, way: 1, strip: 10 },
 ] as const;
 
@@ -96,11 +96,12 @@ export const GUIDE_SIDES: readonly GuideSide[] = PLACES.map(({ x, kerb, way, str
 export function guidePaving(paved: number): BoxPart[] {
   const { slabs, over } = SIDE;
   const picture = GUIDE_PLATE.s * GUIDE_PLATE.across;
+  const middle = (slabs.from + slabs.d) / 2;
   return GUIDE_SIDES.flatMap(({ at, way, fields }, i) => [
     ...Array.from({ length: slabs.count }, (_, k): BoxPart => {
       const from = k * (slabs.l + slabs.gap);
-      const ends: [Spot, Spot] = [at(from, slabs.d / 2), at(from + slabs.l, slabs.d / 2)];
-      return beam(`outside-guide-slab-${i + 1}-${k + 1}`, "guideSlab", ends, paved, slabs.h, slabs.d);
+      const ends: [Spot, Spot] = [at(from, middle), at(from + slabs.l, middle)];
+      return beam(`outside-guide-slab-${i + 1}-${k + 1}`, "guideSlab", ends, paved, slabs.h, slabs.d - slabs.from);
     }),
     ...fields.map(({ look, from, to, near, far }, k): BoxPart => {
       // the picture's lower edge always lies towards +z, so its light falls the way the sun does

@@ -4,7 +4,7 @@
  * four red folding gates side by side, the upper floor over three of them, the
  * planted flat roof, the low wing with the address towards the stream, the low
  * annex and the carport on the other side; before the gates the yard with its
- * bays marked by rows of stones, beside the wing the way back along the
+ * bays marked by rows of stones, behind their panes the hall, beside the wing the way back along the
  * stream. In its own frame: its origin is the block's front corner towards the
  * stream, x towards the stream, z back from the street. The block's back is
  * not to be seen in the photos.
@@ -12,7 +12,7 @@
  * @module
  */
 import type { BoxMaterial, BoxPart } from "./box-model";
-import { followed, into, onWall, slab, solid, windowIn, type Wall } from "./festival-houses";
+import { followed, into, onWall, slab, solid, windowIn, type Reach, type Wall } from "./festival-houses";
 import { block, ellipsoid, FESTIVAL_GROUND, FESTIVAL_GROUNDS_SPOTS, post } from "./festival-scene";
 import type { Placement, TurnedParts } from "./festival-scene";
 import { bar, beam, type Spot } from "./festival-shapes";
@@ -29,7 +29,14 @@ const FRONT: Wall = { axis: "z", at: 0, way: -1 };
 const BODY = { across: { from: -1424, to: 0 }, d: 1010, h: 830, rim: 14, out: 6 };
 const HALL = { across: { from: -1900, to: -1424 }, d: 440, h: 430 };
 
-/** The gates: the first one's edge, all as wide, of red leaves with panes over a closed foot (`rows`: their heights). */
+/**
+ * The vehicle hall behind the gates, to be looked into through their panes: how
+ * high it is, its walls, the white `lining` inside them, its floor's height;
+ * under the block it is as deep as that, beyond it as the hall there.
+ */
+const ROOM = { h: 360, t: 20, lining: 2, floor: 2 };
+
+/** The gates: the first one's edge, all as wide, of red leaves with clear panes over a closed foot (`PANE_ROWS`: their heights). */
 const GATES = { from: -104, count: 4, w: 448, gap: 6, h: 360, t: 6, leaves: 4, frame: 9, pane: 2, foot: 18 };
 const PANE_ROWS = [{ h: 130 }, { h: 130 }, { h: 76 }];
 
@@ -123,10 +130,16 @@ const ZONE_SIGN = {
 /** The downpipes on the block's side towards the stream. */
 const PIPES = { r: 6, at: [{ z: 560 }, { z: 960 }] };
 
+/** The bays in the vehicle hall: the middle of each behind its gate, from the stream on; how high their floor lies. */
+export const FIRE_BAYS = {
+  middles: Array.from({ length: GATES.count }, (_, k) => GATES.from - (k + 1 / 2) * GATES.w),
+  floor: ROOM.floor,
+};
+
 const name = (part: string): string => `outside-fire-station-${part}`;
 
 /**
- * One of the red folding gates: its leaves with a pane over the other.
+ * One of the red folding gates: its leaves, in each a clear pane over the other.
  *
  * @param k - which one, from the stream
  * @returns its parts
@@ -135,39 +148,93 @@ function gate(k: number): BoxPart[] {
   const right = GATES.from - k * GATES.w - GATES.gap / 2;
   const w = GATES.w - GATES.gap;
   const leaf = w / GATES.leaves;
-  const from = PANE_ROWS.map((_, row) => PANE_ROWS.slice(0, row).reduce((sum, { h }) => sum + h, GATES.foot));
-  return [
-    onWall(
-      name(`gate-${k + 1}`),
-      "tagRed",
-      FRONT,
-      { from: right - w, to: right },
-      { from: 0, to: GATES.h },
-      {
-        from: 0,
-        to: GATES.t,
+  const panes = PANE_ROWS.flatMap(({ h }, row) => {
+    const from = PANE_ROWS.slice(0, row).reduce((sum, below) => sum + below.h, GATES.foot);
+    return Array.from({ length: GATES.leaves }, (_, column) => ({
+      side: {
+        from: right - (column + 1) * leaf + GATES.frame / 2,
+        to: right - column * leaf - GATES.frame / 2,
       },
+      up: { from: from + GATES.frame / 2, to: from + h - GATES.frame / 2 },
+    }));
+  });
+  const corners = (side: Reach, up: Reach): { x: number; y: number }[] => [
+    { x: side.from, y: up.from },
+    { x: side.to, y: up.from },
+    { x: side.to, y: up.to },
+    { x: side.from, y: up.to },
+  ];
+  const glass = { from: (GATES.t - GATES.pane) / 2, to: (GATES.t + GATES.pane) / 2 };
+  return [
+    {
+      kind: "section",
+      name: name(`gate-${k + 1}`),
+      material: "tagRed",
+      thickness: GATES.t,
+      outline: corners({ from: right - w, to: right }, { from: 0, to: GATES.h }),
+      // (the other way round than the outline)
+      holes: panes.map(({ side, up }) => corners(side, up).reverse()),
+      position: { x: 0, y: GROUND, z: -GATES.t / 2 },
+    },
+    ...panes.map(({ side, up }, i) => onWall(name(`gate-${k + 1}-pane-${i + 1}`), "gateGlass", FRONT, side, up, glass)),
+  ];
+}
+
+/**
+ * The vehicle hall: its walls and piers between the gates, white inside, and
+ * its floor.
+ *
+ * @returns its parts
+ */
+function room(): BoxPart[] {
+  const { h, t, lining, floor } = ROOM;
+  const up = { from: 0, to: h };
+  const inside = { from: floor, to: h };
+  const west = BODY.across.from;
+  const [left, right] = [HALL.across.from, BODY.across.to];
+  const wall = (part: string, across: Reach, along: Reach): BoxPart =>
+    solid(name(`wall-${part}`), "houseBlue", across, up, along);
+  const lined = (part: string, across: Reach, along: Reach): BoxPart =>
+    solid(name(`lining-${part}`), "sumupWhite", across, inside, along);
+  const back = BODY.d - t;
+  const near = HALL.d - t;
+  return [
+    wall("stream", { from: right - t, to: right }, { from: 0, to: BODY.d }),
+    wall("back", { from: west, to: right - t }, { from: back, to: BODY.d }),
+    wall("step", { from: west, to: west + t }, { from: HALL.d, to: back }),
+    wall("hall-back", { from: left, to: west + t }, { from: near, to: HALL.d }),
+    wall("hall-side", { from: left, to: left + t }, { from: 0, to: near }),
+    wall("pier", { from: GATES.from - GATES.gap / 2, to: right - t }, { from: 0, to: t }),
+    ...Array.from({ length: GATES.count - 1 }, (_, k) => {
+      const x = GATES.from - (k + 1) * GATES.w;
+      return wall(`pier-${k + 1}`, { from: x - GATES.gap, to: x + GATES.gap }, { from: 0, to: t });
+    }),
+    lined("stream", { from: right - t - lining, to: right - t }, { from: t, to: back }),
+    lined("back", { from: west + t, to: right - t }, { from: back - lining, to: back }),
+    lined("step", { from: west + t, to: west + t + lining }, { from: near, to: back }),
+    lined("hall-back", { from: left + t, to: west + t }, { from: near - lining, to: near }),
+    lined("hall-side", { from: left + t, to: left + t + lining }, { from: 0, to: near }),
+    solid(name("floor"), "concrete", { from: west, to: right }, { from: 0, to: floor }, { from: 0, to: BODY.d }),
+    solid(name("hall-floor"), "concrete", { from: left, to: west }, { from: 0, to: floor }, { from: 0, to: HALL.d }),
+    solid(
+      name("ceiling"),
+      "sumupWhite",
+      { from: west + t, to: right - t },
+      { from: h - lining, to: h },
+      { from: t, to: back },
     ),
-    ...PANE_ROWS.flatMap(({ h }, row) =>
-      Array.from({ length: GATES.leaves }, (_, column) =>
-        onWall(
-          name(`gate-${k + 1}-pane-${row * GATES.leaves + column + 1}`),
-          "denimGrey",
-          FRONT,
-          {
-            from: right - (column + 1) * leaf + GATES.frame / 2,
-            to: right - column * leaf - GATES.frame / 2,
-          },
-          { from: from[row] + GATES.frame / 2, to: from[row] + h - GATES.frame / 2 },
-          { from: GATES.t, to: GATES.t + GATES.pane },
-        ),
-      ),
+    solid(
+      name("hall-ceiling"),
+      "sumupWhite",
+      { from: left + t, to: west + t },
+      { from: h - lining, to: h },
+      { from: t, to: near },
     ),
   ];
 }
 
 /**
- * The block over the vehicle hall: its walls, the planted roof, the gates, the
+ * The vehicle hall and the block over it: its walls, the planted roof, the gates, the
  * windows and the name over them.
  *
  * @returns its parts
@@ -176,11 +243,12 @@ function house(): BoxPart[] {
   const { across, d, h, rim, out } = BODY;
   const top = GROUND + h;
   const over = { from: across.from - out, to: across.to + out };
-  const windowX = (k: number): number => GATES.from - (k + 1 / 2) * GATES.w;
+  const windowX = (k: number): number => FIRE_BAYS.middles[k];
   const box = WINDOWS.up + WINDOWS.h;
   return [
-    solid(name("body"), "houseBlue", across, { from: 0, to: h }, { from: 0, to: d }),
-    solid(name("hall"), "houseBlue", HALL.across, { from: 0, to: HALL.h }, { from: 0, to: HALL.d }),
+    ...room(),
+    solid(name("body"), "houseBlue", across, { from: ROOM.h, to: h }, { from: 0, to: d }),
+    solid(name("hall"), "houseBlue", HALL.across, { from: ROOM.h, to: HALL.h }, { from: 0, to: HALL.d }),
     solid(name("rim"), "steelSheet", over, { from: h, to: h + rim }, { from: -out, to: d + out }),
     solid(
       name("roof-green"),

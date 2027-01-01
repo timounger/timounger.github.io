@@ -32,6 +32,7 @@ import { createInfoPicker, type InfoHover } from "./info-picker";
 import { createTogglePicker, type ToggleHover, type ToggleMesh } from "./toggle-picker";
 import { infoDeviceOf, type InfoDevice } from "../lib/part-info";
 import { VIEW_3D_SIZE } from "./view-3d-size";
+import type { ShootingGame } from "./shooting-game";
 import type { SignalButton } from "./signal-button";
 import type { WalkControls } from "./walk-controls";
 import { currentDemoRoute, writeDemoRoute } from "./use-demo-route";
@@ -39,6 +40,13 @@ import type { DrivingCar, FestivalKit, RollingCar, Traffic } from "./festival-ki
 import { createTrailerPrints, type TrailerPrints } from "./trailer-prints";
 import { createFairPrints, type FairPrints } from "./fair-prints";
 import { createFencePrints, type FencePrints } from "./fence-prints";
+import { createBankFlagPrint } from "./bank-flag-canvas";
+import { createPumpPrints } from "./fuel-pump-canvas";
+import { createResidenceSign } from "./residence-sign";
+import { createChargerSigns } from "./charging-station-canvas";
+import { createRepairSigns, REPAIR_GREEN } from "./bike-repair-canvas";
+import { createBoardAd } from "./board-ad-canvas";
+import { createSolarPanel } from "./solar-panel-canvas";
 import { createTubeGeometry, roundSegments, tubePath } from "./tube-geometry";
 import { View3DLoading } from "./view-3d-loading";
 import * as THREE from "three";
@@ -1115,8 +1123,11 @@ const EXONE_LOGO: Lettering = {
   fit: 1,
 };
 
-/** The layer a part is drawn on, and the one a monitor's parts are put on while the other monitor is shown. */
-const MONITOR_LAYERS = { shown: 0, hidden: 1 };
+/**
+ * The layer a part is drawn on, and the one it is put on to be hidden whatever else shows or hides it: a monitor's
+ * parts while the other monitor is shown, the debug tools' devices in the festival tent.
+ */
+const PART_LAYERS = { shown: 0, hidden: 1 };
 
 /** Time for the one monitor to be swapped for the other (ms): at once. */
 const MONITOR_SWAP_MS = 1;
@@ -1323,16 +1334,6 @@ const FIRE_ADDRESS_SIGN: Lettering = {
   fit: 0.92,
 };
 
-/** The senior citizens' home's name in grey letters on its white end, nothing round them (the plaster shows). */
-const RESIDENCE_SIGN: Lettering = {
-  width: 1024,
-  height: 124,
-  plate: "rgba(0, 0, 0, 0)",
-  color: "#5d666e",
-  runs: [{ text: "Amalien-Residenz", font: "bold 110px Arial, sans-serif" }],
-  fit: 0.98,
-};
-
 /** What the small signs by the bridge say in black letters on white: the 30 zone, the lane, the way to the depot. */
 const BRIDGE_SIGNS = {
   signZone: {
@@ -1356,6 +1357,22 @@ const BRIDGE_SIGNS = {
     plate: "#f4f4f1",
     color: "#1a1a1a",
     runs: [{ text: "◄ BAUHOF", font: "bold 70px Arial, sans-serif" }],
+    fit: 0.9,
+  },
+  signFireEngine: {
+    width: 512,
+    height: 80,
+    plate: "#c62828",
+    color: "#ffffff",
+    runs: [{ text: "FEUERWEHR", font: "bold 72px Arial, sans-serif" }],
+    fit: 0.92,
+  },
+  signDepotRight: {
+    width: 384,
+    height: 128,
+    plate: "#f4f4f1",
+    color: "#1a1a1a",
+    runs: [{ text: "BAUHOF ►", font: "bold 70px Arial, sans-serif" }],
     fit: 0.9,
   },
 } satisfies Record<string, Lettering>;
@@ -2886,6 +2903,10 @@ interface Textures {
   manholeCover: THREE.Texture;
   /** A street drain seen from above, the kerb on top. */
   streetDrain: THREE.Texture;
+  /** The signs on the bicycle repair station. */
+  repairSigns: THREE.Texture;
+  /** The charging station's name and stickers, clear round them. */
+  chargerSigns: THREE.Texture;
   /** The plates for the blind with studs, repeating. */
   guideStuds: THREE.Texture;
   /** The plates for the blind with ribs, repeating. */
@@ -2902,6 +2923,14 @@ interface Textures {
   trailerPrints: TrailerPrints;
   /** What is printed on the fair's rides and booths. */
   fairPrints: FairPrints;
+  /** What is printed on the flag before the bank. */
+  bankFlag: THREE.Texture;
+  /** What is printed on the petrol station's pumps and its pay machine. */
+  pumpPrints: THREE.Texture;
+  /** The sign on the board on the lawn. */
+  boardAd: THREE.Texture;
+  /** A solar panel on the bank. */
+  solarPanel: THREE.Texture;
   /** The banners on the fences outside, the fences' wire. */
   fencePrints: FencePrints;
   /** The tiles on the car wash's piers. */
@@ -3147,9 +3176,19 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     // the front of the advertising board on the lawn before the home
     // the street drains' rusty cast iron
     streetDrain: new THREE.MeshStandardMaterial({ map: textures.streetDrain, roughness: 0.85 }),
+    // the bicycle repair station: painted steel, its signs on the same green
+    repairGreen: new THREE.MeshStandardMaterial({ color: REPAIR_GREEN, roughness: 0.45 }),
+    repairSigns: new THREE.MeshStandardMaterial({ map: textures.repairSigns, roughness: 0.45 }),
+    chargerSigns: new THREE.MeshStandardMaterial({
+      map: textures.chargerSigns,
+      transparent: true,
+      alphaTest: 0.05,
+      roughness: 0.45,
+    }),
     // the white concrete plates and slabs for the blind at the crossing
     guideStuds: new THREE.MeshStandardMaterial({ map: textures.guideStuds, roughness: 0.95 }),
     guideRibs: new THREE.MeshStandardMaterial({ map: textures.guideRibs, roughness: 0.95 }),
+    kerbStone: new THREE.MeshStandardMaterial({ color: 0xb9bab6, roughness: 0.95 }),
     guideSlab: new THREE.MeshStandardMaterial({ color: 0xdedfdd, roughness: 0.95 }),
     // the traffic light's lamps, dark until they are switched on
     signalCarsRed: signalLamp(SIGNAL.red),
@@ -3160,7 +3199,8 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     signalWaiting: signalLamp(SIGNAL.red),
     // the cable bridges' rubber ramps and lids
     cableBridge: new THREE.MeshStandardMaterial({ map: textures.cableBridge, roughness: 0.65 }),
-    boardBlue: new THREE.MeshStandardMaterial({ color: 0x5fb3cf, roughness: 0.8 }),
+    printBoardAd: new THREE.MeshStandardMaterial({ map: textures.boardAd, roughness: 0.7 }),
+    printSolar: new THREE.MeshStandardMaterial({ map: textures.solarPanel, roughness: 0.3, metalness: 0.2 }),
     // the bus stop's round sign: what is round it is left out
     signBusStop: new THREE.MeshStandardMaterial({ map: textures.busStopSign, alphaTest: 0.5, roughness: 0.6 }),
     // the cords the bar's wooden signs hang on
@@ -3194,16 +3234,40 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
       alphaTest: 0.3,
       roughness: 0.8,
     }),
+    // the panes in the fire station's gates: clear, the hall seen through them
+    gateGlass: new THREE.MeshStandardMaterial({
+      color: 0xdfeaf2,
+      roughness: 0.1,
+      transparent: true,
+      opacity: 0.12,
+      depthWrite: false,
+    }),
+    // the senior citizens' home: its grey ground floor, its balconies' panels and posts, its dark panes, the stairwell's blue ones
+    homeGrey: new THREE.MeshStandardMaterial({ color: 0x85888d, roughness: 0.95 }),
+    homePanel: new THREE.MeshStandardMaterial({ color: 0x7b838b, roughness: 0.3 }),
+    homeYellow: new THREE.MeshStandardMaterial({ color: 0xf2b90f, roughness: 0.35 }),
+    homeRailGlass: new THREE.MeshStandardMaterial({
+      color: 0xb4cdd2,
+      roughness: 0.1,
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false,
+    }),
+    homeFrame: new THREE.MeshStandardMaterial({ color: 0x4b535a, roughness: 0.5 }),
+    homeGlass: new THREE.MeshStandardMaterial({ color: 0x47535d, roughness: 0.15, metalness: 0.2 }),
+    stairGlass: new THREE.MeshStandardMaterial({ color: 0x2a6b91, roughness: 0.12, metalness: 0.2 }),
     signFireAddress: new THREE.MeshStandardMaterial({ map: textures.fireAddressSign, roughness: 0.95 }),
     signResidence: new THREE.MeshStandardMaterial({
       map: textures.residenceSign,
       transparent: true,
-      alphaTest: 0.3,
+      alphaTest: 0.05,
       roughness: 0.8,
     }),
     signZone: new THREE.MeshStandardMaterial({ map: textures.bridgeSigns.signZone, roughness: 0.7 }),
     signMeadowLane: new THREE.MeshStandardMaterial({ map: textures.bridgeSigns.signMeadowLane, roughness: 0.7 }),
     signDepot: new THREE.MeshStandardMaterial({ map: textures.bridgeSigns.signDepot, roughness: 0.7 }),
+    signFireEngine: new THREE.MeshStandardMaterial({ map: textures.bridgeSigns.signFireEngine, roughness: 0.5 }),
+    signDepotRight: new THREE.MeshStandardMaterial({ map: textures.bridgeSigns.signDepotRight, roughness: 0.7 }),
     // the petrol station across the street: the orange stripe round its canopy, the sign over its car wash
     stationOrange: new THREE.MeshStandardMaterial({ color: 0xef7d1a, roughness: 0.7 }),
     signCarWash: new THREE.MeshStandardMaterial({ map: textures.carWashSign, roughness: 0.7 }),
@@ -3229,9 +3293,22 @@ function createMaterials(textures: Textures): Record<BoxMaterial, THREE.Material
     printGalaxyBooth: new THREE.MeshStandardMaterial({ map: textures.fairPrints.galaxyBooth, roughness: 0.6 }),
     printSaloonSign: new THREE.MeshStandardMaterial({ map: textures.fairPrints.saloonSign, roughness: 0.6 }),
     printSaloonInside: new THREE.MeshStandardMaterial({ map: textures.fairPrints.saloonInside, roughness: 0.6 }),
+    printDice: new THREE.MeshStandardMaterial({ map: textures.fairPrints.dice, roughness: 0.9 }),
+    // the soft toys' furs, the mottled carpet on the counter and the colored bulbs in the shooting booth
+    plushPink: new THREE.MeshStandardMaterial({ color: 0xe86aa0, roughness: 0.95 }),
+    plushLime: new THREE.MeshStandardMaterial({ color: 0x9ed33a, roughness: 0.95 }),
+    carpetMottled: new THREE.MeshStandardMaterial({ color: 0xa08a84, roughness: 1 }),
+    bulbRed: new THREE.MeshStandardMaterial({ color: 0xd8281e, emissive: 0xc01810, emissiveIntensity: 0.7 }),
+    bulbYellow: new THREE.MeshStandardMaterial({ color: 0xffc81e, emissive: 0xe09a00, emissiveIntensity: 0.7 }),
     printSnack: new THREE.MeshStandardMaterial({ map: textures.fairPrints.snack, roughness: 0.6 }),
     printSnackHeader: new THREE.MeshStandardMaterial({ map: textures.fairPrints.snackHeader, roughness: 0.6 }),
+    snackSigns: new THREE.MeshStandardMaterial({ map: textures.fairPrints.snackSigns, alphaTest: 0.5, roughness: 0.8 }),
+    printPopcorn: new THREE.MeshStandardMaterial({ map: textures.fairPrints.popcorn, roughness: 0.7 }),
     // the fences round the festival: the banners on them, the wire of the construction fences and the ball fence
+    printBankFlag: new THREE.MeshStandardMaterial({ map: textures.bankFlag, roughness: 0.8 }),
+    // (clear round the nozzles' shields)
+    printPump: new THREE.MeshStandardMaterial({ map: textures.pumpPrints, alphaTest: 0.5, roughness: 0.5 }),
+    pumpHousing: new THREE.MeshStandardMaterial({ color: 0xa5a292, roughness: 0.55, metalness: 0.1 }),
     printFences: new THREE.MeshStandardMaterial({ map: textures.fencePrints.banners, roughness: 0.75 }),
     fenceMesh: new THREE.MeshStandardMaterial({
       color: 0xb4babd,
@@ -3746,8 +3823,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
   const [drawn, setDrawn] = useState(false);
   // Whether the festival tent is being built and its people loaded: the loading screen covers the view
   const [festivalLoading, setFestivalLoading] = useState(false);
-  // Whether the petrol station shows its current prices (then where they come from is said)
-  const [fuelCurrent, setFuelCurrent] = useState(false);
+  // Whether the visitor reads the petrol station's current prices (then it is said where they come from)
+  const [fuelRead, setFuelRead] = useState(false);
   // Whether the tent has been built (or is being built) in the scene: shown again at once, without loading
   const festivalBuiltRef = useRef(false);
 
@@ -3834,15 +3911,23 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     const trailerPrints = createTrailerPrints();
     const fairPrints = createFairPrints();
     const fencePrints = createFencePrints();
+    const bankFlag = createBankFlagPrint();
+    const pumpPrints = createPumpPrints();
+    const boardAd = createBoardAd();
+    const solarPanel = createSolarPanel();
     const washTilesPier = createTilesTexture(CAR_WASH_TILES.pier);
     const washTilesLintel = createTilesTexture(CAR_WASH_TILES.lintel);
     const fireStationSign = createLetteringTexture(FIRE_STATION_SIGN);
     const fireAddressSign = createLetteringTexture(FIRE_ADDRESS_SIGN);
-    const residenceSign = createLetteringTexture(RESIDENCE_SIGN);
+    const residenceSign = createResidenceSign();
+    const repairSigns = createRepairSigns();
+    const chargerSigns = createChargerSigns();
     const bridgeSigns = {
       signZone: createLetteringTexture(BRIDGE_SIGNS.signZone),
       signMeadowLane: createLetteringTexture(BRIDGE_SIGNS.signMeadowLane),
       signDepot: createLetteringTexture(BRIDGE_SIGNS.signDepot),
+      signFireEngine: createLetteringTexture(BRIDGE_SIGNS.signFireEngine),
+      signDepotRight: createLetteringTexture(BRIDGE_SIGNS.signDepotRight),
     };
     const crateLattice = createCrateLatticeTexture();
     const exitSign = createExitSignTexture();
@@ -3938,12 +4023,18 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       trailerPrints,
       fairPrints,
       fencePrints,
+      bankFlag,
+      pumpPrints,
+      boardAd,
+      solarPanel,
       washTilesPier,
       washTilesLintel,
       fireStationSign,
       fireAddressSign,
       bridgeSigns,
       residenceSign,
+      repairSigns,
+      chargerSigns,
       crateLattice,
       exitSign,
       fireSign,
@@ -4007,6 +4098,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     // The two monitors' parts: the plain one with the mini PC, and the one with the PC built in
     const monitorKindMeshes: { mesh: THREE.Mesh; kind: NonNullable<BoxPart["monitorKind"]> }[] = [];
 
+    // The devices only the debug tools lay out beside the box
+    const debugMeshes: THREE.Mesh[] = [];
+
     // (the kitchen printer beside the box is drawn with it, as a group: in the tent it stands on the chicken's counter)
     const kitchenGroup = new THREE.Group();
     scene.add(kitchenGroup);
@@ -4025,6 +4119,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           ...PANEL_PC_PARTS,
         ]
       : [];
+    const debugNames = new Set(debugParts.map((part) => part.name));
     for (const part of [...BOX_PARTS, ...DUST_COVER_PARTS, ...KITCHEN_PRINTER_PARTS, ...debugParts]) {
       const geometry = createGeometry(part);
       geometries.push(geometry);
@@ -4078,6 +4173,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       if (part.holder) holderStateMeshes.push({ mesh, state: part.holder });
       if (part.dustCover) dustCoverMeshes.push({ mesh, state: part.dustCover });
       if (part.monitorKind) monitorKindMeshes.push({ mesh, kind: part.monitorKind });
+      else if (debugNames.has(part.name)) debugMeshes.push(mesh);
       if (part.kitchenCable) kitchenCableMeshes.push({ mesh, state: part.kitchenCable });
       if (part.movesWithKitchenPlug) kitchenPlugMeshes.push(mesh);
       if (part.chainLink !== undefined) {
@@ -4481,15 +4577,16 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         },
       },
       // The plain monitor with the mini PC, or the monitor with the PC built in: the other one's parts are put
-      // on a layer the camera does not draw (so whatever else shows or hides them stays as it is)
+      // on a layer the camera does not draw (so whatever else shows or hides them stays as it is); in the
+      // festival tent always the plain one, as on the published site
       panelPc: {
         open: startAt("panelPc"),
         target: startAt("panelPc"),
         durationMs: MONITOR_SWAP_MS,
         show: () => {
-          const shown = motions.panelPc.open === 1 ? "panelPc" : "plain";
+          const shown = motions.panelPc.open === 1 && !festivalOn ? "panelPc" : "plain";
           for (const { mesh, kind } of monitorKindMeshes) {
-            mesh.layers.set(kind === shown ? MONITOR_LAYERS.shown : MONITOR_LAYERS.hidden);
+            mesh.layers.set(kind === shown ? PART_LAYERS.shown : PART_LAYERS.hidden);
           }
         },
       },
@@ -5071,6 +5168,10 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
     // (made with the tent's kit)
     let walkControls: WalkControls | null = null;
     let signalButton: SignalButton | null = null;
+    let shootingGame: ShootingGame | null = null;
+    // whether the petrol station's sign shows its current prices, and whether the visitor reads them
+    let fuelCurrent = false;
+    let fuelReadNow = false;
     let walking = false;
     resetRef.current = () => {
       touched = false;
@@ -5094,6 +5195,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         } else {
           walkControls?.stop();
           signalButton?.hide();
+          shootingGame?.hide();
           touched = false;
           placeCamera();
         }
@@ -5113,6 +5215,9 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       const kitchenAt = on && kit ? kit.FESTIVAL_KITCHEN_PRINTER : { x: 0, y: 0, z: 0 };
       kitchenGroup.position.set(kitchenAt.x, kitchenAt.y, kitchenAt.z);
       motions.cable.show();
+      // the debug tools' devices only beside the box alone: in the tent all is as on the published site
+      for (const mesh of debugMeshes) mesh.layers.set(on ? PART_LAYERS.hidden : PART_LAYERS.shown);
+      motions.panelPc.show();
       // the tent has its own floor; the box's shadow falls on the table
       floor.visible = !on;
       setShadowExtent(keyLight, on ? LIGHT.festivalShadowExtent : LIGHT.shadowExtent);
@@ -5141,7 +5246,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       void currentFuelRows().then((rows) => {
         if (unmounted || rows.length === 0) return;
         fuelSign.show(rows);
-        setFuelCurrent(true);
+        fuelCurrent = true;
       });
       const built = (tent: FestivalKit): void =>
         void requestAnimationFrame(() =>
@@ -5158,7 +5263,17 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
             );
             const button = tent.createSignalButton(camera, renderer.domElement, () => flow?.press());
             signalButton = button;
-            walkControls = tent.createWalkControls(camera, renderer.domElement, () => setWalk(false), button.click);
+            const game = tent.createShootingGame(camera, renderer.domElement, scene);
+            shootingGame = game;
+            walkControls = tent.createWalkControls(
+              camera,
+              renderer.domElement,
+              () => setWalk(false),
+              (at) => {
+                button.click(at);
+                game.click(at);
+              },
+            );
             festival = buildFestival(tent);
             // nothing is drawn past the map's edges: what runs on aslant (the stream, the football pitch along
             // it) is cut off there, so the ground ends as a rectangle
@@ -5210,6 +5325,8 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       camera,
       meshes,
       toggles: toggleMeshes,
+      // (the monitors are not swapped in the festival tent)
+      isUsable: (device) => device !== "panelPc" || !festivalOn,
       isOpen: (device) => openRef.current[device],
       onToggle: (device) => setOpen((state) => nextOpen(state, device)),
       onHover: setHoverAt,
@@ -5295,6 +5412,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
         // on foot: the camera at the walker's eyes
         walkControls?.update(elapsed / MS_PER_SECOND);
         signalButton?.update(flow?.lit().includes("signalWaiting") ?? false);
+        shootingGame?.update();
       } else {
         panWithKeys(elapsed / MS_PER_SECOND);
         controls.target.clamp(framing.panMin, framing.panMax);
@@ -5308,6 +5426,12 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           camera.near = near;
           camera.updateProjectionMatrix();
         }
+      }
+      // near the petrol station's sign with its current prices before one: where they come from is said
+      const reads = fuelCurrent && festival?.visible === true && kit !== null && kit.readsFuelSign(camera);
+      if (reads !== fuelReadNow) {
+        fuelReadNow = reads;
+        setFuelRead(reads);
       }
       // the sky stays round the camera
       sky.position.copy(camera.position);
@@ -5340,6 +5464,7 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       observer.disconnect();
       walkControls?.dispose();
       signalButton?.dispose();
+      shootingGame?.dispose();
       panKeys.listen(false);
       renderer.domElement.removeEventListener("pointerdown", setButtons, { capture: true });
       allowMenu();
@@ -5399,12 +5524,22 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
       standingFigure.dispose();
       walkingFigure.dispose();
       tableNet.dispose();
-      Object.values({ ...trailerPrints, ...fairPrints, ...fencePrints }).forEach((print) => print.dispose());
+      Object.values({
+        ...trailerPrints,
+        ...fairPrints,
+        ...fencePrints,
+        bankFlag,
+        pumpPrints,
+        boardAd,
+        solarPanel,
+      }).forEach((print) => print.dispose());
       washTilesPier.dispose();
       washTilesLintel.dispose();
       fireStationSign.dispose();
       fireAddressSign.dispose();
       residenceSign.dispose();
+      repairSigns.dispose();
+      chargerSigns.dispose();
       for (const texture of Object.values(bridgeSigns)) texture.dispose();
       crateLattice.dispose();
       exitSign.dispose();
@@ -5673,16 +5808,23 @@ export default function Device3D({ lang }: Device3DProps): ReactElement {
           {viewHint}
         </span>
       </p>
-      {/* Where the petrol station's prices come from (its license wants it said) */}
-      {fuelCurrent && walkable && (
-        <a
-          href="https://www.tankerkoenig.de"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="absolute bottom-3 left-3 max-w-36 text-balance rounded-md bg-slate-900/75 px-1.5 py-0.5 text-[10px] leading-4 text-white underline-offset-2 hover:underline"
-        >
-          {t.fuelPricesSource}
-        </a>
+      {/* Where the petrol station's prices come from, and their license (which wants both said and linked) */}
+      {fuelRead && walkable && (
+        <p className="absolute bottom-3 left-3 max-w-48 text-balance rounded-md bg-slate-900/75 px-1.5 py-0.5 text-[10px] leading-4 text-white sm:max-w-32">
+          {t.fuelPricesSource}{" "}
+          <a href="https://www.tankerkoenig.de" target="_blank" rel="noopener noreferrer" className="underline">
+            Tankerkönig
+          </a>{" "}
+          <a
+            href={t.fuelPricesLicenseUrl}
+            target="_blank"
+            rel="noopener noreferrer license"
+            className="whitespace-nowrap underline"
+          >
+            CC BY 4.0
+          </a>
+          , {t.fuelPricesEstimate}
+        </p>
       )}
       {/* While walking: how to end it, clearly in sight */}
       {walk && walkable && (

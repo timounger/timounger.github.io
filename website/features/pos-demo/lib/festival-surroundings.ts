@@ -1,17 +1,18 @@
 /**
  * The small things round the festival tent that the aerial photos show: the
- * lamps before the senior citizens' home, the charging column and the signs
- * at the car park, the three-sided advertising board on the lawn, the manhole
- * covers in the tarmac, the gratings in the striped forecourt and the light
- * slabs where the pavement meets the way in. Measured in the photos, in the
- * scene's centimeters; what is written on the board and on the small signs
+ * lamps before the senior citizens' home, the signs
+ * at the car park, the three-sided board on the lawn, the manhole
+ * covers in the tarmac, the gratings in the striped forecourt and the
+ * plates for the blind where the pavement meets the way in. Measured in the photos, in the
+ * scene's centimeters; what is written on the small signs
  * cannot be read there.
  *
  * @module
  */
 import type { BoxMaterial, BoxPart, Vec3 } from "./box-model";
+import { GUIDE_PLATE } from "./festival-guide-paving";
 import { homeRiseAt } from "./festival-home-ground";
-import { block, FESTIVAL_GROUNDS_SPOTS, plot, post, streetLamp } from "./festival-scene";
+import { block, FESTIVAL_GROUNDS_SPOTS, post, streetLamp } from "./festival-scene";
 import { beam, between, coverFace, picture, type Spot } from "./festival-shapes";
 import { LAMPS, lineAt, PARK_WALK, streetAt } from "./festival-survey";
 
@@ -24,9 +25,6 @@ const HOME_LAMPS: readonly Spot[] = [
   { x: 6050, z: 580 },
   { x: 4406, z: -4060 },
 ];
-
-/** The black charging column at the car park (cm), a light `edge` down its front. */
-const COLUMN = { at: { x: 4212, z: 370 }, w: 52, d: 36, h: 190, edge: { w: 4, t: 1 }, screen: { s: 24, up: 140 } };
 
 /** The blue parking sign at the way in (cm): its `post`, the "P" and under it the smaller white plate. */
 const PARKING = {
@@ -52,7 +50,7 @@ const VERGE_SIGN = {
 /** The poster on the lamp by the way in (cm): white over a green foot. */
 const POSTER = { lamp: 3, w: 60, h: 84, up: 110, t: 2, foot: 20, off: 8 };
 
-/** The three-sided board on the lawn (cm): its corners, how high; on its blue front (between the first two) two pictures. */
+/** The three-sided board on the lawn (cm): its corners, how high; on each side a sign, `in` from its edges. */
 const BOARD = {
   corners: [
     { x: 6830, z: -440 },
@@ -61,21 +59,16 @@ const BOARD = {
   ],
   h: 190,
   t: 4,
-  pictures: [
-    { from: 0.08, to: 0.48 },
-    { from: 0.52, to: 0.92 },
-  ],
-  up: { from: 55, to: 140 },
-  proud: 3,
+  in: 4,
+  proud: 2.5,
 };
 
 /**
- * The manhole covers in the tarmac (cm): `round` ones, `r` in radius, and
- * smaller ones (`inner`) in a `square` frame `s` wide; the iron just `over` the
- * paving, its `face` (see `drawManholeCover`) on it.
+ * The manhole covers in the tarmac (cm): `big` ones and `small` ones, each `r`
+ * in radius; the iron just `over` the paving, its `face` (see `drawManholeCover`) on it.
  */
 const COVERS = {
-  round: [
+  big: [
     { x: 3293, z: -4140 },
     { x: 3293, z: -4304 },
     { x: 3292, z: -4455 },
@@ -85,15 +78,13 @@ const COVERS = {
     { x: 1671, z: 1690 },
     { x: -2589, z: 2150 },
   ],
-  square: [
+  small: [
     { x: 3295, z: -3656 },
     { x: 3294, z: -3813 },
     { x: 3294, z: -3976 },
     { x: 3909, z: -3745 },
   ],
-  r: 42,
-  s: 62,
-  inner: 29,
+  r: { big: 42, small: 29 },
   over: { iron: 0.05, face: 0.25 },
 };
 
@@ -108,13 +99,12 @@ const GRATINGS = {
   over: { grating: 1, green: 1.2 },
 };
 
-/** The light slabs across the pavements at the way in (cm): how `wide` the band is along the corners' curve (`r`, as drawn there). */
-const SLABS = { r: 540, w: 95, steps: 6, over: 0.05 };
+/** The plates for the blind across the pavements at the way in (cm): so many side by side along the corners' curve (`r`, as drawn there), beginning under its kerb stones, `in` from their front, in the middle between the pavement's `edge` stones. */
+const SLABS = { r: 540, in: 8, edge: 14, plates: 3, over: 0.25 };
 
 /** The small things round the tent, in the scene's own place. */
 export const FESTIVAL_SURROUNDINGS_PARTS: readonly BoxPart[] = [
   ...HOME_LAMPS.flatMap((at, i) => streetLamp(`outside-home-lamp-${i + 1}`, at, groundAt(at))),
-  ...column(),
   ...parkingSign(),
   ...vergeSign(),
   ...poster(),
@@ -132,32 +122,6 @@ export const FESTIVAL_SURROUNDINGS_PARTS: readonly BoxPart[] = [
  */
 function groundAt(at: Spot): number {
   return GROUND + homeRiseAt(at.x, at.z, bank);
-}
-
-/**
- * The charging column, its front towards the car park.
- *
- * @returns its parts
- */
-function column(): BoxPart[] {
-  const { at, w, d, h, edge, screen } = COLUMN;
-  const foot = groundAt(at);
-  const front = at.x - d / 2 - edge.t / 2;
-  return [
-    block("outside-charging-column", "charcoal", { ...at, y: foot + h / 2 }, { w: d, h, d: w }),
-    block(
-      "outside-charging-column-edge",
-      "sumupWhite",
-      { x: front, y: foot + h / 2, z: at.z + w / 2 - edge.w },
-      { w: edge.t, h, d: edge.w },
-    ),
-    block(
-      "outside-charging-column-screen",
-      "crateGrey",
-      { x: front, y: foot + screen.up, z: at.z },
-      { w: edge.t, h: screen.s / 2, d: screen.s },
-    ),
-  ];
 }
 
 /**
@@ -226,46 +190,35 @@ function poster(): BoxPart[] {
 }
 
 /**
- * The three-sided board: its blue front with the two pictures, its two grey
- * sides behind.
+ * The three-sided board; on each side the same sign, that its space is free.
  *
  * @returns its parts
  */
 function board(): BoxPart[] {
-  const { corners, h, t, pictures, up, proud } = BOARD;
-  const [left, right] = corners;
+  const { corners, h, t, in: inside, proud } = BOARD;
   // (upright on the lawn, its foot in the ground where that lies higher)
   const heights = corners.map(groundAt);
   const foot = Math.min(...heights);
   const tall = Math.max(...heights) - foot + h;
-  const l = Math.hypot(right.x - left.x, right.z - left.z);
-  const out = { x: (-(right.z - left.z) / l) * proud, z: ((right.x - left.x) / l) * proud };
-  const before = (share: number): Spot => {
-    const at = between(left, right, share);
-    return { x: at.x + out.x, z: at.z + out.z };
-  };
-  return [
-    ...corners.map((corner, i) =>
-      beam(
-        `outside-board-side-${i + 1}`,
-        i === 0 ? "boardBlue" : "crateGrey",
-        [corner, corners[(i + 1) % corners.length]],
-        foot,
-        tall,
-        t,
+  return corners.flatMap((left, i) => {
+    const right = corners[(i + 1) % corners.length];
+    const l = Math.hypot(right.x - left.x, right.z - left.z);
+    const out = { x: (-(right.z - left.z) / l) * proud, z: ((right.x - left.x) / l) * proud };
+    const before = (share: number): Spot => {
+      const at = between(left, right, share);
+      return { x: at.x + out.x, z: at.z + out.z };
+    };
+    return [
+      beam(`outside-board-side-${i + 1}`, "sumupWhite", [left, right], foot, tall, t),
+      picture(
+        `outside-board-ad-${i + 1}`,
+        "printBoardAd",
+        [before(inside / l), before(1 - inside / l)],
+        foot + tall - h + inside,
+        h - 2 * inside,
       ),
-    ),
-    ...pictures.map(({ from, to }, i) =>
-      beam(
-        `outside-board-picture-${i + 1}`,
-        "houseGrey",
-        [before(from), before(to)],
-        foot + tall - h + up.from,
-        up.to - up.from,
-        1,
-      ),
-    ),
-  ];
+    ];
+  });
 }
 
 /**
@@ -274,18 +227,11 @@ function board(): BoxPart[] {
  * @returns their parts
  */
 function covers(): BoxPart[] {
-  const { round, square, r, s, inner, over } = COVERS;
-  const h = PAVED + over.iron - GROUND;
-  return [
-    ...round.flatMap((at, i) => [
-      post(`outside-cover-${i + 1}-iron`, "walkTarmac", at, GROUND, PAVED + over.iron, r),
-      coverFace(`outside-cover-${i + 1}-face`, at, r, PAVED + over.face),
-    ]),
-    ...square.flatMap((at, i) => [
-      block(`outside-cover-square-${i + 1}-iron`, "walkTarmac", { ...at, y: GROUND + h / 2 }, { w: s, h, d: s }),
-      coverFace(`outside-cover-square-${i + 1}-face`, at, inner, PAVED + over.face),
-    ]),
-  ];
+  const { big, small, r, over } = COVERS;
+  return [...big.map((at) => ({ at, r: r.big })), ...small.map((at) => ({ at, r: r.small }))].flatMap((cover, i) => [
+    post(`outside-cover-${i + 1}-iron`, "walkTarmac", cover.at, GROUND, PAVED + over.iron, cover.r),
+    coverFace(`outside-cover-${i + 1}-face`, cover.at, cover.r, PAVED + over.face),
+  ]);
 }
 
 /**
@@ -314,25 +260,61 @@ function gratings(): BoxPart[] {
 }
 
 /**
- * The light slabs across the pavement either side of the way in, along the
- * rounded corners.
+ * The ribbed plates for the blind across the pavement either side of the way
+ * in, row by row along the rounded corners, each row set off by half a plate;
+ * their ribs run along the pavement and so show the way across.
  *
  * @returns their parts
  */
 function slabs(): BoxPart[] {
-  const { r, w, steps, over } = SLABS;
+  const { r, in: behind, edge, plates, over } = SLABS;
+  const { s, across } = GUIDE_PLATE;
+  const shown = s * across;
   return [
     { x: way.from, side: -1, outer: (x: number): number => streetAt(x) - STREET.verge },
     { x: way.to, side: 1, outer: (x: number): number => lineAt(PARK_WALK.outer, x) },
-  ].map(({ x, side, outer }, i) => {
+  ].flatMap(({ x, side, outer }, i) => {
     // (the curve's place across the tent at a place along it; the street hardly bends there)
-    const curve = (z: number): Spot => {
+    const curve = (z: number): number => {
       const down = (z - streetAt(x) + r) / r;
-      return { x: x + side * r * (1 - Math.sqrt(1 - Math.max(down, 0) ** 2)), z };
+      return x + side * (behind + r * (1 - Math.sqrt(1 - Math.max(down, 0) ** 2)));
     };
-    const [from, to] = [STREET.inner(x + side), outer(x + side)];
-    const edge = Array.from({ length: steps + 1 }, (_, k) => curve(from + ((to - from) * k) / steps));
-    const other = edge.map((p) => ({ x: p.x + side * w, z: p.z })).reverse();
-    return plot(`outside-corner-slabs-${i + 1}`, "plaster", [...edge, ...other], GROUND, PAVED + over - GROUND);
+    // (the pavement runs a little aslant: no plate reaches over its edge stones at either end of the rows)
+    const ends = [x + side, curve(outer(x + side)) + side * plates * s];
+    const low = Math.max(...ends.map(STREET.inner)) + edge;
+    const high = Math.min(...ends.map(outer)) - edge;
+    // (whole plates, as many as fit, as far from the one edge as from the other)
+    const count = Math.floor((high - low) / s);
+    const from = (low + high - count * s) / 2;
+    return Array.from({ length: count }, (_, k): BoxPart => {
+      const [near, far] = [from + k * s, from + (k + 1) * s];
+      // (from the curve away from the way in, given from the left to the right)
+      const row = (z: number): [number, number] => {
+        const [a, b] = [curve(z), curve(z) + side * plates * s];
+        return [Math.min(a, b), Math.max(a, b)];
+      };
+      const [[nearLeft, nearRight], [farLeft, farRight]] = [row(near), row(far)];
+      const shift = (k % across) * (s / 2);
+      // the picture lies on its side: its ribs along the pavement, its light still from the sun's side
+      return {
+        kind: "quad",
+        name: `outside-corner-slabs-${i + 1}-${k + 1}`,
+        material: "guideRibs",
+        picture: true,
+        clip: {
+          left: (k * s) / shown,
+          right: (k * s + far - near) / shown,
+          bottom: shift / shown,
+          top: (shift + plates * s) / shown,
+        },
+        points: [
+          { x: nearLeft, z: near },
+          { x: farLeft, z: far },
+          { x: farRight, z: far },
+          { x: nearRight, z: near },
+        ].map((p) => ({ ...p, y: PAVED + over })),
+        position: { x: 0, y: 0, z: 0 },
+      };
+    });
   });
 }

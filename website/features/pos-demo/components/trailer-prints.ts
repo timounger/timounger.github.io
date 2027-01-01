@@ -1,7 +1,7 @@
 /**
  * What is printed on the trailers behind the festival tent, drawn as textures
  * after the aerial photos: the brewery's name and pictures on the beer
- * trailer, the red print on the smaller trailer beside it, the caterer's name
+ * trailer, the drinks service's print on the smaller trailer beside it (see `drinks-service-canvas`), the caterer's name
  * on the refrigerated trailer by the street, the butcher's logo on the van
  * behind the construction fence.
  *
@@ -9,8 +9,9 @@
  */
 import type * as THREE from "three";
 import { drawButcherLogo } from "./butcher-logo";
+import { createDrinksService } from "./drinks-service-canvas";
 import { BREWERY_NAME, GOLD_OCHSEN_LOGO, type BreweryWord } from "./gold-ochsen-logo";
-import { disc, painted } from "./painted-texture";
+import { painted } from "./painted-texture";
 import { drawLogo, type LogoLayer } from "./traced-logo";
 
 /** The trailers' prints. */
@@ -19,7 +20,7 @@ export interface TrailerPrints {
   beerSide: THREE.CanvasTexture;
   /** The beer trailer's rear doors. */
   beerRear: THREE.CanvasTexture;
-  /** The smaller trailer's side away from the tent. */
+  /** The smaller trailer's sides. */
   small: THREE.CanvasTexture;
   /** The refrigerated trailer's sides. */
   cool: THREE.CanvasTexture;
@@ -36,10 +37,7 @@ const COLORS = {
   lilac: "#dcd5e4",
   script: "#c2273d",
   yellow: "#e2b32c",
-  cream: "#f3ead2",
   brown: "#8a6a35",
-  red: "#b8252b",
-  redDark: "#8f1a20",
 };
 
 /** So many canvas pixels for each unit the beer trailer's prints are laid out in: the logo stays clear from close by. */
@@ -107,15 +105,6 @@ const REAR = {
   logo: { x: 160, y: 88, w: 180 },
   // (each word's middle across, the first one's foot, the lines' distance, the size of the letters)
   name: { x: 250, y: 308, line: 66, scale: 0.86 },
-};
-
-/** The smaller trailer's side (canvas pixels): how high its cream band reaches, the red shapes' and stripe's measures. */
-const SMALL = {
-  width: 710,
-  height: 430,
-  cream: { y: 70, h: 130 },
-  stripe: { y: 215, h: 14 },
-  figures: { from: 70, every: 75, count: 3, head: 28, y: 95, w: 62 },
 };
 
 /** The sign on the van's bonnet (canvas pixels). */
@@ -234,26 +223,6 @@ function drawBeerRear(context: CanvasRenderingContext2D): void {
 }
 
 /**
- * The smaller trailer's side away from the tent: red, a cream band with a
- * stripe under it, red figures at one end.
- *
- * @param context - the canvas to draw on
- */
-function drawSmall(context: CanvasRenderingContext2D): void {
-  const { width, height, cream, stripe, figures } = SMALL;
-  context.fillStyle = COLORS.red;
-  context.fillRect(0, 0, width, height);
-  context.fillStyle = COLORS.cream;
-  context.fillRect(0, cream.y, width, cream.h);
-  context.fillRect(0, stripe.y, width, stripe.h);
-  Array.from({ length: figures.count }, (_, i) => width - figures.from - i * figures.every).forEach((x, i) => {
-    const color = i % 2 === 0 ? COLORS.redDark : COLORS.red;
-    disc(context, color, x, figures.y, figures.head);
-    context.fillRect(x - figures.w / 2, figures.y + figures.head, figures.w, height - figures.y);
-  });
-}
-
-/**
  * The refrigerated trailer's side.
  *
  * @param context - the canvas to draw on
@@ -285,7 +254,7 @@ export function createTrailerPrints(): TrailerPrints {
   return {
     beerSide: painted(SIDE.width * SHARPNESS, SIDE.height * SHARPNESS, drawBeerSide),
     beerRear: painted(REAR.width * SHARPNESS, REAR.height * SHARPNESS, drawBeerRear),
-    small: painted(SMALL.width, SMALL.height, drawSmall),
+    small: createDrinksService(),
     cool: painted(COOL.width, COOL.height, drawCool),
     van,
   };

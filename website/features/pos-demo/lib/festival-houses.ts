@@ -39,6 +39,8 @@ export interface WindowLook {
   columns: number;
   /** Height of a row of small panes at the bottom (none when left out). */
   low?: number;
+  /** What its panes look like (light ones when left out). */
+  glass?: BoxMaterial;
 }
 
 /** A house under a saddle roof, its ridge along z. */
@@ -135,6 +137,33 @@ export function onWall(
 }
 
 /**
+ * The two ends of a balcony's railing, from the wall out to its front.
+ *
+ * @param name - the start of their names
+ * @param material - what they are made of
+ * @param wall - the wall the balcony is on
+ * @param side - from where to where the balcony reaches along the wall
+ * @param up - from where to where they reach up from the ground
+ * @param out - how far out the railing's front begins
+ * @param t - how thick they are
+ * @returns the parts
+ */
+export function balconyEnds(
+  name: string,
+  material: BoxMaterial,
+  wall: Wall,
+  side: Reach,
+  up: Reach,
+  out: number,
+  t: number,
+): BoxPart[] {
+  return [
+    { from: side.from, to: side.from + t },
+    { from: side.to - t, to: side.to },
+  ].map((end, k) => onWall(`${name}-${k + 1}`, material, wall, end, up, { from: 0, to: out }));
+}
+
+/**
  * A window with its white frame, its panes side by side.
  *
  * @param name - the start of its parts' names
@@ -146,7 +175,7 @@ export function onWall(
  * @returns its parts, the frame first
  */
 export function windowIn(name: string, wall: Wall, at: { side: number; up: number }, look: WindowLook): BoxPart[] {
-  const { w, h, columns, low = 0 } = look;
+  const { w, h, columns, low = 0, glass = "tentWindow" } = look;
   const { t, frame, pane } = WINDOW;
   const from = at.side - w / 2;
   const every = w / columns;
@@ -158,8 +187,8 @@ export function windowIn(name: string, wall: Wall, at: { side: number; up: numbe
       const upper = { from: at.up + low + frame / 2, to: at.up + h - frame / 2 };
       const lower = { from: at.up + frame / 2, to: at.up + low - frame / 2 };
       return [
-        onWall(`${name}-pane-${k + 1}`, "tentWindow", wall, side, upper, out),
-        ...(low > 0 ? [onWall(`${name}-low-${k + 1}`, "tentWindow", wall, side, lower, out)] : []),
+        onWall(`${name}-pane-${k + 1}`, glass, wall, side, upper, out),
+        ...(low > 0 ? [onWall(`${name}-low-${k + 1}`, glass, wall, side, lower, out)] : []),
       ];
     }).flat(),
   ];

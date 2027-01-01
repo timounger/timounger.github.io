@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { modelBounds, partBounds, type Vec3 } from "./box-model";
 import { FESTIVAL_FENCE_PARTS } from "./festival-fences";
 import { FESTIVAL_BANK } from "./festival-bank";
+import { FESTIVAL_HOME_COURT } from "./festival-home-court";
 import { outOf } from "./festival-houses";
 import { FESTIVAL_FLOOR, FESTIVAL_GROUNDS_SPOTS, FESTIVAL_WALK_START } from "./festival-scene";
 import { turnedBounds } from "./festival-turned";
@@ -108,7 +109,11 @@ describe("walking through the festival tent", () => {
         )
         .map((p) => `${p.x},${p.y},${p.z}`),
     ).toEqual([]);
-    expect(Math.max(...high.map((p) => p.y))).toBeLessThan(deck.max.y + WALKER.step);
+    // (nor higher than the stage, but on the steps at the home's courtyard)
+    const courtSteps = FESTIVAL_HOME_COURT.parts.filter((p) => /-home-steps-\d$/.test(p.name));
+    const onSteps = turnedBounds({ ...FESTIVAL_HOME_COURT, parts: courtSteps });
+    const others = high.filter((p) => !onSteps.some((b) => inside(p, b, WALKER.radius)));
+    expect(Math.max(...others.map((p) => p.y))).toBeLessThan(deck.max.y + WALKER.step);
   });
 
   it("comes up the stairs onto the stage, and only up the stairs", () => {

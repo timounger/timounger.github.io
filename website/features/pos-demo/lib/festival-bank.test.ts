@@ -71,6 +71,7 @@ describe("the bank", () => {
     // on the roof's edge and the terrace's parapet solar panels, five in each row
     expect(all(/^solar-1-/)).toHaveLength(5);
     expect(all(/^solar-2-/)).toHaveLength(5);
+    for (const panel of all(/^solar-/)) expect(panel.material).toBe("printSolar");
     expect(modelBounds(all(/^solar-1-/)).max.y).toBeLessThan(roof.max.y);
   });
 

@@ -11,6 +11,8 @@ export interface LogoLayer {
   color: string;
   /** Its outlines (SVG path data, even-odd: the holes lie within the shapes). */
   path: string;
+  /** How thick a line is drawn along them (they are filled when left out). */
+  line?: number;
 }
 
 /** A logo: its layers lie one over the other. */
@@ -47,9 +49,16 @@ export function drawLogo(context: CanvasRenderingContext2D, placed: PlacedLogo):
   context.save();
   context.translate(x, y);
   context.scale(scale, scale);
-  logo.layers.forEach(({ color, path }) => {
-    context.fillStyle = color;
-    context.fill(new Path2D(path), "evenodd");
+  logo.layers.forEach(({ color, path, line }) => {
+    const shape = new Path2D(path);
+    if (line === undefined) {
+      context.fillStyle = color;
+      context.fill(shape, "evenodd");
+    } else {
+      context.strokeStyle = color;
+      context.lineWidth = line;
+      context.stroke(shape);
+    }
   });
   context.restore();
 }

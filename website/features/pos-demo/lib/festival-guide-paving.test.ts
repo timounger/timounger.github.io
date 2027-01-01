@@ -6,7 +6,8 @@
 import { describe, expect, it } from "vitest";
 import { partBounds, type BoxPart } from "./box-model";
 import { GUIDE_PLATE, GUIDE_SIDES, guidePaving } from "./festival-guide-paving";
-import { FESTIVAL_OUTSIDE_PARTS } from "./festival-scene";
+import { KERB_STONE } from "./festival-kerbs";
+import { FESTIVAL_GROUNDS_SPOTS, FESTIVAL_OUTSIDE_PARTS } from "./festival-scene";
 import { streetAt, STREET_WIDTH } from "./festival-survey";
 
 const PAVED = 10;
@@ -26,15 +27,21 @@ describe("the paving for the blind", () => {
     expect(PARTS.every((p) => names.has(p.name))).toBe(true);
   });
 
-  it("has four slabs along the kerb on either side, none over the street", () => {
+  it("has four slabs right behind the kerb stones on either side, none on them", () => {
     for (const side of [1, 2]) {
       const slabs = parts(`outside-guide-slab-${side}-`).map(partBounds);
       expect(slabs).toHaveLength(4);
       for (const b of slabs) {
         const off = side === 1 ? streetAt(b.min.x) - b.max.z : b.min.z - streetAt(b.max.x) - STREET_WIDTH;
-        expect(Math.abs(off)).toBeLessThan(4);
+        expect(Math.abs(off - KERB_STONE.w)).toBeLessThan(4);
       }
     }
+  });
+
+  it("ends on the pavement on the tent's side, before the grass", () => {
+    const { inner } = FESTIVAL_GROUNDS_SPOTS.street;
+    const strip = partBounds(parts("outside-guide-field-1-2")[0]);
+    expect(strip.min.z).toBeGreaterThan(Math.max(inner(strip.min.x), inner(strip.max.x)));
   });
 
   it("leads to the kerb with studs, then shows the way across with ribs, in whole plates", () => {

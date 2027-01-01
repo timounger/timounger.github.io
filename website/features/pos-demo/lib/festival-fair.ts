@@ -2,7 +2,7 @@
  * The fair on the car park beside the festival tent, built after the aerial
  * photos: the chair carousel inside its ring of banners, the children's
  * railway inside its fence, the showman's booth "Western Saloon" and the
- * snack bar "Peters Snackwelt". Plain parts like the tent's (centimeters),
+ * snack bar "Peters Snackwelt" (see `festival-snack-bar`). Plain parts like the tent's (centimeters),
  * set where `FESTIVAL_FAIR_SPOTS` says.
  *
  * @module
@@ -10,6 +10,9 @@
 import type { BoxMaterial, BoxPart, Vec3 } from "./box-model";
 import { block, ellipsoid, FESTIVAL_FAIR_SPOTS, post } from "./festival-scene";
 import { bar, beam, between, ORIGIN, picture, THIN, type Spot } from "./festival-shapes";
+import { shootingBooth } from "./festival-shooting-booth";
+import { snackBar } from "./festival-snack-bar";
+import { carouselTill, railwayTill } from "./festival-ticket-booths";
 
 /** The ground the fair stands on. */
 const { ground: GROUND } = FESTIVAL_FAIR_SPOTS;
@@ -24,7 +27,7 @@ const { ground: GROUND } = FESTIVAL_FAIR_SPOTS;
  * banner panels (`h` high, `t` thick, `up` from the ground), from one angle to
  * the next (parts of a turn; the way in and the ticket booth between them),
  * those by the way in with the ride's name (`named`: in which stretch, which
- * of its panels); the ticket `booth` (`s` square, its roof's edge `eave`).
+ * of its panels); where the ticket `booth` is (see `festival-ticket-booths`).
  */
 const CAROUSEL = {
   base: { w: 220, d: 400, h: 70 },
@@ -60,7 +63,7 @@ const CAROUSEL = {
     ],
     post: 2.5,
   },
-  booth: { out: 660, angle: 0.194, s: 150, h: 250, roof: { h: 12, eave: 12 }, print: 0.4 },
+  booth: { out: 660, angle: 0.194 },
 };
 
 /** How fast the carousel turns: turns per second. */
@@ -102,50 +105,7 @@ const RAILWAY = {
   gnome: { r: 15, h: 42, head: 9, hat: { r: 11, h: 28 } },
   rabbits: { r: 8, h: 24, at: [{ x: -230 }, { x: -165 }, { x: 145 }, { x: 220 }] },
   tipi: { x: 0, z: 25, r: 62, h: 120 },
-  hut: { x: 545, z: -340, s: 165, h: 220, t: 6, inside: 141, sill: 95, roof: { h: 30, eave: 12 } },
-};
-
-/**
- * The booth "Western Saloon" (cm): a trailer (`l` along the tent, `w` deep,
- * `lift` above the ground, `h` high with an arched white roof), open towards
- * the tent (`open`: from its floor up), a counter before it, the white
- * `awning` out over the visitors, over that the `sign`, a painted `wing` at
- * both ends.
- */
-const SALOON = {
-  l: 1000,
-  w: 250,
-  lift: 45,
-  h: 235,
-  arch: 45,
-  steps: 12,
-  open: { l: 860, from: 60, to: 200, t: 1 },
-  counter: { h: 60, d: 22 },
-  awning: { l: 870, out: 130, t: 7, at: 215, up: 25 },
-  sign: { l: 870, h: 95, t: 6, up: 5 },
-  wing: { w: 70, h: 330, t: 5 },
-  wheel: { r: 32, w: 20, apart: 220 },
-};
-
-/**
- * The snack bar (cm): its box (`w` across, `d` along the tent, `lift`,
- * `h` high), open towards the street (`open`) with a counter, the `flap` up
- * over it, the `header` with its name on top, a red `skirt` below; before it
- * the big ice `cone` and a `board` with what there is.
- */
-const SNACK = {
-  w: 360,
-  d: 240,
-  lift: 45,
-  h: 225,
-  print: 0.4,
-  open: { w: 290, from: 75, to: 185, t: 0.8 },
-  counter: { h: 5, d: 30 },
-  flap: { out: 140, rise: 35, t: 4 },
-  header: { h: 62, t: 8 },
-  skirt: { h: 36, in: 6 },
-  cone: { x: -215, z: 260, foot: { r: 22, h: 6 }, r: 20, h: 75, ice: { r: 27, h: 50 } },
-  board: { x: -150, z: 285, w: 60, h: 100, t: 4 },
+  hut: { x: 545, z: -340 },
 };
 
 /** A quarter: of a turn, of a wagon. */
@@ -294,18 +254,7 @@ function carouselStand(): BoxPart[] {
         ];
       }).flat(),
     ),
-    block(
-      name("booth"),
-      "printGalaxyBooth",
-      { ...seller, y: GROUND + booth.h / 2 },
-      { w: booth.s, h: booth.h, d: booth.s },
-    ),
-    block(
-      name("booth-roof"),
-      "sumupWhite",
-      { ...seller, y: GROUND + booth.h + booth.roof.h / 2 },
-      { w: booth.s + booth.roof.eave, h: booth.roof.h, d: booth.s + booth.roof.eave },
-    ),
+    ...carouselTill(name("booth"), seller),
   ];
 }
 
@@ -581,7 +530,6 @@ function railway(): BoxPart[] {
   const boards = { x: middle.x, z: middle.z + half.z };
   const panel = (2 * flat) / wall.panels;
   const corner = at(hut.x, hut.z);
-  const walls = hut.h - hut.sill;
   return [
     ...railwayTrack(middle),
     ...train(middle),
@@ -611,226 +559,14 @@ function railway(): BoxPart[] {
         { w: wall.foot.w, h: wall.foot.h, d: wall.foot.d },
       ),
     ),
-    // the ticket hut: white below, posts, open above the sill, the dark roof
-    block(name("hut"), "sumupWhite", { ...corner, y: GROUND + hut.sill / 2 }, { w: hut.s, h: hut.sill, d: hut.s }),
-    block(
-      name("hut-inside"),
-      "charcoal",
-      { ...corner, y: GROUND + hut.sill + walls / 2 },
-      { w: hut.inside, h: walls, d: hut.inside },
-    ),
-    ...[-1, 1].flatMap((sx) =>
-      [-1, 1].map((sz) =>
-        block(
-          name(`hut-post-${sx < 0 ? "left" : "right"}-${sz < 0 ? "far" : "near"}`),
-          "sumupWhite",
-          {
-            x: corner.x + sx * (hut.s / 2 - hut.t / 2),
-            y: GROUND + hut.sill + walls / 2,
-            z: corner.z + sz * (hut.s / 2 - hut.t / 2),
-          },
-          { w: hut.t, h: walls, d: hut.t },
-        ),
-      ),
-    ),
-    {
-      kind: "section",
-      name: name("hut-roof"),
-      material: "charcoal",
-      thickness: hut.s + 2 * hut.roof.eave,
-      outline: [
-        { x: -hut.s / 2 - hut.roof.eave, y: 0 },
-        { x: hut.s / 2 + hut.roof.eave, y: 0 },
-        { x: 0, y: hut.roof.h },
-      ],
-      position: { ...corner, y: GROUND + hut.h },
-    },
-  ];
-}
-
-/**
- * The showman's booth "Western Saloon", open towards the tent.
- *
- * @returns its parts
- */
-function saloon(): BoxPart[] {
-  const { l, w, lift, h, arch, steps, open, counter, awning, sign, wing, wheel } = SALOON;
-  // the middle of its front
-  const front = FESTIVAL_FAIR_SPOTS.saloon;
-  const name = (part: string): string => `outside-fair-saloon-${part}`;
-  const floor = GROUND + lift;
-  const roof = floor + h;
-  const signZs: [Spot, Spot] = [
-    { x: front.x - sign.t - 1 / 2, z: front.z - sign.l / 2 },
-    { x: front.x - sign.t - 1 / 2, z: front.z + sign.l / 2 },
-  ];
-  const inside: [Spot, Spot] = [
-    { x: front.x - open.t, z: front.z - open.l / 2 },
-    { x: front.x - open.t, z: front.z + open.l / 2 },
-  ];
-  return [
-    {
-      kind: "section",
-      name: name("body"),
-      material: "sumupWhite",
-      thickness: l,
-      outline: [
-        { x: 0, y: 0 },
-        { x: w, y: 0 },
-        ...Array.from({ length: steps + 1 }, (_, i) => {
-          const t = i / steps;
-          return { x: w - t * w, y: h + arch * Math.sin(Math.PI * t) };
-        }),
-      ],
-      position: { x: front.x, y: floor, z: front.z },
-    },
-    ...[-1, 1].flatMap((s) =>
-      [0, 1].map((side): BoxPart => ({
-        kind: "cylinder",
-        name: name(`wheel-${s < 0 ? "far" : "near"}-${side + 1}`),
-        material: "black",
-        axis: "x",
-        radius: wheel.r,
-        length: wheel.w,
-        position: {
-          x: front.x + (side === 0 ? wheel.w : w - wheel.w),
-          y: GROUND + wheel.r,
-          z: front.z + s * wheel.apart,
-        },
-      })),
-    ),
-    // its open front with the prizes, the counter below
-    picture(name("inside"), "printSaloonInside", inside, GROUND + open.from, open.to - open.from),
-    block(
-      name("counter"),
-      "playWood",
-      { x: front.x - counter.d / 2, y: GROUND + open.from + counter.h / 2 - counter.d, z: front.z },
-      { w: counter.d, h: counter.h, d: open.l },
-    ),
-    // the awning, rising a little towards the visitors, and the sign over it
-    {
-      kind: "section",
-      name: name("awning"),
-      material: "sumupWhite",
-      thickness: awning.l,
-      outline: [
-        { x: 0, y: 0 },
-        { x: 0, y: awning.t },
-        { x: -awning.out, y: awning.up + awning.t },
-        { x: -awning.out, y: awning.up },
-      ],
-      position: { x: front.x, y: GROUND + awning.at, z: front.z },
-    },
-    block(
-      name("sign"),
-      "charcoal",
-      { x: front.x - sign.t / 2, y: roof + sign.up + sign.h / 2, z: front.z },
-      { w: sign.t, h: sign.h, d: sign.l },
-    ),
-    picture(name("sign-face"), "printSaloonSign", signZs, roof + sign.up, sign.h),
-    // a painted wing at both ends
-    ...[-1, 1].map((s) =>
-      block(
-        name(`wing-${s < 0 ? "far" : "near"}`),
-        "railingBlue",
-        { x: front.x - wing.t, y: GROUND + lift / 2 + wing.h / 2, z: front.z + s * (sign.l / 2 + wing.w / 2) },
-        { w: wing.t, h: wing.h, d: wing.w },
-      ),
-    ),
-  ];
-}
-
-/**
- * The snack bar "Peters Snackwelt", open towards the street, with the big ice
- * cone and the board before it.
- *
- * @returns its parts
- */
-function snackBar(): BoxPart[] {
-  const { w, d, lift, h, open, counter, flap, header, skirt, cone, board } = SNACK;
-  // its middle
-  const at = FESTIVAL_FAIR_SPOTS.snack;
-  const name = (part: string): string => `outside-fair-snack-${part}`;
-  const front = at.z + d / 2;
-  const top = GROUND + lift + h;
-  const cornet = { x: at.x + cone.x, z: at.z + cone.z };
-  return [
-    block(name("body"), "printSnack", { ...at, y: GROUND + lift + h / 2 }, { w, h, d }),
-    block(name("roof"), "sumupWhite", { ...at, y: top + counter.h / 2 }, { w, h: counter.h, d }),
-    block(
-      name("skirt"),
-      "tagRed",
-      { ...at, y: GROUND + lift - skirt.h / 2 },
-      { w: w - 2 * skirt.in, h: skirt.h, d: d - 2 * skirt.in },
-    ),
-    block(
-      name("opening"),
-      "charcoal",
-      { x: at.x, y: GROUND + (open.from + open.to) / 2 + lift / 2, z: front + open.t / 2 },
-      { w: open.w, h: open.to - open.from, d: open.t },
-    ),
-    block(
-      name("counter"),
-      "stainless",
-      { x: at.x, y: GROUND + open.from + lift / 2, z: front + counter.d / 2 },
-      { w: open.w, h: counter.h, d: counter.d },
-    ),
-    // the flap up over the opening, printed above
-    {
-      kind: "quad",
-      name: name("flap"),
-      material: "printSnack",
-      picture: true,
-      points: [
-        { x: at.x - open.w / 2, y: GROUND + open.to + lift / 2 + flap.rise, z: front + flap.out },
-        { x: at.x + open.w / 2, y: GROUND + open.to + lift / 2 + flap.rise, z: front + flap.out },
-        { x: at.x + open.w / 2, y: GROUND + open.to + lift / 2 + flap.t, z: front },
-        { x: at.x - open.w / 2, y: GROUND + open.to + lift / 2 + flap.t, z: front },
-      ],
-      position: ORIGIN,
-    },
-    block(
-      name("header"),
-      "printSnackHeader",
-      { x: at.x, y: top + header.h / 2, z: front - header.t / 2 },
-      { w, h: header.h, d: header.t },
-    ),
-    // the big ice cone on its foot, and the board with what there is
-    post(name("cone-foot"), "charcoal", cornet, GROUND, GROUND + cone.foot.h, cone.foot.r),
-    {
-      kind: "lathe",
-      name: name("cone"),
-      material: "signWood",
-      axis: "y",
-      profile: [
-        { r: 0, along: 0 },
-        { r: cone.r / 2, along: 0 },
-        { r: cone.r, along: cone.h },
-        { r: 0, along: cone.h },
-      ],
-      position: { ...cornet, y: GROUND + cone.foot.h },
-    },
-    ellipsoid(
-      name("cone-ice"),
-      "sumupWhite",
-      { ...cornet, y: GROUND + cone.foot.h + cone.h - cone.r / 2 },
-      cone.ice.r,
-      cone.ice.h,
-    ),
-    block(
-      name("board"),
-      "sumupWhite",
-      { x: at.x + board.x, y: GROUND + board.h / 2, z: at.z + board.z },
-      { w: board.w, h: board.h, d: board.t },
-    ),
-    block(
-      name("board-print"),
-      "printSnack",
-      { x: at.x + board.x, y: GROUND + board.h / 2, z: at.z + board.z + board.t / 2 },
-      { w: board.w - 2 * board.t, h: board.h - 2 * board.t, d: 1 },
-    ),
+    ...railwayTill(name("hut"), corner),
   ];
 }
 
 /** The fair's parts that stand still (the carousel's turning part: {@link FESTIVAL_CAROUSEL}). */
-export const FESTIVAL_FAIR_PARTS: readonly BoxPart[] = [...carouselStand(), ...railway(), ...saloon(), ...snackBar()];
+export const FESTIVAL_FAIR_PARTS: readonly BoxPart[] = [
+  ...carouselStand(),
+  ...railway(),
+  ...shootingBooth(),
+  ...snackBar(),
+];

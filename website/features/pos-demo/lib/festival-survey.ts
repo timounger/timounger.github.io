@@ -427,6 +427,20 @@ export function laneEdgeAt(z: number): number {
 const RIBBON_STEP = 200;
 
 /**
+ * Where an edge of a {@link ribbon} runs at a place: straight between the
+ * places it is sampled at.
+ *
+ * @param edge - the edge: how far along the tent it runs at each place across
+ * @param x - where across the tent
+ * @returns how far along the tent
+ */
+export function ribbonAt(edge: (x: number) => number, x: number): number {
+  const from = Math.floor(x / RIBBON_STEP) * RIBBON_STEP;
+  const share = (x - from) / RIBBON_STEP;
+  return edge(from) + share * (edge(from + RIBBON_STEP) - edge(from));
+}
+
+/**
  * A flat stretch along the street between two edges that may bend (tarmac, a
  * pavement, a kerb).
  *

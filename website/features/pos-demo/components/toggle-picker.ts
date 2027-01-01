@@ -49,6 +49,8 @@ interface TogglePickerOptions {
   meshes: THREE.Object3D[];
   /** The clickable parts. */
   toggles: ToggleMesh[];
+  /** Tells whether a device can be opened and closed at all right now. */
+  isUsable: (device: Openable) => boolean;
   /** Tells whether a device is open (or opening). */
   isOpen: (device: Openable) => boolean;
   /** Opens or closes a device. */
@@ -65,7 +67,7 @@ interface TogglePickerOptions {
  * @returns a function that stops listening
  */
 export function createTogglePicker(options: TogglePickerOptions): { dispose: () => void } {
-  const { canvas, camera, meshes, toggles, isOpen, onToggle, onHover } = options;
+  const { canvas, camera, meshes, toggles, isUsable, isOpen, onToggle, onHover } = options;
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   let press: { x: number; y: number; time: number } | null = null;
@@ -75,10 +77,11 @@ export function createTogglePicker(options: TogglePickerOptions): { dispose: () 
    * Tells whether a part reacts to clicks right now.
    *
    * @param toggle - the clickable part
-   * @returns true if it is shown, its device is in the state it reacts in, the devices it needs are open and none of those that block it
+   * @returns true if it is shown, its device can be used and is in the state it reacts in, the devices it needs are open and none of those that block it
    */
   const active = (toggle: ToggleMesh): boolean =>
     toggle.mesh.visible &&
+    isUsable(toggle.device) &&
     (!toggle.whenOpen || isOpen(toggle.device)) &&
     toggle.needs.every(isOpen) &&
     !toggle.blockedBy.some(isOpen);

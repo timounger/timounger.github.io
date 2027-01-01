@@ -7,7 +7,7 @@
  * @module
  */
 import type { BoxMaterial, BoxPart, SidePoint, Vec3 } from "./box-model";
-import { fenceClip } from "./festival-fences";
+import { clubStripClip, fenceClip } from "./festival-fences";
 import { block, FESTIVAL_GROUNDS_SPOTS, type Placement, type TurnedParts } from "./festival-scene";
 import type { Reach } from "./festival-houses";
 import { ORIGIN, picture, type Spot } from "./festival-shapes";
@@ -18,8 +18,9 @@ const { paved: PAVED, ground: GROUND } = FESTIVAL_GROUNDS_SPOTS;
 const WHEEL = { w: 24, hub: 0.55, proud: 1 };
 
 /** A van (cm): how wide, its wheels, its body, windows and bumper from the side (z along it, its nose at +z), its lights; the `sign` one has on its bonnet. */
-const VAN = {
+export const VAN = {
   w: 192,
+  nose: 252,
   wheel: { r: 33, at: [{ z: -155 }, { z: 160 }] },
   body: [
     { z: -248, y: 32 },
@@ -50,6 +51,9 @@ const VAN = {
   sign: { x: 18, w: 38.2, from: { z: 226, y: 105 }, to: { z: 190, y: 117.7 }, over: 0.6 },
   proud: 1.5,
 };
+
+/** What a van measures. */
+export type VanLook = typeof VAN;
 
 /** The lorry (cm): its cab from the side, its box and its frame along it; its wheels. */
 const LORRY = {
@@ -87,9 +91,10 @@ const TRAILER = {
 };
 
 /**
- * The locksmith's small box trailer (cm): its white box on two axles close
- * together, the banner on both its sides with a green stripe over it, the
- * `bar` it is drawn by.
+ * The music club's small box trailer (cm): its white box on two axles close
+ * together, the locksmith's banner on both its sides, over it the green `strip`
+ * with the club's logo and name, on its back a smaller one (`rear`); the `bar`
+ * it is drawn by.
  */
 const BOX_TRAILER = {
   w: 140,
@@ -97,7 +102,8 @@ const BOX_TRAILER = {
   up: { from: 45, to: 215 },
   wheel: { r: 28, w: 18, at: [{ z: -32 }, { z: 30 }] },
   banner: { from: 82, h: 74, in: 10 },
-  stripe: { from: 160, h: 36, t: 0.6 },
+  strip: { from: 159, h: 44 },
+  rear: { from: 180, h: 23 },
   proud: 1,
   bar: { w: 8, l: 105, up: 42 },
 };
@@ -157,7 +163,7 @@ export const FESTIVAL_VEHICLES: readonly TurnedParts[] = [
  * @param outline - its edge from the side
  * @returns the part
  */
-function across(name: string, material: BoxMaterial, w: number, outline: SidePoint[]): BoxPart {
+export function across(name: string, material: BoxMaterial, w: number, outline: SidePoint[]): BoxPart {
   return { kind: "profile", name, material, thickness: w, outline, position: { x: 0, y: 0, z: 0 } };
 }
 
@@ -171,7 +177,7 @@ function across(name: string, material: BoxMaterial, w: number, outline: SidePoi
  * @param along - from where to where along the vehicle
  * @returns the part
  */
-function piece(name: string, material: BoxMaterial, w: number, up: Reach, along: Reach): BoxPart {
+export function piece(name: string, material: BoxMaterial, w: number, up: Reach, along: Reach): BoxPart {
   return block(
     name,
     material,
@@ -192,7 +198,7 @@ function piece(name: string, material: BoxMaterial, w: number, up: Reach, along:
  * @param screen.proud - how far it lies before the body
  * @returns the part
  */
-function windscreen(
+export function windscreen(
   name: string,
   { w, from, to, proud }: { w: number; from: SidePoint; to: SidePoint; proud: number },
 ): BoxPart {
@@ -220,7 +226,7 @@ function windscreen(
  * @param w - how wide a wheel is
  * @returns the parts
  */
-function axle(name: string, r: number, z: number, outer: number, w = WHEEL.w): BoxPart[] {
+export function axle(name: string, r: number, z: number, outer: number, w = WHEEL.w): BoxPart[] {
   return ([-1, 1] as const).flatMap((side, i): BoxPart[] => [
     {
       kind: "cylinder",
@@ -272,10 +278,11 @@ function bonnetSign(name: string): BoxPart {
  *
  * @param name - the start of its parts' names
  * @param paint - its paint
+ * @param look - its measures
  * @returns its parts
  */
-function van(name: string, paint: BoxMaterial): BoxPart[] {
-  const { w, wheel, body, side, sill, screen, head, tail, proud } = VAN;
+export function van(name: string, paint: BoxMaterial, look: VanLook = VAN): BoxPart[] {
+  const { w, wheel, body, side, sill, screen, head, tail, proud } = look;
   const lights = ([-1, 1] as const).flatMap((way, i) =>
     [
       { which: "head", look: "crateGrey" as BoxMaterial, ...head },
@@ -344,27 +351,36 @@ function trailer(): BoxPart[] {
 }
 
 /**
- * The locksmith's box trailer.
+ * The music club's box trailer.
  *
  * @returns its parts
  */
 function boxTrailer(): BoxPart[] {
-  const { w, box, up, wheel, banner, stripe, proud, bar } = BOX_TRAILER;
+  const { w, box, up, wheel, banner, strip, rear, proud, bar } = BOX_TRAILER;
   const name = (part: string): string => `outside-box-trailer-${part}`;
+  const inside = w / 2 - banner.in;
+  const back = box.from - proud;
   return [
     piece(name("box"), "sumupWhite", w, up, box),
-    piece(
-      name("stripe"),
-      "tarpGreen",
-      w + 2 * stripe.t,
-      { from: stripe.from, to: stripe.from + stripe.h },
-      { from: box.from + banner.in, to: box.to - banner.in },
-    ),
-    ...([-1, 1] as const).map((side, i) => {
+    ...([-1, 1] as const).flatMap((side, i) => {
       const at = (z: number): Spot => ({ x: side * (w / 2 + proud), z });
       const ends: [Spot, Spot] = [at(side * (box.to - banner.in)), at(-side * (box.to - banner.in))];
-      return picture(name(`banner-${i + 1}`), "printFences", ends, banner.from, banner.h, fenceClip("kuebert"));
+      return [
+        picture(name(`banner-${i + 1}`), "printFences", ends, banner.from, banner.h, fenceClip("kuebert")),
+        picture(name(`strip-${i + 1}`), "printFences", ends, strip.from, strip.h, clubStripClip()),
+      ];
     }),
+    picture(
+      name("strip-back"),
+      "printFences",
+      [
+        { x: inside, z: back },
+        { x: -inside, z: back },
+      ],
+      rear.from,
+      rear.h,
+      clubStripClip(),
+    ),
     piece(name("bar"), "charcoal", bar.w, { from: bar.up, to: bar.up + bar.w }, { from: box.to, to: box.to + bar.l }),
     ...wheel.at.flatMap(({ z }, i) => axle(name(`axle-${i + 1}`), wheel.r, z, w / 2 + wheel.w, wheel.w)),
   ];

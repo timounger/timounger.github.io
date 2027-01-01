@@ -6,11 +6,12 @@
  */
 import { describe, expect, it } from "vitest";
 import { modelBounds, partBounds, type BoxPart, type Bounds } from "./box-model";
+import { FESTIVAL_FIRE_ENGINES } from "./festival-fire-engines";
 import { FESTIVAL_FIRE_STATION } from "./festival-fire-station";
 import { into, outOf } from "./festival-houses";
 import { FESTIVAL_FRAME_PARTS, FESTIVAL_GROUND, FESTIVAL_GROUNDS_SPOTS } from "./festival-scene";
 import { STREET_WIDTH, streetAt } from "./festival-survey";
-import { part } from "./festival-test-helpers";
+import { overlap, part } from "./festival-test-helpers";
 import { turnedBounds } from "./festival-turned";
 
 const { ground } = FESTIVAL_GROUNDS_SPOTS;
@@ -63,7 +64,8 @@ describe("the fire station", () => {
         expect(pane.min.x).toBeGreaterThan(gate.min.x);
         expect(pane.max.x).toBeLessThan(gate.max.x);
         expect(pane.max.y).toBeLessThan(gate.max.y);
-        expect(pane.max.z).toBeCloseTo(gate.min.z, 5);
+        expect(pane.max.z).toBeLessThan(gate.max.z);
+        expect(pane.min.z).toBeGreaterThan(gate.min.z);
       }
     });
     expect(partBounds(gates[3]).min.x).toBeGreaterThan(hall.min.x);
@@ -117,6 +119,29 @@ describe("the fire station", () => {
     expect(Math.max(...far)).toBeCloseTo(FESTIVAL_GROUND.max.z, 3);
     // beside the wing
     expect(Math.min(...path.outline.slice(0, 3).map((p) => p.x))).toBeGreaterThan(box("wing").max.x);
+  });
+
+  it("can be looked into through clear panes, a vehicle of the brigade behind each gate", () => {
+    for (const pane of all(/^gate-\d-pane-/)) expect(pane.material).toBe("gateGlass");
+    expect(FESTIVAL_FIRE_ENGINES).toHaveLength(4);
+    const walls = all(/^(wall|lining)-/).map(partBounds);
+    FESTIVAL_FIRE_ENGINES.forEach(({ parts: own, at: place }, k) => {
+      const gate = box(`gate-${k + 1}`);
+      const middle = into(at, place);
+      expect(middle.x).toBeCloseTo((gate.min.x + gate.max.x) / 2, 5);
+      // its nose towards the street
+      expect(Math.cos((place.turn ?? 0) - (at.turn ?? 0))).toBeCloseTo(-1, 5);
+      const b = modelBounds(own);
+      const room = {
+        min: { x: middle.x - b.max.x, y: place.y + b.min.y, z: middle.z - b.max.z },
+        max: { x: middle.x - b.min.x, y: place.y + b.max.y, z: middle.z - b.min.z },
+      };
+      expect(room.min.z).toBeGreaterThan(gate.max.z);
+      expect(room.max.y).toBeLessThan(box("ceiling").min.y);
+      expect(room.min.y).toBeCloseTo(box("floor").max.y, 5);
+      expect(own.some((p) => p.material === "signFireEngine")).toBe(true);
+      for (const wall of walls) expect(overlap(room, wall), `${k + 1}`).toBe(false);
+    });
   });
 
   it("finds a place in its frame and back again", () => {

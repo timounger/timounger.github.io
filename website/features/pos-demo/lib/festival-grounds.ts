@@ -14,6 +14,7 @@ import { FESTIVAL_DETAIL_PARTS } from "./festival-details";
 import { FESTIVAL_FENCE_PARTS } from "./festival-fences";
 import { FESTIVAL_MEADOW_PATH, FESTIVAL_NEIGHBOUR_GROUND_PARTS } from "./festival-neighbours";
 import { homeRiseAt } from "./festival-home-ground";
+import { FESTIVAL_KERB_PARTS } from "./festival-kerbs";
 import { FESTIVAL_PETROL_YARD_PARTS } from "./festival-petrol-yard";
 import { FESTIVAL_ROADSIDE_PARTS } from "./festival-roadside";
 import {
@@ -542,6 +543,7 @@ export const FESTIVAL_GROUNDS_PARTS: readonly BoxPart[] = [
   ...streetCorners(),
   ...forecourt(),
   ...FESTIVAL_ROADSIDE_PARTS,
+  ...FESTIVAL_KERB_PARTS,
   ...FESTIVAL_SURROUNDINGS_PARTS,
   ...FESTIVAL_DETAIL_PARTS,
   ...FESTIVAL_PETROL_YARD_PARTS,
